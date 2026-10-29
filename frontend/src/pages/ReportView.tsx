@@ -1,4 +1,4 @@
-import { CalendarClock, FileDown, Mail, Share2, Tv } from "lucide-react";
+import { CalendarClock, FileDown, FileSpreadsheet, Mail, Share2, Tv } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
@@ -18,9 +18,9 @@ import { Spinner } from "../components/Spinner";
 import { ParamsForm } from "../components/report/ParamsForm";
 import { ReportActions } from "../components/report/ReportActions";
 import { ReportMetaLine } from "../components/report/ReportMetaLine";
-import { ParamBar } from "../components/report/ParamBar";
 import { ReportSheet } from "../components/report/ReportSheet";
-import { ExportSection } from "../components/report/ExportSection";
+import { AutoRefreshControl } from "../components/report/AutoRefreshControl";
+import { PaletteSelect } from "../components/report/PaletteSelect";
 import { View } from "../components/View";
 import type { MultiSelectOptions } from "../components/MultiSelect";
 import { useAuth } from "../auth/AuthContext";
@@ -37,6 +37,7 @@ import {
 } from "../lib/csv";
 import {
   filterOptionsQuery,
+  defaultSelection,
   isIncompleteCustom,
   unknownFilterIds,
   parseSelection,
@@ -394,17 +395,6 @@ export function ReportView() {
     (v) => !v.error && !v.empty && (v.type === "table" || v.type === "ranking"),
   );
 
-  const exportSection = (
-    <ExportSection
-      pdfAvailable={pdfAvailable}
-      csvAvailable={csvAvailable}
-      ready={ready}
-      pdfBusy={pdfBusy}
-      onPdf={exportPdf}
-      onCsv={exportCsv}
-    />
-  );
-
   const activeCount = useMemo(() => {
     if (!applied || !def) return 0;
     return def.filters.reduce(
@@ -516,6 +506,13 @@ export function ReportView() {
                   loading: pdfBusy,
                 },
                 {
+                  id: "csv",
+                  label: t.reportActions.csv,
+                  icon: FileSpreadsheet,
+                  onClick: exportCsv,
+                  show: csvAvailable,
+                },
+                {
                   id: "share",
                   label: t.reportActions.share,
                   icon: Share2,
@@ -557,25 +554,9 @@ export function ReportView() {
             data={fresh ? data : null}
             onRemoveFilter={(filterId, value) => apply(withoutFilterValue(applied, filterId, value))}
             onOpenFilters={openFilters}
+            onApply={apply}
           />
         </div>
-      ) : null}
-
-      {applied && panel === "params" ? (
-        <ParamBar
-          def={def}
-          applied={applied}
-          onApply={apply}
-          loadOptions={loadOptions}
-          onClose={closePanel}
-          refresh={{
-            mode: storedMode,
-            onChange: setStoredMode,
-            cacheSeconds: def.direct?.cache_seconds,
-          }}
-          palette={{ value: palettePreview ?? declaredPalette, onChange: setPalettePreview }}
-          extra={exportSection}
-        />
       ) : null}
 
       <div className="mt-5 min-w-0 space-y-5">
@@ -614,8 +595,15 @@ export function ReportView() {
       </div>
 
       <ReportSheet
-        open={panel === "filters"}
-        title={t.reportActions.filters(activeCount)}
+        open={panel !== null}
+        tabs={[
+          { id: "filters", label: t.reportActions.filters(activeCount) },
+          { id: "params", label: t.reportActions.params },
+        ]}
+        activeTab={panel ?? "filters"}
+        onTab={(id) => setPanel(id as "filters" | "params")}
+        title={panel === "params" ? t.reportActions.params : t.reportActions.filters(activeCount)}
+        onClear={() => apply(defaultSelection(def))}
         onClose={closePanel}
       >
         {applied && panel === "filters" ? (
@@ -631,6 +619,27 @@ export function ReportView() {
             {unknownFilters.length > 0 ? (
               <Alert tone="info">{t.reportSheet.unknownFilter}</Alert>
             ) : null}
+          </ParamsForm>
+        ) : null}
+        {applied && panel === "params" ? (
+          <ParamsForm
+            def={def}
+            applied={applied}
+            onApply={apply}
+            loadOptions={loadOptions}
+            live
+            section="period"
+            className="space-y-5"
+          >
+            <AutoRefreshControl
+              mode={storedMode}
+              onChange={setStoredMode}
+              cacheSeconds={def.direct?.cache_seconds}
+            />
+            <PaletteSelect
+              value={palettePreview ?? declaredPalette}
+              onChange={setPalettePreview}
+            />
           </ParamsForm>
         ) : null}
       </ReportSheet>

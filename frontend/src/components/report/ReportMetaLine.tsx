@@ -3,7 +3,7 @@ import type { ReportData, ReportDefinition } from "../../api/types";
 import { useT } from "../../i18n";
 import { freshnessText } from "../../lib/freshness";
 import { formatRange } from "../../lib/numbers";
-import type { ReportSelection } from "../../lib/reportQuery";
+import { defaultSelection, type ReportSelection } from "../../lib/reportQuery";
 import { FilterChips } from "./FilterChips";
 
 interface ReportMetaLineProps {
@@ -12,6 +12,7 @@ interface ReportMetaLineProps {
   data: ReportData | null;
   onRemoveFilter: (filterId: string, value: string) => void;
   onOpenFilters: () => void;
+  onApply: (s: ReportSelection) => void;
 }
 
 /**
@@ -20,9 +21,35 @@ interface ReportMetaLineProps {
  * the period keeps the first line and the rest wraps to a second. "Consultado por" is no longer
  * shown here (it lives in the PDF footer and the audit).
  */
-export function ReportMetaLine({ def, applied, data, onRemoveFilter, onOpenFilters }: ReportMetaLineProps) {
+export function ReportMetaLine({
+  def,
+  applied,
+  data,
+  onRemoveFilter,
+  onOpenFilters,
+  onApply,
+}: ReportMetaLineProps) {
   const t = useT();
   const periodText = t.reportParams.periodLabels[applied.period] ?? applied.period;
+  const defaults = defaultSelection(def);
+  const paramChips: { key: string; label: string; onRemove: () => void }[] = [];
+  if (applied.period !== defaults.period) {
+    paramChips.push({
+      key: "period",
+      label: t.reportSheet.periodChip(periodText),
+      onRemove: () =>
+        onApply({ ...applied, period: defaults.period, from: defaults.from, to: defaults.to }),
+    });
+  }
+  if (applied.compare !== defaults.compare) {
+    paramChips.push({
+      key: "compare",
+      label: t.reportSheet.compareChip(
+        t.reportParams.compareLabels[applied.compare] ?? applied.compare,
+      ),
+      onRemove: () => onApply({ ...applied, compare: defaults.compare }),
+    });
+  }
   const rangeText = data ? formatRange(data.selection.current) : null;
   const comparedText =
     applied.compare === "none"
@@ -58,7 +85,25 @@ export function ReportMetaLine({ def, applied, data, onRemoveFilter, onOpenFilte
           </span>
         ))}
       </p>
-      <FilterChips def={def} applied={applied} onRemove={onRemoveFilter} onMore={onOpenFilters} />
+      <div className="flex flex-wrap gap-1.5">
+        {paramChips.map((chip) => (
+          <span
+            key={chip.key}
+            className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-line bg-subtle px-2.5 text-xs font-medium text-ink"
+          >
+            {chip.label}
+            <button
+              type="button"
+              onClick={chip.onRemove}
+              aria-label={t.common.close}
+              className="rounded text-ink-muted hover:text-ink"
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <FilterChips def={def} applied={applied} onRemove={onRemoveFilter} onMore={onOpenFilters} />
+      </div>
     </div>
   );
 }

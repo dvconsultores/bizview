@@ -13,6 +13,12 @@ interface ReportSheetProps {
   children: ReactNode;
   /** Rendered under the content ("Listo"). */
   footer?: ReactNode;
+  /** Optional tabs rendered under the header. */
+  tabs?: { id: string; label: string }[];
+  activeTab?: string;
+  onTab?: (id: string) => void;
+  /** When given, the footer renders Limpiar + Listo (two buttons). */
+  onClear?: () => void;
 }
 
 /**
@@ -22,7 +28,17 @@ interface ReportSheetProps {
  * a dialog, per the app's no-modals rule (`tests/unit/no-modals.test.ts`): focus moves in and cycles
  * while it is open, Esc closes it and returns focus to the opener, and the page behind stays usable.
  */
-export function ReportSheet({ open, title, onClose, children, footer }: ReportSheetProps) {
+export function ReportSheet({
+  open,
+  title,
+  onClose,
+  children,
+  footer,
+  tabs,
+  activeTab,
+  onTab,
+  onClear,
+}: ReportSheetProps) {
   const t = useT();
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -106,7 +122,7 @@ export function ReportSheet({ open, title, onClose, children, footer }: ReportSh
       onTouchEnd={() => {
         dragRef.current = null;
       }}
-      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[70vh] flex-col rounded-t-2xl border-t border-line bg-surface shadow-raised outline-none transition-transform duration-200 ease-out motion-reduce:transition-none lg:inset-y-0 lg:left-auto lg:right-0 lg:max-h-none lg:w-[360px] lg:rounded-none lg:border-l lg:border-t-0"
+      className="fixed inset-x-0 bottom-0 z-40 flex max-h-[72vh] flex-col rounded-t-2xl border-t border-line bg-surface shadow-raised outline-none transition-transform duration-200 ease-out motion-reduce:transition-none lg:inset-y-0 lg:left-auto lg:right-0 lg:max-h-none lg:w-[400px] lg:rounded-none lg:border-l lg:border-t-0"
     >
       <div aria-hidden className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-line-strong lg:hidden" />
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
@@ -122,16 +138,58 @@ export function ReportSheet({ open, title, onClose, children, footer }: ReportSh
           <X className="mx-auto h-5 w-5" aria-hidden />
         </button>
       </div>
+      {tabs && tabs.length > 0 ? (
+        <div role="tablist" className="flex shrink-0 gap-1 border-b border-line px-2">
+          {tabs.map((tab) => {
+            const selected = tab.id === activeTab;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => onTab?.(tab.id)}
+                className={`min-h-tap px-3 text-sm font-semibold ${
+                  selected
+                    ? "border-b-2 border-primary text-ink"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
       <div className="shrink-0 border-t border-line px-4 py-3 pb-safe">
         {footer ?? (
-          <button
-            type="button"
-            onClick={close}
-            className="min-h-tap w-full rounded-xl bg-primary px-4 font-semibold text-on-primary"
-          >
-            {t.reportSheet.done}
-          </button>
+          onClear ? (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onClear}
+                className="min-h-tap flex-1 rounded-xl border border-line px-4 font-semibold text-ink"
+              >
+                {t.reportParams.clear}
+              </button>
+              <button
+                type="button"
+                onClick={close}
+                className="min-h-tap flex-1 rounded-xl bg-primary px-4 font-semibold text-on-primary"
+              >
+                {t.reportSheet.done}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={close}
+              className="min-h-tap w-full rounded-xl bg-primary px-4 font-semibold text-on-primary"
+            >
+              {t.reportSheet.done}
+            </button>
+          )
         )}
       </div>
     </div>

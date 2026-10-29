@@ -10,7 +10,6 @@ import type {
 import { ParamsForm } from "../components/report/ParamsForm";
 import { ReportActions } from "../components/report/ReportActions";
 import { ReportMetaLine } from "../components/report/ReportMetaLine";
-import { ParamBar } from "../components/report/ParamBar";
 import { ReportSheet } from "../components/report/ReportSheet";
 import { ReportViews } from "../components/report/ReportViews";
 import type { MultiSelectOptions } from "../components/MultiSelect";
@@ -364,15 +363,6 @@ export function SharedDashboard() {
             ) : null}
           </div>
 
-          {applied && panel === "params" ? (
-            <ParamBar
-              def={report}
-              applied={applied}
-              onApply={apply}
-              loadOptions={loadOptions}
-              onClose={() => setPanel(null)}
-            />
-          ) : null}
 
           {pdfError && <Alert tone="error">{pdfError}</Alert>}
           {dataError && <Alert tone="error">{dataError}</Alert>}
@@ -397,7 +387,13 @@ export function SharedDashboard() {
       </PageContainer>
 
       <ReportSheet
-        open={panel === "filters"}
+        open={panel !== null}
+        tabs={[
+          { id: "filters", label: t.reportActions.filters(activeCount) },
+          { id: "params", label: t.reportActions.params },
+        ]}
+        activeTab={panel ?? "filters"}
+        onTab={(id) => setPanel(id as "filters" | "params")}
         title={t.reportActions.filters(activeCount)}
         onClose={() => setPanel(null)}
       >
