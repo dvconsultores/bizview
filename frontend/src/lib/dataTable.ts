@@ -1,5 +1,7 @@
 import type { CsvColumn, CsvValue } from "./csv";
-import type { MetricFormat, ReportDefinition, ReportView, WebComponent } from "../api/types";
+import type {
+  MetricFormat, ReportDefinition, ReportTablePayload, ReportView, WebComponent,
+} from "../api/types";
 import { t } from "../i18n/live";
 import { localized } from "./labels";
 import { formatBucket, formatValue } from "./numbers";
@@ -116,7 +118,7 @@ function shareValue(value: number | null | undefined, total: number | null | und
 }
 
 /** Feature 067: the totals row of a model, built from the payload's grand totals. */
-function totalsRow(
+export function totalsRow(
   columns: DataColumn[],
   totalsByMetric: Record<string, number | null> | undefined,
   label: string,
@@ -202,7 +204,9 @@ function trendModel(view: Extract<ReportView, { type: "trend" }>, options: DataT
 }
 
 function rankingModel(view: Extract<ReportView, { type: "ranking" }>, options: DataTableOptions): DataTableModel {
-  const hasPrevious = view.items.some((item) => item.previous !== null);
+  // Feature 067: a paged payload carries `previous_total` even when this page's figures are null.
+  const hasPrevious = view.previous_total !== undefined
+    || view.items.some((item) => item.previous !== null);
   const shares = sharesEnabled(options);
   const metrics = [view.metric, ...(view.secondary ? [view.secondary] : [])];
   const columns: DataColumn[] = [
@@ -308,6 +312,80 @@ function tableModel(view: Extract<ReportView, { type: "table" }>, options: DataT
     totalsByMetric: view.total,
     selectionRows: view.row_count,
   };
+}
+
+/** Feature 067: the search subtotal row from the engine's `subtotal` map (fractions of the total). */
+export function subtotalDataRow(
+  columns: DataColumn[],
+  subtotal: Record<string, number | null> | undefined,
+  totals: Record<string, number | null> | undefined,
+  label: string,
+): DataRow {
+  return {
+    id: "subtotal",
+    values: columns.map((column, index) => {
+      if (column.shareOf) {
+        const value = subtotal?.[column.shareOf];
+        return typeof value === "number" ? shareValue(value, totals?.[column.shareOf]) : null;
+      }
+      if (index === 0) return label;
+      if (column.kind !== "metric") return null;
+      const metric = column.metricId ?? column.id;
+      return subtotal?.[metric] ?? null;
+    }),
+  };
+}
+
+/**
+ * Feature 067: a model over one page of the dialog's server payload.
+ *
+ * The engine sends the same item/row shapes the chart payload uses, so the model is the same one
+ * `viewDataTable` builds — only the rows are the page and `selectionRows` is the whole selection.
+ */
+export function payloadTableModel(
+  payload: ReportTablePayload,
+  options: DataTableOptions,
+): DataTableModel | null {
+  const table = payload.table;
+  if (!table) return null;
+  if (table.type === "ranking") {
+    const synthetic = {
+      type: "ranking" as const,
+      metric: table.metric ?? "",
+      dimension: table.dimension ?? "",
+      title: table.title ?? "",
+      title_en: table.title_en,
+      label: table.label ?? "",
+      label_en: table.label_en,
+      dimension_label: table.dimension_label ?? "",
+      dimension_label_en: table.dimension_label_en,
+      format: table.format ?? "number",
+      secondary: table.secondary,
+      secondary_label: table.secondary_label,
+      secondary_label_en: table.secondary_label_en,
+      secondary_format: table.secondary_format,
+      items: table.rows as unknown as Extract<ReportView, { type: "ranking" }>["items"],
+      truncated: table.truncated === true,
+      row_count: table.row_count,
+      total: table.total,
+      previous_total: table.previous_total,
+      summary: "",
+    };
+    return viewDataTable(synthetic, options);
+  }
+  const synthetic = {
+    type: "table" as const,
+    title: table.title ?? null,
+    title_en: table.title_en,
+    columns: table.columns ?? [],
+    rows: table.rows,
+    truncated: table.truncated === true,
+    row_count: table.row_count,
+    total: table.total,
+    previous_total: table.previous_total,
+    summary: "",
+  };
+  return viewDataTable(synthetic, options);
 }
 
 /** The rows a card draws, as columns and rows; `null` when the view has nothing to show. */

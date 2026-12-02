@@ -1,10 +1,11 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ColorRole, ReportView } from "../../src/api/types";
 import { topSlices, PieChart } from "../../src/components/report/charts/PieChart";
 import { DataTable } from "../../src/components/report/DataTable";
 import type { ChartFrame } from "../../src/components/report/charts/series";
+import { t } from "../../src/i18n/es";
 
 // Feature 065 — US1 and US2: shares over the grand total, exact «Otros», dual metrics and shares.
 
@@ -106,7 +107,36 @@ describe("PieChart", () => {
     expect(text).toContain("100,00");
   });
 
-  it("still lists negative categories when the ring has nothing to draw", () => {
+  it("hides the negative categories from the legend and names them in the caption", () => {
+    const onViewNegatives = vi.fn();
+    const host = mount(
+      <PieChart
+        frame={{ ...frame, total: 100 }}
+        categories={categories(3)}
+        values={[60, 30, -10]}
+        roles={roles}
+        topN={6}
+        otherLabel="Otros"
+        donut
+        format="currency"
+        emptyText="Sin datos"
+        onViewNegatives={onViewNegatives}
+      />,
+    );
+    const text = host.textContent ?? "";
+    // Feature 067: negative/zero categories are neither drawn nor listed; the legend is the
+    // slices plus «Otros» and nothing else.
+    expect(text).not.toContain("Categoría 2");
+    const caption = host.querySelector("[data-negative-caption]") as HTMLButtonElement;
+    expect(caption).not.toBeNull();
+    expect(caption.textContent).toContain("Incluye devoluciones netas por");
+    expect(caption.textContent).toContain("10,00");
+    expect(caption.textContent).toContain("ver la tabla");
+    act(() => caption.click());
+    expect(onViewNegatives).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws no negative rows when the ring has nothing to draw", () => {
     const host = mount(
       <PieChart
         frame={{ ...frame, total: -30 }}
@@ -122,8 +152,58 @@ describe("PieChart", () => {
     );
     const text = host.textContent ?? "";
     expect(text).toContain("Sin datos");
-    expect(text).toContain("Categoría 0");
-    expect(text).toContain("Categoría 1");
+    expect(text).not.toContain("Categoría 0");
+    expect(text).not.toContain("Categoría 1");
+    // The one line that names the net figure lives in the caption, not the legend.
+    expect(host.textContent).toContain("Incluye devoluciones netas por");
+  });
+
+  it("lists at most five negatives plus «y N más» with negatives: list", () => {
+    const values = [60, 30, ...[-1, -2, -3, -4, -5, -6, -7]];
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const host = mount(
+      <PieChart
+        frame={{ ...frame, total }}
+        categories={categories(values.length)}
+        values={values}
+        roles={roles}
+        topN={6}
+        otherLabel="Otros"
+        donut
+        format="currency"
+        emptyText="Sin datos"
+        negatives="list"
+      />,
+    );
+    const listed = Array.from(host.querySelectorAll("ul li")).filter(
+      (item) => (item.textContent ?? "").includes("Categoría"));
+    expect(listed.length).toBe(2 + 5);         // two positive slices and five negatives
+    expect(host.textContent).toContain(t.layout.moreCategories(2));
+    expect(host.querySelector("[data-negative-caption]")).toBeNull();
+  });
+
+  it("keeps the legend at top_n + 1 lines for a 300-row view with 40 negatives", () => {
+    const positives = Array.from({ length: 260 }, (_, index) => 260 - index);
+    const negatives = Array.from({ length: 40 }, (_, index) => -(index + 1));
+    const values = [...positives, ...negatives];
+    const total = values.reduce((sum, value) => sum + value, 0);
+    const host = mount(
+      <PieChart
+        frame={{ ...frame, total }}
+        categories={categories(300)}
+        values={values}
+        roles={roles}
+        topN={10}
+        otherLabel="Otros"
+        donut
+        format="currency"
+        emptyText="Sin datos"
+      />,
+    );
+    // Ten slices and «Otros»: no negative category, no extra line.
+    expect(host.querySelectorAll("ul li").length).toBe(11);
+    expect(host.textContent).not.toContain("Categoría 260");
+    expect(host.textContent).toContain("Incluye devoluciones netas por");
   });
 
   it("shows both metrics and both shares in the legend when a secondary exists", () => {

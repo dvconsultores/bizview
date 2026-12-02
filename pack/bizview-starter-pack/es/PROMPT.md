@@ -104,7 +104,11 @@ e `incremental:` (`window_days`, `full_rebuild_cron`, `mode`). Un dataset con ve
   fila fija `Total` con el total general y `100 %` en cada participación, y la leyenda
   `Mostrando 25 de 143 · los totales incluyen todas las filas` cuando la lista está recortada. Las
   columnas vienen activadas y no necesitan YAML; `interactions: {data_table_shares: false}` las apaga
-  en todo el reporte y deja la fila de totales. Una métrica `formula` no lleva participación.
+  en todo el reporte y deja la fila de totales. Una métrica `formula` no lleva participación. La
+  tabla pide siempre el resultado completo de la vista (ignora `limit`/`top_n`), pagina de 50 en 50 y
+  busca y ordena sobre todas las filas; un donut o pie no dibuja ni lista las categorías negativas
+  (la leyenda avisa de su importe neto y abre la tabla) y `negatives: hide|list` decide si se
+  listan hasta cinco.
 - Un reporte directo (sin integración) declara `direct: {source, tables: {alias: esquema.objeto}}`
   en lugar de `uses`, más `date` y, si aplica, `joins`. La forma corta de `tables` solo vale si la
   fuente es BI-ready.

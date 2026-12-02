@@ -222,9 +222,12 @@ por métrica — y `previous_total` cuando corre una comparación. Un `limit` re
 denominador, y un cross-filter mueve el total con el filtro.
 
 Un `pie` o `donut` con `top_n` agrupa el resto en «Otros» por resta, nunca sumando filas truncadas:
-`Otros = total − sum(top_n)`. No hay «Otros» cuando ese resto es ≤ 0, una categoría negativa queda
-fuera del anillo y se lista bajo la leyenda, y las porciones y la leyenda dividen por el mismo
-`total`. Por eso `top_n` ya no necesita un `limit` de la vista lo bastante grande, y el viejo aviso
+`Otros = total − sum(top_n)`. No hay «Otros» cuando ese resto es ≤ 0, las categorías
+negativas quedan fuera del anillo y fuera de la leyenda (feature 067: `negatives: hide`, por defecto),
+y las porciones y «Otros» dividen por el mismo `total` —por eso pueden sumar algo más de 100 % cuando
+hay negativas—. En ese caso la leyenda de la tarjeta dice su importe neto
+(`Incluye devoluciones netas por −1.234,56 USD; ver la tabla`) y abre la tabla paginada ordenada
+ascendente. `negatives: list` muestra hasta cinco categorías y `y N más`. Por eso `top_n` ya no necesita un `limit` de la vista lo bastante grande, y el viejo aviso
 `layout_chart_unsuitable` por `top_n < limit` desapareció. Un `total` de cero o nulo da una
 participación `null`, nunca `Infinity` ni `NaN`.
 
@@ -266,15 +269,25 @@ El ajuste de la cifra vive en [fitText.ts](../../frontend/src/lib/fitText.ts) (e
 [useFitText.tsx](../../frontend/src/lib/useFitText.tsx) (la medición con `ResizeObserver`); el
 indicador mide su texto SVG con `getComputedTextLength()` y cae a una estimación.
 
+El diálogo de una vista `ranking` o `table` no lee el payload en memoria: pide a la puerta de datos
+`table=1` más `view=<id>` (o `view_index=<n>`), `page`, `size`, `sort`, `dir` y `q`, y el motor
+responde una página de la selección **completa** —ignorando `limit` y `top_n`— con `row_count`,
+`total`, `previous_total` y, al buscar, el `subtotal`. El camino del motor es `dialog_table` en
+`backend/app/engine/report.py`, con un tope de 50.000 filas (`truncated` por encima). Los reportes
+directos conservan el tope de filas de su fuente BI-ready y paginan lo que el motor pudo leer. Copiar y
+el CSV recorren todas las páginas en lotes de 500, así que exportan la tabla completa, nunca la página
+visible. `CardDataTable` en memoria queda para los diálogos de KPI y de tendencia.
+
 ## Ajustes de dibujo (feature 065)
 
 Los arreglos de dibujo leen un solo juego de tokens (`frontend/src/index.css`, expuestos por
 `frontend/tailwind.config.js`): `--text-card-title` vale `1.125rem` y `1.25rem` desde 1024 px
-(`text-lg` → `text-xl`), `--text-kpi-value` es `clamp(28px, 2.6vw, 44px)` en todos los pasos
-(feature 067), y la etiqueta del KPI y la fila de comparación leen `--text-kpi-label` y
-`--text-kpi-compare` (18 px y 16 px en `grande`, `600` desde `--weight-kpi-label`). La cifra nunca
-se envuelve: se encoge hasta un suelo de 22 px y solo por debajo pierde un paso de precisión del
-formato compacto; después se recorta y el valor completo queda en el título. Un gráfico de barras horizontales usa una banda `clamp(12px, …, 28px)` y un
+(`text-lg` → `text-xl`), `--text-kpi-value` es `clamp(24px, 2vw, 36px)` en todos los pasos
+(feature 067: 36 px a 1920 px, a propósito menor que la escala de la 065), y la etiqueta del KPI y la
+fila de comparación leen `--text-kpi-label` y `--text-kpi-compare` (18 px y 16 px en `grande`, `600`
+desde `--weight-kpi-label`). La cifra nunca se envuelve: se encoge hasta un suelo de 20 px y solo por
+debajo pierde un paso de precisión del formato compacto; después se recorta y el valor completo queda
+en el título. Un gráfico de barras horizontales usa una banda `clamp(12px, …, 28px)` y un
 área de `rows × band + gaps`, acotada por la tarjeta, así que pocas categorías nunca la estiran; el
 chip de valor se dibuja en un portal sobre `document.body` (o dentro del diálogo maximizado) con
 `--z-overlay: 60`, así que una tarjeta con `overflow: hidden` no puede recortarlo.
@@ -293,7 +306,7 @@ por encima.
 | `grande` | etiqueta 18 px, fila de comparación 16 px, semibold | `1.125rem`, y `1.25rem` desde 1024 px (`text-lg` → `text-xl`) | 11 px / `0.875rem` |
 | `muy_grande` | 22 px, semibold | `1.5rem` (`text-2xl`) | 13 px / `1rem` |
 
-El valor del KPI es `clamp(28px, 2.6vw, 44px)` en todos los pasos (feature 067), y la cifra
+El valor del KPI es `clamp(24px, 2vw, 36px)` en todos los pasos (feature 067), y la cifra
 «antes …» de la fila de comparación va en tinta y con cifras tabulares, así que se alinea con la píldora de variación. En
 teléfonos por debajo de 480 px el paso se recorta uno hacia abajo — `grande` dibuja los tamaños de
 `normal` y `muy_grande` los de `grande` — así que una tarjeta de 360 px nunca desborda; `normal` es

@@ -10,23 +10,32 @@ Two production complaints from `/r/ventas-marca` (2026-12-02, 1920 px, «grande�
 render path that draws them.
 
 **KPI numbers fit.** The numeral stops growing with the dashboard text size: one token,
-`clamp(28px, 2.6vw, 44px)`, in every step, with the label and comparison row carrying the steps
+`clamp(24px, 2vw, 36px)`, in every step, with the label and comparison row carrying the steps
 (comparison row 16 px at «grande»). The numeral never wraps, is measured against its card's content
-box with a `ResizeObserver`, shrinks to a 22 px floor, drops one compact precision step
+box with a `ResizeObserver`, shrinks to a 20 px floor, drops one compact precision step
 (`242,75 mil USD` → `242,8 mil USD`) before truncating, and keeps the full value in `title`. The
 `gauge`, `index` and `share` headlines use the same primitive.
 
 **Tables show shares and totals.** «Ver como tabla» for every `ranking`/`table` view gains, for each
 additive metric, its value column followed by its share column computed against the payload's grand
 total (never the sum of the listed rows), then `Anterior`/`Variación` where the payload carries them.
-A sticky totals row always prints the grand totals and `100 %`; a truncated list says
-`Mostrando 25 de 143 · los totales incluyen todas las filas`; a search adds `Subtotal de la búsqueda`;
-every column sorts; copy and CSV carry the shares and the totals (CSV: `pct_<metric>`, fractions).
+A sticky totals row always prints the grand totals and `100 %`; a search adds
+`Subtotal de la búsqueda`; every column sorts; copy and CSV carry the shares and the totals (CSV:
+`pct_<metric>`, fractions).
+
+The second and third rounds add what the production review demanded: the **pie/donut legend shows only
+what the ring shows** — negative/zero categories are neither drawn nor listed (default `hide`), the
+card caption is the one line that names their net figure and opens the table ascending, and
+`negatives: list` keeps up to five categories plus «y N más»; and the **dialog asks the engine for the
+complete result** of the view — ignoring `limit`/`top_n` — with a row count, 50-row pages,
+server-side sort/search and exports of every row (`chart limit` no longer costs the table anything).
 A report turns the columns off with `interactions.data_table_shares: false`; a `table` component keeps
 its 065 `shares: true` for its own card.
 
-Backend additions are three small facts (metric `additive`, selection `row_count` when truncated, a
-trend's `total`) — no migration, no new endpoint, no constitution change.
+Backend additions: metric `additive`, `interactions.data_table_shares`, the trend's `total`, and a
+paged `table=1` mode on the existing data doors (`view`/`view_index`, `page`, `size`, `sort`, `dir`,
+`q`) backed by `dialog_table`/`dialog_table_from_payload` — no migration, no new route, no
+constitution change.
 
 ## Technical Context
 
@@ -106,18 +115,23 @@ frontend/src/
 ├── lib/
 │   ├── fitText.ts           # NEW: pure fitPlan + compact precision candidates
 │   ├── useFitText.tsx       # NEW: FitNumeral (HTML, ResizeObserver)
+│   ├── reportTable.ts       # tableTarget (view id/index), TableOpenOptions
 │   ├── dataTable.ts         # metricColumns, totals row, selectionRows, trend totals
 │   ├── numbers.ts           # formatValueCompact(precision), compactPrecisionSteps
 │   └── csv.ts               # (unchanged; CardDataTable builds the pct contract)
 ├── components/report/
-│   ├── KpiCard.tsx          # FitValue numeral + 16 px comparison row at grande
-│   ├── CardDataTable.tsx    # sticky totals row, caption, search subtotal, CSV/copy
+│   ├── KpiCard.tsx          # FitNumeral + 16 px comparison row at grande
+│   ├── CardDataTable.tsx    # in-memory table for KPI/trend dialogs
+│   ├── RemoteDataTable.tsx  # NEW: paged dialog over the engine's complete result
+│   ├── charts/PieChart.tsx  # negatives hidden from the legend (caption → table) or listed (max 5)
 │   └── tiles/{GaugeTile,IndexTile,ShareTile}.tsx   # same fit primitive
 ├── index.css                # --text-kpi-value, --text-kpi-compare, --kpi-fit-floor
 ├── i18n/{es,en}.ts          # share header, subtotal, caption
 └── api/types.ts             # additive flag, data_table_shares, row_count, trend total
 
-backend/app/engine/report.py  # definition_json additive + switch, row_count, trend total
+backend/app/engine/report.py  # definition_json additive + switch, row_count, trend total,
+                              # dialog_table / dialog_table_from_payload (paged, capped at 50 000)
+backend/app/api/reports.py    # `table=1` branch shared by the report, share and widget doors
 backend/app/guide/{es,en}/ver-datos-grafico.md  # help topic
 
 cli/bizview_cli/schemas/report.schema.json      # interactions.data_table_shares
@@ -144,8 +158,8 @@ R10 tests, R11 backend surface.
 
 ## Phase 1 — Design (completed)
 
-- [data-model.md](./data-model.md): payload fields, `DataTableModel`, totals/subtotal rules, fit
-  plan, tokens, CSV contract.
+- [data-model.md](./data-model.md): payload fields, the paged table payload, the negative legend
+  line, `DataTableModel`, totals/subtotal rules, fit plan, tokens, CSV contract.
 - [quickstart.md](./quickstart.md): how to validate each requirement by hand and with the suites.
 
 No `contracts/` folder: the feature exposes no new HTTP endpoint — the payload is an extension of an

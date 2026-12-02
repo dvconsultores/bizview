@@ -1000,7 +1000,6 @@ export const es = {
       noRows: "Ninguna fila coincide.",
       copy: "Copiar",
       copied: "Copiado",
-      fullRows: "Ver todas las filas",
       chart: "Gráfico",
       table: "Tabla",
       metricColumn: "Métrica",
@@ -1011,6 +1010,7 @@ export const es = {
       shareOfMetric: (label: string) => `% ${label}`,
       total: "Total",
       subtotalSearch: "Subtotal de la búsqueda",
+      capped: (max: number) => `Se muestran las primeras ${max} filas; el total es mayor.`,
       truncatedRows: (shown: number, total?: number) =>
         total === undefined || total === null
           ? `Mostrando ${shown} filas · los totales incluyen todas las filas`
@@ -1056,6 +1056,10 @@ export const es = {
     problemsTitle: "Avisos del layout",
     filtersNone: "Sin filtros aplicados.",
     others: "otros",
+    // Feature 067: las categorías negativas no se dibujan ni se listan por defecto; la leyenda lo
+    // dice en una línea y ofrece la tabla.
+    negativeCaption: (value: string) => `Incluye devoluciones netas por ${value}; ver la tabla`,
+    moreCategories: (n: number) => `y ${n} más`,
     totals: "Totales",
     sortBy: (label: string) => `Ordenar por ${label}`,
     shareOf: (label: string) => `% de ${label}`,

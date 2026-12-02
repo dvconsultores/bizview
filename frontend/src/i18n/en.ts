@@ -1012,7 +1012,6 @@ export const en: Catalogue = {
       noRows: "No rows match.",
       copy: "Copy",
       copied: "Copied",
-      fullRows: "View all rows",
       chart: "Chart",
       table: "Table",
       metricColumn: "Metric",
@@ -1023,6 +1022,7 @@ export const en: Catalogue = {
       shareOfMetric: (label: string) => `% ${label}`,
       total: "Total",
       subtotalSearch: "Search subtotal",
+      capped: (max: number) => `Showing the first ${max} rows; the total is larger.`,
       truncatedRows: (shown: number, total?: number) =>
         total === undefined || total === null
           ? `Showing ${shown} rows · the totals include every row`
@@ -1068,6 +1068,10 @@ export const en: Catalogue = {
     problemsTitle: "Layout warnings",
     filtersNone: "No filters applied.",
     others: "others",
+    // Feature 067: negative categories are not drawn or listed by default; the caption says so and
+    // offers the table.
+    negativeCaption: (value: string) => `Includes net returns of ${value}; see the table`,
+    moreCategories: (n: number) => `and ${n} more`,
     totals: "Totals",
     sortBy: (label: string) => `Sort by ${label}`,
     shareOf: (label: string) => `% of ${label}`,

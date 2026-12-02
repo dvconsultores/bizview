@@ -74,6 +74,55 @@ Date: 2026-12-02. Feature branch: `067-table-shares-and-kpi-fit` (specs under
 
 ## Deviations and notes
 
+## Second round (2026-12-02, production follow-up)
+
+- **A smaller numeral.** `--text-kpi-value` is now `clamp(24px, 2vw, 36px)` in every step and the fit
+  floor is 20 px (`KPI_FIT_FLOOR`, gauge 14 SVG units), still with `nowrap`, live measurement, one
+  precision step before truncation and the full value in the tooltip. Tests updated at 1280/1440/1920
+  and in the three text sizes.
+- **The donut/pie legend no longer overflows.** Every negative category is folded into one line below
+  «Otros» — `<negative_label> · <n categorías> · <suma> (<participación>)` — never listed one per row;
+  the line is a button when «Ver como tabla» exists and opens it ascending (the returns first);
+  `negative_label`/`negative_label_en` is a component key in the schema, the CLI test and the docs; a
+  label wraps to two lines and then ellipses, so the legend is at most `top_n + 2` lines and the
+  caption stays below it.
+- **The dialog is no longer limited by the chart.** `ranking`/`table` dialogs now fetch
+  `table=1&view=…|view_index=…&page&size&sort&dir&q` from the same data door they came through
+  (report, share link, widget) and render `RemoteDataTable`: the counter is the selection's size,
+  pages are 50 rows, sort and search run on the engine, and copy/CSV walk every page in batches of
+  500 and include the totals row. «Ver todas las filas» and the in-memory full fetch are gone; KPI and
+  trend dialogs keep `CardDataTable`. The engine sorts/searches the aggregated rows in Python
+  (formula metrics and share aliases included), caps a selection at 50,000 rows (`truncated`) and, for
+  direct reports, pages what the BI-ready row cap allowed. No migration, no new route.
+- New tests: `frontend/tests/unit/remote-table.test.tsx` (307 rows with `limit: 25`: counter, 7 pages,
+  search finding a late row, ascending returns first, copy exporting 307 rows + totals) and the
+  backend cases in `backend/tests/test_reports_shares.py` (limit ignored, paging, search + subtotal,
+  sort by metric and by share, 422 for a non-ranking view, `view_index`).
+- Validation after the second round: **909 / 909 frontend tests**, `tsc -b`, `make check` (all gates,
+  95 doc pairs), CLI `test_validate` + `test_schema_descriptions`; backend `py_compile` passes, and the
+  backend pytest cases still cannot run here (external BI database unreachable).
+
+## Third round (2026-12-02, negatives decision)
+
+- **The dashboard no longer lists negative categories.** [PieChart.tsx](frontend/src/components/report/charts/PieChart.tsx)
+  draws the slices and «Otros» only; negative/zero categories are not in the ring and not in the
+  legend (the round-2 folded line is gone). The legend is at most `top_n + 1` lines with
+  `line-clamp-2` names.
+- **The caption is the one place that names them**: when negatives exist,
+  `Incluye devoluciones netas por −1.234,56 USD; ver la tabla` is appended to the card caption and is
+  a button that opens the complete table sorted ascending (`data-negative-caption`). `ChartCard`'s
+  caption became a node.
+- **`negatives: hide | list`** (component key, default `hide`) replaces the round-2 `negative_label`
+  pair: `list` shows up to five categories plus `y N más`. It is in the report schema (closed enum),
+  the CLI schema test, AUTHORING/RENDERING (ES/EN), the help topic, the starter `PROMPT.md`, the
+  regenerated template zip and the Unreleased CHANGELOG entry.
+- Tests: 300 rows / 40 negatives → exactly 11 legend lines for `top_n: 10`, no negative category, the
+  caption present; all-negative ring draws no legend rows; `negatives: list` → five plus «y N más».
+  Frontend suite **911/911**, `tsc -b`, `make check` and the CLI suite pass; backend `py_compile`
+  passes and the DB-bound pytest cases remain unrunnable here.
+
+## Deviations and notes (first round)
+
 - **No `--kpi-fit-floor` CSS token.** The 22 px floor is `KPI_FIT_FLOOR` in `fitText.ts` (used by the
   component and the tests); a CSS variable with no reader would have been dead configuration. The
   token table in `data-model.md` was updated.

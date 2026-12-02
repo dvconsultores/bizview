@@ -16,6 +16,7 @@ import { ReportArea } from "../components/report/ReportArea";
 import { ReportViews } from "../components/report/ReportViews";
 import { CardDialog } from "../components/report/CardDialog";
 import { CardDataTable } from "../components/report/CardDataTable";
+import { RemoteDataTable, type TableRemote } from "../components/report/RemoteDataTable";
 import type { MultiSelectOptions } from "../components/MultiSelect";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
@@ -44,7 +45,7 @@ import {
 } from "../lib/reportQuery";
 import type { ReportSelection } from "../lib/reportQuery";
 import { parseViewState, togglePanel } from "../lib/reportView";
-import { tableEntry } from "../lib/reportTable";
+import { tableEntry, tableTarget, type TableOpenOptions } from "../lib/reportTable";
 import { errorText } from "../lib/sharing";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
@@ -68,7 +69,10 @@ export function SharedDashboard() {
   const base = `/api/shared/${encodeURIComponent(token)}`;
   const [params, setParams] = useSearchParams();
   const tableId = params.get("tabla");
-  const openTable = (id: string) => {
+  // Feature 067: the negatives legend opens the table ascending; every other entry point descends.
+  const [tableDir, setTableDir] = useState<"asc" | "desc">("desc");
+  const openTable = (id: string, options?: TableOpenOptions) => {
+    setTableDir(options?.dir === "asc" ? "asc" : "desc");
     const next = new URLSearchParams(params);
     next.set("tabla", id);
     setParams(next);
@@ -248,6 +252,11 @@ export function SharedDashboard() {
 
   const fresh = data !== null && dataQuery === query;
   const tableCard = tableId && data && report ? tableEntry(tableId, data, report) : null;
+  const target = tableId && data && report ? tableTarget(tableId, data, report) : null;
+  const remote: TableRemote | null = target && query !== null
+    ? { base: `${base}/data`, query, view: target.view, viewIndex: target.viewIndex,
+        component: target.component, initialDir: tableDir }
+    : null;
 
   const handlePdf = async () => {
     if (!report || !query) return;
@@ -452,19 +461,25 @@ export function SharedDashboard() {
           filters={Object.entries(data.filters ?? {})
             .flatMap(([field, values]) => values.map((value) => `${field}: ${value}`))}
         >
-          <CardDataTable
-            view={tableCard.view}
-            options={{
-              component: tableCard.component,
-              def: report,
-              filters: data.filters,
-              trend: (metric) => data.views.find(
-                (view): view is Extract<ReportData["views"][number], { type: "trend" }> =>
-                  view.type === "trend" && view.metric === metric),
-            }}
-            currency={report.currency}
-            hideExport={!report.pdf}
-          />
+          {remote ? (
+            <RemoteDataTable remote={remote}
+                             options={{ component: tableCard.component, def: report }}
+                             currency={report.currency} hideExport={!report.pdf} />
+          ) : (
+            <CardDataTable
+              view={tableCard.view}
+              options={{
+                component: tableCard.component,
+                def: report,
+                filters: data.filters,
+                trend: (metric) => data.views.find(
+                  (view): view is Extract<ReportData["views"][number], { type: "trend" }> =>
+                    view.type === "trend" && view.metric === metric),
+              }}
+              currency={report.currency}
+              hideExport={!report.pdf}
+            />
+          )}
         </CardDialog>
       ) : null}
 

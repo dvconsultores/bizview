@@ -232,25 +232,6 @@ function mount(node: ReactNode): HTMLDivElement {
   return host;
 }
 
-describe("CardDataTable full rows (feature 064)", () => {
-  it("asks for the uncut view when the payload says it was truncated", async () => {
-    const fetchFull = vi.fn().mockResolvedValue({ ...ranking, truncated: false });
-    mount(<CardDataTable view={{ ...ranking, truncated: true, row_count: 143 }} options={{ def }} currency="USD"
-                          fetchFull={fetchFull} />);
-    const button = Array.from(container.querySelectorAll("button"))
-      .find((entry) => entry.textContent?.includes(t.reportParams.dataTable.fullRows))!;
-    expect(button).toBeTruthy();
-    await act(async () => button.click());
-    expect(fetchFull).toHaveBeenCalledTimes(1);
-  });
-
-  it("prints the truncation caption with the selection's size", () => {
-    mount(<CardDataTable view={{ ...ranking, truncated: true, row_count: 143 }}
-                         options={{ def }} currency="USD" />);
-    expect(container.textContent).toContain("Mostrando 2 de 143");
-  });
-});
-
 describe("CardDataTable", () => {
   it("searches accent-insensitively and copies the filtered TSV", async () => {
     mount(<CardDataTable view={ranking} options={{ def }} currency="USD" />);

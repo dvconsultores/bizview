@@ -58,3 +58,24 @@
 - **Feature Readiness / no implementation leak**: pass, as noted above (tokens and YAML keys only).
 
 **Result**: all items pass. Ready for `/speckit-plan`.
+
+### Validation run 2 (2026-12-02, second-round amendment)
+
+The specification gained User Stories 5 and 6 (the folded negatives legend and the complete, paged
+table) and FR-024…FR-030; the numeral rule is now `clamp(24px, 2vw, 36px)` with a 20 px floor. All
+checklist items still pass:
+
+- **No implementation details**: the new requirements are reader behaviour plus the authoring key
+  `negative_label` and the response facts (`row_count`, `total`, `subtotal`), all of which the product
+  shows; no language/framework/API is named.
+- **Testable**: SC-010 (legend lines, card height), SC-011 (307 rows, 7 pages, search on page 6, CSV
+  307 + totals) and SC-012 (36 px cap, one line at the three widths) are directly assertable.
+- **Clarification markers**: still 0; the second round's open points are recorded as decisions (the
+  complete-table request, the KPI/trend exception, the 50 000-row cap, the clickable line).
+
+### Validation run 3 (2026-12-02, negatives decision)
+
+The customer removed the negative detail from the dashboard: User Story 5 and FR-024/FR-025 now say the
+negatives are neither drawn nor listed (caption line + `negatives: hide|list`), and SC-010 demands
+exactly `top_n + 1` legend lines. All checklist items still pass: the requirement is reader-visible,
+measurable (line count, caption text, five-line list cap) and records its decision in the spec.

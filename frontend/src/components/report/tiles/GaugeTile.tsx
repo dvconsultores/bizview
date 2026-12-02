@@ -6,9 +6,9 @@ import { estimateTextWidth, fitPlan } from "../../../lib/fitText";
 
 /** The width the numeral may use inside the 200-unit viewBox. */
 const GAUGE_BOX = 180;
-/** Feature 067: the gauge's numeral base (viewBox units) and its floor (≈ 22 px at the tile cap). */
+/** Feature 067: the gauge's numeral base (viewBox units) and its floor (≈ 20 px at the tile cap). */
 const GAUGE_BASE = 28;
-const GAUGE_FLOOR = 16;
+const GAUGE_FLOOR = 14;
 
 const BAND_COLORS = [
   "var(--negative)",

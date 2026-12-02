@@ -8,6 +8,7 @@ import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { CardDataTable } from "../components/report/CardDataTable";
+import { RemoteDataTable, type TableRemote } from "../components/report/RemoteDataTable";
 import { CardDialog } from "../components/report/CardDialog";
 import { ParamsForm } from "../components/report/ParamsForm";
 import { ReportActions } from "../components/report/ReportActions";
@@ -35,7 +36,7 @@ import {
   withoutFilterValue,
 } from "../lib/reportQuery";
 import type { ReportSelection } from "../lib/reportQuery";
-import { tableEntry } from "../lib/reportTable";
+import { tableEntry, tableTarget, type TableOpenOptions } from "../lib/reportTable";
 import { parseViewState, togglePanel } from "../lib/reportView";
 import { errorText } from "../lib/sharing";
 import { reportMode } from "../theme/library";
@@ -90,6 +91,8 @@ function WidgetDocument({
   const base = `/api/widgets/${encodeURIComponent(token)}`;
   const [params, setParams] = useSearchParams();
   const tableId = params.get("tabla");
+  // Feature 067: the negatives legend opens the table ascending; every other entry point descends.
+  const [tableDir, setTableDir] = useState<"asc" | "desc">("desc");
   const definition = state.status === "ok" ? state.definition : null;
   const report = definition?.report ?? null;
   const options = definition?.widget ?? null;
@@ -107,7 +110,8 @@ function WidgetDocument({
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
-  const openTable = (id: string) => {
+  const openTable = (id: string, options?: TableOpenOptions) => {
+    setTableDir(options?.dir === "asc" ? "asc" : "desc");
     const next = new URLSearchParams(params);
     next.set("tabla", id);
     setParams(next);
@@ -251,6 +255,11 @@ function WidgetDocument({
 
   const fresh = data !== null && dataQuery === query;
   const tableCard = tableId && data && report ? tableEntry(tableId, data, report) : null;
+  const target = tableId && data && report ? tableTarget(tableId, data, report) : null;
+  const remote: TableRemote | null = target && query !== null
+    ? { base: `${base}/data`, query, view: target.view, viewIndex: target.viewIndex,
+        component: target.component, initialDir: tableDir }
+    : null;
 
   const handlePdf = async () => {
     if (!report || !query) return;
@@ -434,21 +443,27 @@ function WidgetDocument({
             values.map((value) => `${field}: ${value}`),
           )}
         >
-          <CardDataTable
-            view={tableCard.view}
-            options={{
-              component: tableCard.component,
-              def: report,
-              filters: data.filters,
-              trend: (metric) =>
-                data.views.find(
-                  (view): view is Extract<ReportData["views"][number], { type: "trend" }> =>
-                    view.type === "trend" && view.metric === metric,
-                ),
-            }}
-            currency={report.currency}
-            hideExport={!options.pdf}
-          />
+          {remote ? (
+            <RemoteDataTable remote={remote}
+                             options={{ component: tableCard.component, def: report }}
+                             currency={report.currency} hideExport={!options.pdf} />
+          ) : (
+            <CardDataTable
+              view={tableCard.view}
+              options={{
+                component: tableCard.component,
+                def: report,
+                filters: data.filters,
+                trend: (metric) =>
+                  data.views.find(
+                    (view): view is Extract<ReportData["views"][number], { type: "trend" }> =>
+                      view.type === "trend" && view.metric === metric,
+                  ),
+              }}
+              currency={report.currency}
+              hideExport={!options.pdf}
+            />
+          )}
         </CardDialog>
       ) : null}
 

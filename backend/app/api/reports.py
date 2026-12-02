@@ -95,13 +95,40 @@ def _cached(db: Session, ctx: engine.Context, key: str, version: str, kind: str,
     return payload
 
 
+def _table_data(db: Session, ctx: engine.Context, pairs: list[tuple[str, str]],
+                sel, filters) -> dict:
+    """Feature 067: one page of a ranking/table view's complete result for the table dialog.
+
+    The dialog never inherits the chart's cut: `limit` and `top_n` are ignored here. Direct reports
+    keep their BI-ready row cap, so the page is built over the rows the engine could read."""
+    tz = get_settings().timezone
+    view = engine.table_view(ctx, pairs)
+    page, size, sort, direction, q = engine.table_query(pairs)
+    version, updated = engine.data_version(db, ctx)
+    if ctx.direct is not None:
+        key = engine.selection_hash(sel, filters, "table") + ":table"
+        payload = direct.cached_data(db, ctx, sel, filters, key, tz, full=True)
+        table = engine.dialog_table_from_payload(ctx, payload, view, page=page, size=size,
+                                                 sort=sort, direction=direction, q=q)
+    else:
+        table = engine.dialog_table(engine.routed(db, ctx), view, sel, filters, tz,
+                                    page=page, size=size, sort=sort, direction=direction, q=q)
+    return {"selection": sel.to_json(), "filters": filters,
+            "render_reference": engine.render_reference(),
+            "freshness": {"updated_at": updated, "data_version": version},
+            "table": table, "etag": f'"{version}-table-{view.get("id") or "view"}"'}
+
+
 def _data(db: Session, ctx: engine.Context, params: Iterable[tuple[str, str]]) -> dict:
     tz = get_settings().timezone
     pairs = list(params)
-    # Feature 064: «Ver todas las filas» asks the same payload without the view's own cut. It is a
-    # different payload, so it gets a different cache key and never reuses the stored snapshot.
+    # Feature 064's `full=1` (kept for API compatibility) asks the same payload without the view's
+    # own cut. Feature 067's dialog uses `table=1` instead, which the engine pages itself.
     full = any(key == "full" and value in ("1", "true") for key, value in pairs)
     sel, filters = engine.selection(ctx, pairs, _today())
+    # Feature 067: the table dialog's own payload, computed and paged by the engine.
+    if any(key == "table" and value in ("1", "true") for key, value in pairs):
+        return _table_data(db, ctx, pairs, sel, filters)
     # Feature 063b: which card keeps its unfiltered-by-own-dimension data is part of the payload,
     # so it is part of the cache key; without a source the key is the one 063 always used.
     sources = engine.source_components(pairs)

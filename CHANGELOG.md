@@ -25,13 +25,23 @@ All notable changes to this project are documented here. The format follows
   Schema, CLI validator, `docs/AUTHORING.md` and `docs/es/`, `docs/RENDERING.md` and `docs/es/`, the
   help topic «Ver los datos de un gráfico», the starter `PROMPT.md` and the regenerated
   `bizview-starter-template.zip` document the switch. On the card, the **KPI numeral keeps one size
-  rule in every text size** — `clamp(28px, 2.6vw, 44px)`, the steps move only the label and the
+  rule in every text size** — `clamp(24px, 2vw, 36px)`, the steps move only the label and the
   comparison row (16 px at «grande») — never wraps or splits the currency code, is measured against
-  its card's content box and shrinks to a 22 px floor; under the floor the compact amount loses one
+  its card's content box and shrinks to a 20 px floor; under the floor the compact amount loses one
   precision step (`242,75 mil USD` → `242,8 mil USD`) before it is cut short, with the full value in
-  the tooltip. The `gauge`, `index` and `share` headline numbers follow the same rule. The engine
-  now also sends `metrics.<id>.additive`, `interactions.data_table_shares`, a trend's `total` and,
-  only for a truncated list, the selection's `row_count`. No migration; no constitution change.
+  the tooltip. The `gauge`, `index` and `share` headline numbers follow the same rule. A **donut or
+  pie no longer draws or lists the negative categories** — no per-category rows, no summary row — so
+  a dimension with 307 customers and dozens of net returns cannot overflow the card; the legend is
+  the slices plus «Otros» (at most `top_n + 1` lines), and only when negatives exist the caption says
+  `Incluye devoluciones netas por −1.234,56 USD; ver la tabla`, clickable to open the table ascending.
+  `negatives: hide | list` (default `hide`) keeps the detail capped at five categories plus
+  `y N más`. The
+  **table dialog no longer depends on the chart's `limit`**: it asks the engine for the complete
+  result of the view (`table=1` + `view`/`view_index`, `page`, `size`, `sort`, `dir`, `q`), counts
+  every row («307 filas»), pages 50 at a time and searches and sorts on the server; «Ver todas las
+  filas» is gone, and copy/CSV export every row plus the totals. The engine now also sends
+  `metrics.<id>.additive`, `interactions.data_table_shares`, a trend's `total` and a truncated list's
+  `row_count`. No migration; no constitution change.
 
 - **Each installation shows its own company logo, set from the app (066)**. The left navigation,
   the phone top bar, the sign-in header, shared dashboards, the PDF header, emails and the browser

@@ -320,3 +320,62 @@ and the docs.
 - The backend change is intentionally small (three facts, no migration); if a payload test shows the
   count query is not needed for `full=1`, keep it out.
 - No new dependency, no new endpoint, no constitution change.
+
+---
+
+## Phase 8: Second round (amendment 2026-12-02) — smaller numeral, folded returns, complete table
+
+**Goal**: the production follow-up: the numeral at `clamp(24px, 2vw, 36px)` with a 20 px floor; the
+donut/pie legend folded to one line for negative categories; and a table dialog that asks the engine
+for the complete, paged selection instead of the chart's cut.
+
+- [X] T036 [P] Retune the numeral tokens to `clamp(24px, 2vw, 36px)` and the floor to 20 px
+      (`frontend/src/index.css`, `frontend/src/lib/fitText.ts`, the gauge's 14-unit floor) and update
+      `frontend/tests/unit/kpi-fit.test.tsx` (the three widths, the three sizes, the precision step
+      before truncation).
+- [X] T037 [P] Fold every negative category into one legend line below «Otros» in
+      `frontend/src/components/report/charts/PieChart.tsx` (count, sum, share, `line-clamp-2`,
+      `onViewNegatives`), and update the legend tests.
+- [X] T038 [P] Add `negative_label`/`negative_label_en` to `frontend/src/api/types.ts`, the report
+      schema (`cli/bizview_cli/schemas/report.schema.json`), the docs and the CLI schema test.
+- [X] T039 Wire the negatives line to the table: `onViewAsTable(id, {dir})` through
+      `ReportViews`/`LayoutRenderer` and the three pages' dialog state, so the dialog opens ascending.
+- [X] T040 Engine: `dialog_table` / `dialog_table_from_payload` in `backend/app/engine/report.py`
+      (complete selection, Python sort/search, page/size, totals, previous, subtotal, 50 000-row cap)
+      and the `table=1` branch in `backend/app/api/reports.py` shared by the report, share and widget
+      doors.
+- [X] T041 Frontend: `frontend/src/components/report/RemoteDataTable.tsx` (server paging, debounced
+      search, server sort, all-row copy/CSV in batches of 500, capped notice) plus
+      `payloadTableModel`/`subtotalDataRow` in `frontend/src/lib/dataTable.ts` and `tableTarget` in
+      `frontend/src/lib/reportTable.ts`.
+- [X] T042 Wire the new dialog into `ReportView` (normal and maximized), `SharedDashboard` and
+      `WidgetView`; remove «Ver todas las filas» and its in-memory fetch.
+- [X] T043 [P] Tests: `frontend/tests/unit/remote-table.test.tsx` (307 rows/limit 25: counter, 7 pages,
+      search on a late row, ascending returns first, copy exports 307 + totals) and the backend cases in
+      `backend/tests/test_reports_shares.py` (limit ignored, paging, search + subtotal, sort by metric
+      and share, 422 for a non-ranking view, `view_index`).
+- [X] T044 [P] Docs/help/starter/CHANGELOG: AUTHORING and RENDERING (ES/EN), the help topic, the starter
+      `PROMPT.md` + regenerated zip, and the Unreleased entry updated for the second round.
+
+---
+
+## Phase 9: Third round (amendment 2026-12-02) — the negatives leave the dashboard
+
+**Goal**: the customer's decision after «Vendedores por monto»: negative/zero categories are neither
+drawn nor listed; the caption names the net figure and opens the table; `negatives: hide | list`
+(default `hide`, `list` capped at five plus «y N más»).
+
+- [X] T045 Remove the folded negatives line from `frontend/src/components/report/charts/PieChart.tsx`;
+      default `hide` lists none of them, `list` shows up to five plus `t.layout.moreCategories(n)`.
+- [X] T046 Replace the `negative_label` pair with `negatives: hide | list` (default `hide`) in
+      `frontend/src/api/types.ts`, the report schema and the CLI schema test; wire
+      `component.negatives` from `LayoutRenderer.tsx`.
+- [X] T047 The card caption gains the one line
+      `Incluye devoluciones netas por <importe>; ver la tabla` (a button when the table is available,
+      opening it ascending); `ChartCard.caption` accepts a node.
+- [X] T048 [P] Tests: `frontend/tests/unit/shares-dual.test.tsx` — 300 rows / 40 negatives → exactly
+      `top_n + 1` legend lines, no negative listed, caption mentions returns; all-negative ring shows
+      no legend rows; `negatives: list` → five plus «y N más».
+- [X] T049 [P] Docs/help/starter/CHANGELOG for the new behaviour and the `negatives` key (AUTHORING and
+      RENDERING ES/EN, help topic, starter `PROMPT.md` + regenerated zip, Unreleased entry).
+- [X] T050 Run `tsc -b`, the frontend suite, the CLI suite and `make check`; update the run report.

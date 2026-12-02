@@ -19,20 +19,22 @@ tarjeta; no abre permisos nuevos.
 4. La tabla muestra, por cada métrica sumable de la vista, su valor y su **participación** (`% Unidades`,
    `% Ventas netas`), calculada sobre el total del período filtrado — el mismo que usa el gráfico — y
    no sobre las filas que se ven. Cuando hay comparación, aparecen también `Anterior` y `Variación`.
-5. Al pie hay una fila fija con **Total**: el total general de cada métrica y `100 %` en cada
-   participación. Si la lista está recortada, encima de la tabla se lee `Mostrando 25 de 143 · los
-   totales incluyen todas las filas`; **Ver todas las filas** la completa y los totales no cambian.
-6. Busca un valor, pulsa una cabecera para ordenar (también las de participación), **Copiar** para
+5. La tabla trae todas las filas de la vista para el período y los filtros, no solo las que dibuja
+   el gráfico: el contador dice cuántas son («307 filas») y se pasa de página de 50 en 50. Buscar y
+   ordenar recorren todas las filas, también las de otras páginas.
+6. Al pie hay una fila fija con **Total**: el total general de cada métrica y `100 %` en cada
+   participación.
+7. Busca un valor, pulsa una cabecera para ordenar (también las de participación), **Copiar** para
    llevarte la tabla o **Descargar CSV** para guardarla. Con una búsqueda activa aparece
    **Subtotal de la búsqueda** sobre el total, y las participaciones del CSV salen como números
-   (`0,073`) en columnas `pct_…`.
-7. Con la tarjeta ampliada, el selector **Gráfico | Tabla** cambia entre el dibujo y los datos.
+   (`0,073`) en columnas `pct_…`; Copiar y el CSV llevan todas las filas, no solo la página.
+8. Con la tarjeta ampliada, el selector **Gráfico | Tabla** cambia entre el dibujo y los datos.
 
 ## Opciones
 
 - `?tabla=<id de la tarjeta>` abre la tabla directamente y se puede compartir.
-- **Ver todas las filas** aparece cuando el ranking o la tabla estaban cortados; pide el resto hasta
-  1.000 filas, en páginas de 50.
+- La tabla no depende del `limit` que el autor puso al gráfico: siempre pide el resultado completo,
+  en páginas de 50 filas.
 - Pulsar una fila de un ranking o de una tabla filtra el tablero igual que pulsar la marca.
 - Un reporte o una tarjeta pueden ocultar estos accesos; si no ves el icono, el autor lo configuró
   así.
@@ -44,8 +46,11 @@ tarjeta; no abre permisos nuevos.
 ## Problemas frecuentes
 
 - No aparece el icono de tabla: la tarjeta no tiene datos o el autor desactivó **Ver como tabla**.
-- La tabla no muestra todas las filas: usa **Ver todas las filas** si la vista estaba cortada; el
-  total y las participaciones siempre son del período completo.
+- En un pie o donut, las categorías negativas (devoluciones) no se dibujan ni se listan. La leyenda
+  de la tarjeta avisa `Incluye devoluciones netas por …; ver la tabla`: púlsala para abrir la tabla
+  ordenada de menor a mayor y verlas primero. Si el autor puso `negatives: list`, se listan hasta
+  cinco y «y N más».
+- El total y las participaciones siempre son del período completo, aunque estés en la página 2.
 - Una columna de participación falta: la métrica es calculada (no sumable) o el autor apagó las
   participaciones del reporte.
 - El botón Copiar no responde: el navegador puede bloquear el portapapeles; el CSV sigue disponible.

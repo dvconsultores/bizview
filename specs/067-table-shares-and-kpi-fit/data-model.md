@@ -23,7 +23,7 @@ the import.
 |-------|------|-------|
 | `total` | `Record<metric, number \| null>` | Already in 065: grand total of every metric of the view over the filtered selection. Denominator of every share. |
 | `previous_total` | `Record<metric, number \| null>` | Already in 065: its comparison counterpart. |
-| `row_count` | `number` | **New, only when `truncated` and not a `full` request.** Rows in the selection (the count the caption's `143` is). Absent otherwise. |
+| `row_count` | `number` | **New.** Rows in the selection. On a truncated in-memory view it is emitted only when `truncated`; the paged `table=1` payload always carries it. |
 | `items[].value`, `secondary_value` | `number \| null` | Row values. |
 | `items[].share`, `secondary_share` | `number \| null` | Percentage points (`7.3`), `null` when the total is `0`/`null`. |
 
@@ -108,7 +108,7 @@ function fitPlan(args: {
   widths: number[];     // measured width of texts[i] at `base`
   available: number;    // content box width in px
   base: number;         // current computed size of the token
-  floor: number;        // 22 for the KPI; 16 SVG units for the gauge
+  floor: number;        // 20 for the KPI; 14 SVG units for the gauge
 }): FitPlan
 ```
 
@@ -125,13 +125,35 @@ Tokens:
 
 | Token | `normal` | `grande` | `muy grande` |
 |-------|----------|----------|--------------|
-| `--text-kpi-value` | `clamp(28px, 2.6vw, 44px)` | same | same |
+| `--text-kpi-value` | `clamp(24px, 2vw, 36px)` | same | same |
 | `--text-kpi-label` | 13 px | 18 px | 22 px |
 | `--text-kpi-compare` | 13 px | **16 px** | 22 px |
-| fit floor (`KPI_FIT_FLOOR` in `frontend/src/lib/fitText.ts`) | 22 px | 22 px | 22 px |
+| fit floor (`KPI_FIT_FLOOR` in `frontend/src/lib/fitText.ts`) | 20 px | 20 px | 20 px |
 
 `< 480 px` keeps 065's one-step-down clamp for label and comparison; the value token and the floor do
 not change.
+
+## 6. Paged table payload (`table=1` on any data door)
+
+Request: the dashboard's selection params plus `table=1`, `view=<declared id>` or `view_index=<n>`,
+`page` (1-based), `size` (default 50, max 500), `sort` (column id or `__share_<metric>`/`pct_<metric>`),
+`dir` (`asc|desc`), `q` (search). `limit` and `top_n` are ignored; the safety cap is 50,000 rows
+(`truncated: true` above it). The response is `{selection, filters, freshness, render_reference,
+table}` with one `table` page: `type`, view metadata, `columns` (table), `rows` (the page, ranking items
+or table rows), `total`, `previous_total`, `subtotal` (while searching), `row_count`, `page`, `size`,
+`sort`, `dir`, `q`. A direct report pages what its BI-ready row cap allowed.
+
+## 7. Negative categories in a pie/donut (feature 067)
+
+- `negatives: "hide"` (default): the legend draws the slices and «Otros» only — at most `top_n + 1`
+  lines. When the payload carries negative/zero categories, the ChartCard caption gains one node:
+  `t.layout.negativeCaption(sum)` = `Incluye devoluciones netas por <sum>; ver la tabla`, rendered as a
+  `<button data-negative-caption>` when `onViewNegatives` exists (it opens the table with
+  `dir: "asc"`), otherwise as text.
+- `negatives: "list"`: up to `NEGATIVE_LIST_LIMIT` (5) categories are listed with their figures, then
+  one line `t.layout.moreCategories(rest)` (`y N más`). No caption line in this mode.
+- Percentages and «Otros» keep dividing by the payload `total`; the legend never adds a row per
+  negative category beyond the list mode's cap.
 
 ## 5. CSV / copy contract (`CardDataTable`)
 
@@ -142,6 +164,6 @@ not change.
 | share | `pct_<metric id>` | fraction (`0.073`) or empty |
 | comparison | `previous:<metric>` / `change:<metric>` | number / empty |
 
-Rows: the visible (search-matched, sorted) rows, then the totals row (`Total`, grand totals,
-`1`). Empty cells for a `null`. Copy (`TSV`) uses the display strings and the same row order,
-including the totals row.
+Rows: every row of the selection (the dialog walks its pages in batches of 500), then the totals row
+(`Total`, grand totals, `1`). Empty cells for a `null`. Copy (`TSV`) uses the display strings and the
+same row order, including the totals row.

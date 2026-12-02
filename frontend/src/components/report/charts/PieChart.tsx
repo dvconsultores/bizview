@@ -28,6 +28,14 @@ export interface PieChartProps {
   /** Feature 063: click a slice or legend entry to filter its dimension. */
   crossFilter?: CrossFilterState;
   dimension?: string;
+  /**
+   * Feature 067: what the legend does with negative/zero categories — `hide` (the default) leaves
+   * them out entirely and the caption mentions their net figure; `list` shows up to five of them
+   * plus «y N más».
+   */
+  negatives?: "hide" | "list";
+  /** Feature 067: opens «Ver como tabla» sorted ascending so the returns come first. */
+  onViewNegatives?: () => void;
 }
 
 interface Slice {
@@ -53,6 +61,8 @@ const RING_FLOOR = 240;
 /** Before the first measurement: wide enough for the max ring, so nothing reflows when it lands. */
 const FALLBACK_WIDTH = 320;
 const GAP_DEG = 1;
+/** Feature 067: `negatives: list` shows this many categories, then «y N más». */
+const NEGATIVE_LIST_LIMIT = 5;
 
 function point(cx: number, cy: number, radius: number, degrees: number): [number, number] {
   const radians = ((degrees - 90) * Math.PI) / 180;
@@ -179,6 +189,8 @@ export function PieChart({
   maximized = false,
   crossFilter,
   dimension,
+  negatives: negativesMode = "hide",
+  onViewNegatives,
 }: PieChartProps) {
   const t = useT();
   const label = chartSummary(frame);
@@ -199,9 +211,33 @@ export function PieChart({
   const dims = (value: string | null | undefined) =>
     selected.length > 0 && value !== null && value !== undefined && !selected.includes(value);
   const secondary = frame.secondary;
+  // Feature 067: the negatives are out of the ring and, by default, out of the legend too. The
+  // legend is therefore at most `top_n + 1` lines (the slices and «Otros»); only `negatives: list`
+  // shows up to five categories, and the card caption is the one place that names the net figure.
+  const negativeSum = negatives.reduce((sum, entry) => sum + entry.value, 0);
+  const negativeCaption = negatives.length > 0 && negativesMode === "hide"
+    ? t.layout.negativeCaption(formatValue(negativeSum, format, frame.currency))
+    : null;
+  const caption = negativeCaption
+    ? (
+      <>
+        {label}{" "}
+        {onViewNegatives ? (
+          <button type="button" onClick={onViewNegatives} data-negative-caption=""
+                  className="underline decoration-line underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+            {negativeCaption}
+          </button>
+        ) : <span>{negativeCaption}</span>}
+      </>
+    )
+    : label;
+  const listed = negativesMode === "list" ? negatives.slice(0, NEGATIVE_LIST_LIMIT) : [];
+  const moreNegatives = negativesMode === "list" && negatives.length > NEGATIVE_LIST_LIMIT
+    ? t.layout.moreCategories(negatives.length - NEGATIVE_LIST_LIMIT)
+    : null;
 
   return (
-    <ChartCard title={frame.title} caption={label} signature={JSON.stringify(values)}
+    <ChartCard title={frame.title} caption={caption} signature={JSON.stringify(values)}
                maximized={maximized} minHeight={maximized ? undefined : RING_FLOOR} align="center">
       {(width, height) => {
         if (drawn <= 0) {
@@ -209,17 +245,16 @@ export function PieChart({
           return (
             <div className="w-full">
               <p className="text-sm text-ink-muted">{emptyText}</p>
-              {negatives.length > 0 ? (
+              {listed.length > 0 ? (
                 <ul className="mt-2 space-y-1 text-xs text-ink-muted">
-                  {negatives.map((entry) => (
+                  {listed.map((entry) => (
                     <li key={entry.key} className="flex items-center gap-2 px-1">
                       <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-surface-2 ring-1 ring-inset ring-line" aria-hidden />
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{entry.label}</span>
-                      <span className="shrink-0 tabular-nums">
-                        {figures(entry.value, format, total, frame.currency)}
-                      </span>
+                      <span className="min-w-0 flex-1 line-clamp-2 [overflow-wrap:anywhere]">{entry.label}</span>
+                      <span className="shrink-0 tabular-nums">{figures(entry.value, format, total, frame.currency)}</span>
                     </li>
                   ))}
+                  {moreNegatives ? <li className="px-1">{moreNegatives}</li> : null}
                 </ul>
               ) : null}
             </div>
@@ -338,7 +373,7 @@ export function PieChart({
                       className={`flex min-h-8 w-full items-center gap-2 rounded-lg px-1 text-left ${mark ? "cursor-pointer hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" : "cursor-default"} ${dims(slice.filter) ? "opacity-60" : ""}`}
                     >
                       <span className={`${surfaceClass(slice.role)} h-2.5 w-2.5 shrink-0 rounded-sm`} aria-hidden />
-                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ink-2">{slice.label}</span>
+                      <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] text-ink-2">{slice.label}</span>
                       <span className="shrink-0 text-right tabular-nums text-ink-muted">
                         {figures(slice.value, format, total, frame.currency,
                           secondary ? { value: slice.secondaryValue, format: secondary.format,
@@ -348,16 +383,20 @@ export function PieChart({
                   </li>
                 );
               })}
-              {/* Feature 065: a negative category is out of the ring, never out of the report. */}
-              {negatives.map((entry) => (
+              {/* Feature 067: `negatives: list` keeps the detail, capped at five lines plus
+                  «y N más»; the default hides it and the caption names the net figure. */}
+              {listed.map((entry) => (
                 <li key={entry.key} className="flex items-center gap-2 px-1 text-xs text-ink-muted">
                   <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-surface-2 ring-1 ring-inset ring-line" aria-hidden />
-                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{entry.label}</span>
+                  <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{entry.label}</span>
                   <span className="shrink-0 tabular-nums">
                     {figures(entry.value, format, total, frame.currency)}
                   </span>
                 </li>
               ))}
+              {moreNegatives ? (
+                <li className="px-1 text-xs text-ink-muted">{moreNegatives}</li>
+              ) : null}
             </ul>
           </div>
         );

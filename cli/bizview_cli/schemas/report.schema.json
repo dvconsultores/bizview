@@ -1095,6 +1095,14 @@
           "maxLength": 40,
           "description": "Etiqueta de la categoría agrupada en inglés (opcional); si falta se usa other_label."
         },
+        "negatives": {
+          "description": "Feature 067: qué hace un pie o donut con las categorías negativas o de valor cero. hide (por defecto) no las dibuja ni las lista y la leyenda resume su importe neto; list muestra hasta cinco y «y N más».",
+          "enum": [
+            "hide",
+            "list"
+          ],
+          "default": "hide"
+        },
         "columns": {
           "description": "Columnas de la vista que muestra el componente: para table, en orden (por defecto, las de la vista); para asset, lista posicional [imagen, título, subtítulo, valor, delta] (imagen y delta pueden ser \"\" para omitir).",
           "type": "array",

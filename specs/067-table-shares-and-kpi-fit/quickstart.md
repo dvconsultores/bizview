@@ -39,11 +39,12 @@ gate reports no new revision.
 2. At 1280, 1440 and 1920 px and with each text size (Parámetros → **Tamaño de texto** →
    Predeterminado / Normal / Grande / Muy grande), check `242,75 mil USD` and `1.234.567,89 USD`:
    - one line, unit never separated;
-   - the numeral keeps its size across the three steps; the label and the «antes …» line change;
+   - the numeral is never above 36 px and keeps its size across the three steps; the label and the
+     «antes …» line change;
    - at «grande» the badge and «antes …» are 16 px; narrowing the card until it no longer fits moves
      «antes …» to a second line, never under the badge.
-3. Narrow the card (browser devtools) until the numeral shrinks; below the floor the text becomes
-   `242,8 mil USD` and finally an ellipsis, with the full value in the tooltip.
+3. Narrow the card (browser devtools) until the numeral shrinks; below the 20 px floor the text
+   becomes `242,8 mil USD` and finally an ellipsis, with the full value in the tooltip.
 
 Expected: no wrapped value, no horizontal scroll at 360 px, tooltip carries the exact value.
 
@@ -56,16 +57,26 @@ On a report whose ranking view declares two metrics (`metrics: [unidades, ventas
 2. Each share equals `value / total` (the donut legend's own percentage, same denominators).
 3. The pinned last row prints `Total`, both grand totals and `100 %` in both share columns, and does
    not move when a header is sorted.
-4. With a truncated list the caption reads `Mostrando <n> de <row_count> · los totales incluyen todas
-   las filas`; **Ver todas las filas** removes it and leaves the totals unchanged.
-5. Apply a cross-filter: the shares and the totals follow the filtered payload (compare with the
-   donut and the KPI).
+4. The dialog carries **every** row of the view — whatever `limit` the chart has — shows the counter
+   as the selection's size («307 filas»), pages 50 at a time, and sorts/searches on the server (a row
+   on page 6 is found by the search). Above 50,000 rows it says it is showing the first 50,000.
+5. Apply a cross-filter: the shares, the row count and the totals follow the filtered payload
+   (compare with the donut and the KPI).
 6. Type in the search box: the totals row stays and `Subtotal de la búsqueda` appears above it with
    the sum of the matched rows and their share of the grand total.
 7. `Copiar` and `Descargar CSV`: the share columns and the totals row are present; the CSV's share
    headers are `pct_unidades` / `pct_ventas_netas` and the cells are fractions (`0.073`).
 8. A formula metric (e.g. ticket promedio) has no share column; its totals cell shows the recomputed
    value (or `—`).
+
+### Donut and pie legends (second round)
+
+1. A donut over a 300-row view with 40 negative categories draws exactly `top_n + 1` legend lines
+   (top N + «Otros»): no negative category and no summary row in the legend.
+2. The caption reads `Incluye devoluciones netas por −…; ver la tabla`; pressing it opens the table
+   sorted ascending, the negatives first.
+3. `negatives: list` on the component lists up to five negative categories plus `y N más`; a long
+   category name wraps to two lines and then ellipses, and the caption stays below.
 
 ## 4. Author switch (User Story 4)
 

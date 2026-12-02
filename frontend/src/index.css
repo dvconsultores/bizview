@@ -137,8 +137,9 @@
   --z-overlay: 60;
   /* Feature 067: the numeral keeps one size rule in every text-size step — the steps move the
    * label and the comparison row, never the number, and the fit hook shrinks it when the card is
-   * narrow (28 px at 1080 px, 44 px from 1692 px up). */
-  --text-kpi-value: clamp(28px, 2.6vw, 44px);
+   * narrow (24 px at 1200 px, 36 px from 1800 px up — the value is deliberately smaller than the
+   * 065 scale, which made a `span: 3` card wrap `242,75 mil US` / `D`). */
+  --text-kpi-value: clamp(24px, 2vw, 36px);
   --text-kpi-label: 18px;
   --text-kpi-compare: 18px;
   --weight-kpi-label: 600;
@@ -152,7 +153,7 @@
 
 [data-text-size="normal"] {
   /* Feature 067: see :root — the numeral does not move with the step. */
-  --text-kpi-value: clamp(28px, 2.6vw, 44px);
+  --text-kpi-value: clamp(24px, 2vw, 36px);
   --text-kpi-label: 13px;
   --text-kpi-compare: 13px;
   --weight-kpi-label: 500;
@@ -164,7 +165,7 @@
 
 [data-text-size="grande"] {
   /* Feature 067: the numeral keeps one rule in every step; the comparison row is 16 px, not 18. */
-  --text-kpi-value: clamp(28px, 2.6vw, 44px);
+  --text-kpi-value: clamp(24px, 2vw, 36px);
   --text-kpi-label: 18px;
   --text-kpi-compare: 16px;
   --weight-kpi-label: 600;
@@ -175,7 +176,7 @@
 }
 
 [data-text-size="muy_grande"] {
-  --text-kpi-value: clamp(28px, 2.6vw, 44px);
+  --text-kpi-value: clamp(24px, 2vw, 36px);
   --text-kpi-label: 22px;
   --text-kpi-compare: 22px;
   --weight-kpi-label: 600;

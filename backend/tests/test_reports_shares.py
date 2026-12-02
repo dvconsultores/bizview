@@ -216,3 +216,56 @@ def test_a_truncated_ranking_reports_the_selection_size(truncated_workspace):
     assert len(ranking["items"]) == 1
     assert ranking["row_count"] == 2          # two products in the selection, one drawn
     assert ranking["total"]["net_sales"] == 11.75
+
+
+# --- Feature 067: the table dialog asks for the complete, paged result ---------------------------
+
+
+def _table_payload(client, extra: str = "") -> dict:
+    body = client.get(f"/api/reports/ventas/data?{SELECTION}&table=1&view=productos{extra}").json()
+    return body["table"]
+
+
+def test_the_table_dialog_ignores_the_views_limit(truncated_workspace):
+    table = _table_payload(truncated_workspace)
+    assert table["row_count"] == 2                  # the selection's rows, not the view's limit 1
+    assert len(table["rows"]) == 2
+    assert table["page"] == 1 and table["size"] == 50 and table["dir"] == "desc"
+    assert table["total"]["net_sales"] == 11.75
+    assert table["items"][0]["key"] == "P1"         # the primary metric descending by default
+
+
+def test_the_table_dialog_pages(truncated_workspace):
+    table = _table_payload(truncated_workspace, "&size=1&page=2")
+    assert table["row_count"] == 2
+    assert len(table["items"]) == 1
+    assert table["items"][0]["key"] == "P2"
+    assert table["items"][0]["value"] == 4.25
+
+
+def test_the_table_dialog_searches_and_subtotals(truncated_workspace):
+    table = _table_payload(truncated_workspace, "&q=P2")
+    assert table["row_count"] == 1
+    assert [item["key"] for item in table["items"]] == ["P2"]
+    assert table["subtotal"]["net_sales"] == 4.25
+
+
+def test_the_table_dialog_sorts_by_metric_and_share(truncated_workspace):
+    by_metric = _table_payload(truncated_workspace, "&sort=net_sales&dir=asc")
+    share = _table_payload(truncated_workspace, "&sort=__share_net_sales&dir=asc")
+    assert [item["value"] for item in by_metric["items"]] == [4.25, 7.5]
+    assert [item["key"] for item in share["items"]] == [item["key"] for item in by_metric["items"]]
+    assert share["items"][0]["share"] == pytest.approx((4.25 / 11.75) * 100)
+
+
+def test_the_table_dialog_refuses_a_view_that_is_not_a_ranking_or_table(truncated_workspace):
+    r = truncated_workspace.get(
+        f"/api/reports/ventas/data?{SELECTION}&table=1&view=resumen")
+    assert r.status_code == 422, r.text
+
+
+def test_the_table_dialog_accepts_a_view_index(truncated_workspace):
+    # The report declares resumen, tendencia, productos: index 2 is the ranking.
+    body = truncated_workspace.get(
+        f"/api/reports/ventas/data?{SELECTION}&table=1&view_index=2").json()
+    assert body["table"]["row_count"] == 2

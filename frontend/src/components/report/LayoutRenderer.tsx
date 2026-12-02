@@ -13,6 +13,7 @@ import { formatBucket } from "../../lib/numbers";
 import { cardTitle } from "../../lib/cardTitle";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
 import { viewDataTable } from "../../lib/dataTable";
+import type { TableOpenOptions } from "../../lib/reportTable";
 import { localized } from "../../lib/labels";
 import { useT } from "../../i18n";
 import { CardMenu } from "./CardMenu";
@@ -80,7 +81,7 @@ export interface LayoutRendererProps {
   /** Feature 056: opens the card full screen; the screen owns `?ampliar=` so it can be shared. */
   onMaximize?: (id: string) => void;
   /** Feature 064: opens the card's rows as a table; the screen owns `?tabla=`. */
-  onViewAsTable?: (id: string) => void;
+  onViewAsTable?: (id: string, options?: TableOpenOptions) => void;
   /** Feature 056b: the grid and its single cell stretch to the container (the dialog). */
   fill?: boolean;
   /** Feature 056b: the card is drawn inside the dialog: no own title, no menu, no chrome. */
@@ -123,6 +124,10 @@ export function LayoutRenderer({
           ));
         };
         const openTable = tableAllowed ? () => onViewAsTable?.(component.id) : undefined;
+        // Feature 067: the caption's negatives sentence opens the table ascending, returns first.
+        const openNegatives = tableAllowed
+          ? () => onViewAsTable?.(component.id, { dir: "asc" })
+          : undefined;
         return (
         <div
           key={`${component.id}-${index}`}
@@ -148,6 +153,7 @@ export function LayoutRenderer({
           <Component component={component} data={data} def={def} size={size} csvBase={csvBase}
                      params={params} crossFilter={crossFilter} maximized={maximized}
                      onViewAsTable={tableAllowed ? openTable : undefined}
+                     onViewNegatives={openNegatives}
                      onMaximize={maximized ? undefined : onMaximize ? () => onMaximize(component.id) : undefined} />
           {!maximized && (tableAllowed || onMaximize || !ownMenu) && MAXIMIZABLE.has(component.type) ? (
             <span className="absolute right-1 top-1 z-10 flex items-center gap-1 opacity-80 transition-opacity group-hover/cell:opacity-100">
@@ -227,6 +233,7 @@ function Component({
   crossFilter,
   onMaximize,
   onViewAsTable,
+  onViewNegatives,
   maximized,
 }: {
   component: WebComponent;
@@ -238,6 +245,8 @@ function Component({
   crossFilter?: CrossFilterState;
   onMaximize?: () => void;
   onViewAsTable?: () => void;
+  /** Feature 067: the pie/donut negatives legend opens the complete table ascending. */
+  onViewNegatives?: () => void;
   maximized?: boolean;
 }) {
   const t = useT();
@@ -310,6 +319,7 @@ function Component({
     case "donut":
       return <ChartComponent component={component} view={view} def={def} maximized={maximized}
                              crossFilter={interactive}
+                             onViewNegatives={onViewNegatives}
                              dimension={resolvedDimension(component, view)} />;
     case "table":
       return <TableComponent component={component} view={view} def={def} csvBase={csvBase}
@@ -608,6 +618,7 @@ function ChartComponent({
   maximized,
   crossFilter,
   dimension,
+  onViewNegatives,
 }: {
   component: WebComponent;
   view: ReportView;
@@ -615,6 +626,8 @@ function ChartComponent({
   maximized?: boolean;
   crossFilter?: CrossFilterState;
   dimension?: string;
+  /** Feature 067: the folded negatives line opens the complete table ascending. */
+  onViewNegatives?: () => void;
 }) {
   const t = useT();
   const roles = componentRoles(component);
@@ -652,6 +665,8 @@ function ChartComponent({
         maximized={maximized}
         crossFilter={crossFilter}
         dimension={dimension}
+        negatives={component.negatives === "list" ? "list" : "hide"}
+        onViewNegatives={onViewNegatives}
       />
     );
   }

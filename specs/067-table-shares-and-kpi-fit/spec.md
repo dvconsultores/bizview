@@ -15,6 +15,13 @@ percentages and no totals, while the donut legend next to it already says `1.484
 is poorer than the chart it explains. The customer wants, in every table, units, amount, **% of
 units**, **% of amount**, and a final row with **total units** and **total amount**.
 
+Second round, same day (amendment): (3) a donut over a view of 307 customers (`limit: 500`,
+`top_n: 10`) prints the top 10, «Otros clientes» and then **every** negative category — dozens of
+legend lines that run out of the card and over the caption; the author had raised the `limit` only so
+that «Ver como tabla» would list every row. (4) The customer followed up on the KPI: at «normal» the
+amount still breaks as `243,71 mil US` / `D`, so the numeral must be smaller than the first round
+proposed.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The KPI number always fits on one line (Priority: P1)
@@ -36,13 +43,14 @@ the three steps, and the full value in the tooltip when the shown text is shorte
 **Acceptance Scenarios**:
 
 1. **Given** any text-size step, **When** the KPI card draws, **Then** the numeral uses the same
-   size rule in all three steps (`clamp(28px, 2.6vw, 44px)`) while only the label and the comparison
-   row follow the step (the maximized dialog and TV mode keep their own numeral sizes).
+   size rule in all three steps (`clamp(24px, 2vw, 36px)` — 36 px at 1920 px) while only the label
+   and the comparison row follow the step (the maximized dialog and TV mode keep their own numeral
+   sizes).
 2. **Given** a `span: 3` card at 1280 px with `242,75 mil USD`, **When** it draws, **Then** the value
    stays on one line, inside the card content box, never splitting the number from its currency code.
 3. **Given** a value wider than the card content box, **When** it is laid out, **Then** the numeral
-   shrinks until it fits, never below 22 px.
-4. **Given** a value that does not fit even at 22 px, **When** it is laid out, **Then** the compact
+   shrinks until it fits, never below 20 px.
+4. **Given** a value that does not fit even at 20 px, **When** it is laid out, **Then** the compact
    format is shortened one precision step (`242,75 mil USD` → `242,8 mil USD`) and, only if still
    too wide, the text is cut short; the full value is the tooltip and the accessible name.
 5. **Given** «grande», **When** the comparison row draws, **Then** the badge and «antes …» are 16 px
@@ -83,9 +91,9 @@ truncated.
 3. **Given** a dialog, **Then** a totals row is always present, pinned at the bottom of the scrolling
    area, labelled `Total`, printing the grand total of every additive metric and `100 %` in every
    share column, and it never moves when the rows are sorted.
-4. **Given** a truncated list, **Then** the totals row still holds the grand totals and, above the
-   rows, a caption reads `Mostrando 25 de 143 · los totales incluyen todas las filas`; after **Ver
-   todas las filas** the caption disappears and the totals do not change.
+4. **Given** the dialog, **Then** it shows the complete selection page by page (feature 067's second
+   round: `limit` is ignored), so the old truncation caption only appears if the safety cap is reached;
+   either way the totals row holds the selection's grand totals.
 5. **Given** a metric that is not additive (a formula such as ticket promedio, a ratio, a percent
    metric), **Then** it gets no share column and its totals cell shows the total recomputed over the
    totals, or `—` when it cannot be derived.
@@ -147,6 +155,63 @@ mention the key.
 4. **Given** the docs (`AUTHORING` ES/EN, `RENDERING`), the help topic «Ver los datos de un gráfico»
    and the starter `PROMPT.md`, **Then** the new key and the default are documented.
 
+### User Story 5 - Pie and donut legends show only what the ring shows (Priority: P1)
+
+A reader opens a donut over 307 customers where 23 have net returns. The legend shows the top 10 and
+«Otros clientes» — nothing else. The card caption adds one short line,
+`Incluye devoluciones netas por −1.234,56 USD; ver la tabla`, and pressing it opens the complete table
+sorted ascending, the returns first. The card keeps the height of the card beside it and the caption
+stays below the legend. An author who wants the detail sets `negatives: list`: then up to five
+negative categories are listed and a sixth line says `y N más`.
+
+**Why this priority**: the legend currently runs over the caption and into the next section, which
+hides the very figures the card is for, and the customer has asked for the negative detail to leave
+the dashboard.
+
+**Independent Test**: a donut over a 300-row view with 40 negatives: the legend has exactly
+`top_n + 1` lines (top N + «Otros»), no negative category appears, the caption names the net returns,
+and the card height equals its neighbour's. With `negatives: list`, five categories plus `y N más`.
+
+**Acceptance Scenarios**:
+
+1. **Given** negative or zero-valued categories, **When** the legend draws, **Then** they are neither
+   drawn nor listed (default `hide`): the legend is the slices plus «Otros», at most `top_n + 1`
+   lines.
+2. **Given** negatives and the default mode, **Then** the card caption adds exactly one line naming
+   their net figure and offering the table; the sentence is clickable to open the table ascending and
+   is otherwise plain text.
+3. **Given** `negatives: list`, **Then** up to five negative categories are listed with their figures
+   and one line says `y N más` for the rest; there is no folded summary line.
+4. **Given** percentages, **Then** the slices and «Otros» keep dividing by the grand total (so they
+   may add to slightly more than 100 % when negatives exist), and no per-category row is created for
+   the negatives anywhere in the legend.
+5. **Given** a long category name, **Then** it wraps to two lines and then ellipses, and the caption
+   stays below the legend.
+
+### User Story 6 - «Ver como tabla» is not limited by the chart (Priority: P1)
+
+A reader opens the table of a view with `limit: 25` over 307 matching rows: the counter says
+`307 filas`, the dialog pages 50 at a time (7 pages), the search finds a customer on page 6 and
+sorting by amount ascending shows the returns first. Copy and CSV carry all 307 rows plus the totals.
+
+**Why this priority**: the author raised the chart's `limit` only to make the table complete; the
+table must be independent of the drawing, or the dashboard pays for the table in lost chart quality.
+
+**Independent Test**: view `limit: 25`, 307 matching rows; counter, pages, search on a late page,
+ascending sort, CSV row count.
+
+**Acceptance Scenarios**:
+
+1. **Given** a ranking/table view with any `limit`, **When** its dialog opens, **Then** it requests the
+   complete result for the current period and filters (`limit`/`top_n` ignored) and counts every row.
+2. **Given** the dialog, **Then** it pages 50 rows at a time; sorting and searching run on the server
+   when the selection is above 1,000 rows, and the totals row keeps the grand totals.
+3. **Given** a search, **Then** a row on any page is found the same way as one on page 1, and the
+   `Subtotal de la búsqueda` row covers every match.
+4. **Given** the dialog, **Then** **Ver todas las filas** does not exist — every row is already there
+   — and copy/CSV export all rows and the totals, not only the visible page.
+5. **Given** a chart with a small `limit`, **Then** its table needs no YAML change.
+
 ### Edge Cases
 
 - A grand total of `0` or `null`: every share is `—`, never `Infinity`, `NaN` or `0 %`.
@@ -166,6 +231,12 @@ mention the key.
   frozen, and the totals row stays pinned at the bottom.
 - The comparison row with a very long previous figure at «muy grande»: the badge keeps its size,
   «antes …» takes the second line, the card grows only as much as the row needs.
+- A pie where every category is negative: no ring, the empty text, and only the caption line (no
+  legend rows); with `negatives: list`, up to five categories plus `y N más`.
+- A selection above the safety cap (50,000 rows): the dialog says it is showing the first 50,000 and
+  the totals stay the selection's.
+- A direct report: the dialog pages the rows its BI-ready source allowed (row cap), never more.
+- A search with no match: the counter says 0 and the totals row stays (no subtotal row).
 
 ## Requirements *(mandatory)*
 
@@ -174,12 +245,12 @@ mention the key.
 **A. KPI numerals always fit**
 
 - **FR-001**: the KPI numeral MUST use one size rule in every text-size step —
-  `clamp(28px, 2.6vw, 44px)`; the text-size steps MUST change only the KPI label and the comparison
-  row. The maximized dialog and TV mode keep their own numeral sizes.
+  `clamp(24px, 2vw, 36px)` (36 px at 1920 px); the text-size steps MUST change only the KPI label and
+  the comparison row. The maximized dialog and TV mode keep their own numeral sizes.
 - **FR-002**: the numeral MUST never wrap and MUST never split a number from its unit or currency
   code (`white-space: nowrap`, no word breaking).
 - **FR-003**: the numeral MUST shrink to fit its card content box, measured live as the card changes
-  size, down to a floor of **22 px**; the value size MUST be equal across the three text-size steps
+  size, down to a floor of **20 px**; the value size MUST be equal across the three text-size steps
   (only the label and the comparison row differ).
 - **FR-004**: below the floor the compact format MUST drop one precision step
   (`242,75 mil USD` → `242,8 mil USD`) before the text is cut short, and the full value MUST be the
@@ -205,11 +276,10 @@ mention the key.
 - **FR-011**: a totals row MUST always be present, pinned at the bottom of the dialog's scrolling
   area (sticky), labelled `Total`, printing the grand total of every additive metric and `100 %` in
   every share column; sorting MUST NOT move it.
-- **FR-012**: a truncated list MUST keep the grand totals and show a caption
-  `Mostrando 25 de 143 · los totales incluyen todas las filas`; to say `143` the payload MUST report
-  how many rows the current selection has, and when that number is unavailable the caption MUST omit
-  the denominator rather than count the drawn rows. After **Ver todas las filas** the caption
-  disappears and the totals do not change.
+- **FR-012**: the dialog MUST show the selection's row count (its page counter and «N filas»), and
+  the old truncation caption MAY only appear when the engine's safety cap was reached. A payload that
+  reports a truncated list keeps the grand totals and, when it knows the count, says how many rows the
+  selection has; it never counts the drawn rows as if they were the whole selection.
 - **FR-013**: every column — including the share columns — MUST sort ascending → descending →
   declared order, and the totals row MUST stay put.
 - **FR-014**: search MUST keep the totals row and, when it filters rows, add a
@@ -218,7 +288,8 @@ mention the key.
 - **FR-015**: a metric that is not additive (a formula such as ticket promedio, a ratio, a percent
   metric) MUST get no share column; its totals cell MUST show the total recomputed over the totals,
   or `—` when it cannot be derived.
-- **FR-016**: **Copiar** and **Descargar CSV** MUST include the share columns and the totals row. CSV
+- **FR-016**: **Copiar** and **Descargar CSV** MUST include the share columns, every row of the
+  selection (not only the visible page) and the totals row. CSV
   MUST carry shares as fractions (`0.073`) with the headers `pct_<metric id>` (e.g. `pct_unidades`);
   when the product offers XLSX, share cells MUST be formatted as percent. A share link without export
   keeps the shares and the totals row and hides copy/CSV.
@@ -240,6 +311,26 @@ mention the key.
 - **FR-022**: every new visible text MUST exist in Spanish and English.
 - **FR-023**: the CHANGELOG MUST record the change under **Unreleased**, and the constitution MUST
   NOT change.
+- **FR-024**: negative or zero-valued categories MUST stay out of the ring and, by default, out of
+  the legend entirely — no per-category lines and no summary line. When they exist the card caption
+  MUST add one line naming their net figure (`Incluye devoluciones netas por <amount>; ver la tabla`),
+  and that sentence MUST open the complete table sorted ascending when the card offers a table.
+- **FR-025**: the legend MUST never exceed `top_n + 1` lines in the default mode; a long name MUST
+  wrap to two lines and then ellipse; the card caption MUST stay below the legend.
+- **FR-025a**: a `pie`/`donut` component MUST accept `negatives: hide | list` (default `hide`); `list`
+  MUST show at most five negative categories plus `y N más`, and MUST be documented in the schema, the
+  CLI validator, the docs (ES/EN), the help topic and the starter pack.
+- **FR-026**: the table dialog of a `ranking`/`table` view MUST request the complete result for the
+  current period and filters, ignoring `limit` and `top_n`, and MUST show the selection's row count.
+- **FR-027**: the dialog MUST page 50 rows at a time; sorting (`sort`/`dir`) and search (`q`) MUST run
+  on the server when the selection exceeds 1,000 rows, with the engine returning `row_count`, `total`,
+  `previous_total` and the search `subtotal`.
+- **FR-028**: **Ver todas las filas** MUST disappear; copy and CSV/XLSX MUST export every row and the
+  totals row, not only the visible page.
+- **FR-029**: `negatives` MUST be part of the report schema and the CLI validator as a closed enum,
+  and the docs (AUTHORING/RENDERING + `es/`), help topic and starter PROMPT MUST describe it.
+- **FR-030**: the safety cap (50,000 rows) MUST be visible in the dialog, and a direct report MUST page
+  what its BI-ready row cap allowed.
 
 ### Key Entities
 
@@ -253,6 +344,11 @@ mention the key.
 - **KPI fit**: the base numeral size rule, the floor (22 px), the compact precision steps, and the
   full value kept as the tooltip.
 - **Report interactions**: `data_table_shares` beside `data_table` and `cross_filter`.
+- **Table payload (server)**: one page of the complete selection with `row_count`, `total`,
+  `previous_total`, `subtotal` while searching, `page`, `size`, `sort`, `dir`, `q`, and the view's
+  columns (with `additive`).
+- **Negative caption**: the summed figure of the negative categories and the opening direction
+  (`asc`) of the table it opens; the component's `negatives` mode (`hide` or `list`).
 
 ## Success Criteria *(mandatory)*
 
@@ -278,6 +374,14 @@ mention the key.
   row; the schema and the CLI validator refuse a wrong value.
 - **SC-009**: no horizontal page scroll at 360 px with the dialog open; the first column stays frozen
   and the totals row pinned; axe reports no new violation.
+- **SC-010**: a donut over a 300-row view with 40 negatives draws exactly `top_n + 1` legend lines (top
+  N + «Otros»), no negative category at all, a caption naming the net returns, the same card height as
+  its neighbour's, and nothing overlapping the caption.
+- **SC-011**: a dialog over a view with `limit: 25` and 307 matching rows shows `307 filas`, 7 pages,
+  finds a row on page 6 through the search, orders the negatives first when sorted ascending, and its
+  CSV has 307 rows plus the totals row.
+- **SC-012**: the KPI numeral is never above 36 px on the dashboard and the same size in the three
+  text sizes, and at 1280/1440/1920 px `242,75 mil USD` and `1.234.567,89 USD` stay on one line.
 
 ## Assumptions
 
@@ -297,6 +401,11 @@ mention the key.
 - The fit rule is measured live in the browser; the tests cover the calculation with fixed measured
   widths and the layout at the three viewports.
 - No database migration is needed.
+- The dialog's complete result is capped at 50,000 rows (a safety bound, shown to the reader); a direct
+  report pages what its BI-ready source's row cap allowed.
+- The negative caption's figure comes from the payload rows the chart already received; the table it
+  opens is the engine's complete, paged result. With `negatives: list` the five shown categories are
+  those the payload already carries.
 
 ## Decisiones tomadas (modo autónomo)
 
@@ -317,4 +426,17 @@ mention the key.
   comparable.
 - [specify] decision — the dialog's share header is `% <metric label>` (`% Unidades`) as the brief
   writes it; the card keeps feature 065's `% de <label>` wording.
+- [specify] decision — the second round lowers the numeral to `clamp(24px, 2vw, 36px)` and the floor
+  to 20 px: the customer's follow-up («the amounts need to be smaller», still split at «normal») says
+  the first round's 28–44 px was still too big for a `span: 3` card.
+- [specify] decision — the table dialog asks the engine for its own paged payload (`table=1`,
+  `view`/`view_index`, `page`, `size`, `sort`, `dir`, `q`) instead of the in-memory view: that is what
+  makes `limit` irrelevant, keeps one page in memory and lets the count be the selection's. KPI and
+  trend dialogs keep the in-memory table (they have no cut to lift).
+- [specify] decision — the negatives leave the legend by default (the customer's decision after
+  seeing «Vendedores por monto»); `negatives: list` is the escape hatch, capped at five categories plus
+  «y N más», and the caption is the only place that names their total. The caption sentence is
+  clickable only when the card offers «Ver como tabla»; otherwise it is plain text.
+- [specify] decision — the safety cap for one dialog selection is 50,000 rows; above it the dialog says
+  so and the totals remain the selection's. A direct report pages what its BI-ready row cap returned.
 - [specify] decision — XLSX stays out of scope for the reason recorded in feature 064.

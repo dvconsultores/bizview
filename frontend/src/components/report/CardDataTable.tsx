@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Copy, Download, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, Download } from "lucide-react";
 import type { ReportView } from "../../api/types";
 import { useT } from "../../i18n";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
@@ -32,7 +32,6 @@ export function CardDataTable({
   options,
   currency,
   crossFilter,
-  fetchFull,
   hideExport = false,
   grain,
 }: {
@@ -40,30 +39,25 @@ export function CardDataTable({
   options: DataTableOptions;
   currency: string;
   crossFilter?: CrossFilterState;
-  fetchFull?: () => Promise<ReportView | null>;
   /** A share link without export keeps the table but loses copy and CSV. */
   hideExport?: boolean;
   grain?: "day" | "week" | "month";
 }) {
   const t = useT();
-  const [fullView, setFullView] = useState<ReportView | null>(null);
-  const [loadingFull, setLoadingFull] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ column: string; dir: "asc" | "desc" } | null>(null);
   const [page, setPage] = useState(0);
   const [copied, setCopied] = useState(false);
 
-  const model = useMemo(
-    () => viewDataTable(fullView ?? view, options),
-    [fullView, view, options],
-  );
+  // Feature 067: this in-memory table is what a KPI or a trend dialog uses; a ranking/table view
+  // opens `RemoteDataTable`, which asks the engine for its complete, paged result.
+  const model = useMemo(() => viewDataTable(view, options), [view, options]);
 
   useEffect(() => {
     setQuery("");
     setSort(null);
     setPage(0);
     setCopied(false);
-    setFullView(null);
   }, [view]);
 
   const visible = useMemo(() => {
@@ -99,7 +93,7 @@ export function CardDataTable({
   const matched = visible.map(({ row }) => row);
   // Feature 067: a search adds its own subtotal above the pinned totals row.
   const subtotal = query.trim() ? searchSubtotal(model, matched) : null;
-  const truncatedNow = model.truncated && fullView === null;
+  const truncatedNow = model.truncated;
 
   const display = (value: string | number | null, column: DataColumn) =>
     formatCell(value, column, currency, grain ?? (view.type === "trend" ? view.grain : "day"));
@@ -134,17 +128,6 @@ export function CardDataTable({
     const rows = visible.map(({ row }) => csvRow(model, row));
     if (model.totals) rows.push(csvRow(model, model.totals));
     downloadCsv(csvFileName(model.title), toCsv(columns, rows));
-  };
-
-  const loadFull = async () => {
-    if (!fetchFull) return;
-    setLoadingFull(true);
-    try {
-      const full = await fetchFull();
-      if (full) setFullView(full);
-    } finally {
-      setLoadingFull(false);
-    }
   };
 
   // The totals row is the pinned one; the search subtotal scrolls with the rows above it.
@@ -269,13 +252,7 @@ export function CardDataTable({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {truncatedNow && fetchFull ? (
-          <button type="button" onClick={() => void loadFull()} disabled={loadingFull}
-                  className="inline-flex min-h-tap items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-accent hover:bg-subtle disabled:opacity-60">
-            {loadingFull ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-            {t.reportParams.dataTable.fullRows}
-          </button>
-        ) : <span />}
+        <span />
         {pageCount > 1 ? (
           <div className="flex items-center gap-2">
             <button type="button" disabled={current === 0} onClick={() => setPage(current - 1)}

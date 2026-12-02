@@ -213,9 +213,12 @@ selection**, not of the rows that fit: the payload carries `total` — one value
 cross-filter moves the total with the filter.
 
 A `pie` or `donut` with `top_n` groups the rest into «Otros» by subtraction, never by adding
-truncated rows: `Otros = total − sum(top_n)`. There is no «Otros» when that remainder is ≤ 0, a
-negative category stays out of the ring and is listed under the legend, and the slices and the
-legend divide by the same `total`. `top_n` therefore no longer needs a view `limit` big enough, and
+truncated rows: `Otros = total − sum(top_n)`. There is no «Otros» when that remainder is ≤ 0, negative
+categories stay out of the ring and out of the legend (feature 067: `negatives: hide`, the default),
+and the slices and «Otros» divide by the same `total` — which is why they may add to slightly more than
+100 % when negatives exist. In that case the card caption names their net figure
+(`Incluye devoluciones netas por −1.234,56 USD; ver la tabla`) and opens the paged table ascending.
+`negatives: list` shows up to five categories plus `y N más`. `top_n` therefore no longer needs a view `limit` big enough, and
 the old `layout_chart_unsuitable` warning for `top_n < limit` is gone. A `total` of zero or null
 gives a `null` share, never `Infinity` or `NaN`.
 
@@ -255,15 +258,24 @@ The numeral fit lives in [fitText.ts](../frontend/src/lib/fitText.ts) (the pure 
 [useFitText.tsx](../frontend/src/lib/useFitText.tsx) (the `ResizeObserver` measurement); the gauge
 measures its SVG text with `getComputedTextLength()` and falls back to an estimate.
 
+A `ranking` or `table` dialog does not read the in-memory payload: it asks the data door with
+`table=1` plus `view=<id>` (or `view_index=<n>`), `page`, `size`, `sort`, `dir` and `q`, and the engine
+answers one page of the **complete** selection — `limit` and `top_n` ignored — with `row_count`,
+`total`, `previous_total` and, while searching, the `subtotal`. `useFitText`/`RemoteDataTable` live in
+the frontend; the engine path is `dialog_table` in `backend/app/engine/report.py`, capped at 50 000
+rows (`truncated` above it). Direct reports keep their BI-ready row cap and page what the engine could
+read. Copy and CSV walk every page in batches of 500, so they export the whole table, never the visible
+page. The in-memory `CardDataTable` remains for KPI and trend dialogs.
+
 ## Drawing fixes (feature 065)
 
 The drawing fixes read one set of tokens (`frontend/src/index.css`, exposed by
 `frontend/tailwind.config.js`): `--text-card-title` is `1.125rem` and `1.25rem` from 1024 px
-(`text-lg` → `text-xl`), `--text-kpi-value` is `clamp(28px, 2.6vw, 44px)` in every step
-(feature 067), and the KPI label and comparison row read `--text-kpi-label` and `--text-kpi-compare`
-(18 px and 16 px at `grande`, `600` from `--weight-kpi-label`). The numeral never wraps: it shrinks to
-a 22 px floor and only under it drops a compact precision step, then truncates with the full value in
-the tooltip. A horizontal bar chart uses a `clamp(12px, …, 28px)` band and a
+(`text-lg` → `text-xl`), `--text-kpi-value` is `clamp(24px, 2vw, 36px)` in every step
+(feature 067: 36 px at 1920 px, deliberately smaller than the 065 scale), and the KPI label and
+comparison row read `--text-kpi-label` and `--text-kpi-compare` (18 px and 16 px at `grande`, `600`
+from `--weight-kpi-label`). The numeral never wraps: it shrinks to a 20 px floor and only under it
+drops a compact precision step, then truncates with the full value in the tooltip. A horizontal bar chart uses a `clamp(12px, …, 28px)` band and a
 plot of `rows × band + gaps`, capped by the card, so few categories never stretch it; the value chip
 renders through a portal on `document.body` (or into the maximized dialog) at `--z-overlay: 60`, so
 an `overflow: hidden` card cannot clip it.
@@ -281,7 +293,7 @@ drew; `normal` is the pre-feature scale; `muy_grande` is one step above.
 | `grande` | label 18 px, comparison row 16 px, semibold | `1.125rem`, `1.25rem` from 1024 px (`text-lg` → `text-xl`) | 11 px / `0.875rem` |
 | `muy_grande` | 22 px, semibold | `1.5rem` (`text-2xl`) | 13 px / `1rem` |
 
-The KPI value is `clamp(28px, 2.6vw, 44px)` at every step (feature 067), and the comparison row's
+The KPI value is `clamp(24px, 2vw, 36px)` at every step (feature 067), and the comparison row's
 «antes …» figure is ink and tabular, so it aligns with the delta badge. On phones below 480 px a step clamps one
 level down — `grande` draws the `normal` sizes and `muy_grande` the `grande` ones — so a 360 px card
 never overflows; `normal` is the floor. The report's `appearance.text_size` resolves over the

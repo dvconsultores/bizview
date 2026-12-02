@@ -371,10 +371,24 @@ rows. A **totals row** is always present, pinned at the bottom: `Total`, the gra
 additive metric and `100 %` in each share column. A `formula` metric gets no share column and its
 totals cell shows the total recomputed over the totals (or `—` when it cannot be derived).
 
-When a list is cut by `limit`/`top_n`, the caption reads
-`Mostrando 25 de 143 · los totales incluyen todas las filas` (`Showing 25 of 143 · the totals include
-every row` in English) and the totals stay the grand totals. Sorting any column — shares included —
-never moves the totals row, and a search adds a `Subtotal de la búsqueda` row above it.
+The dialog never inherits the chart's `limit` (feature 067): it asks the engine for the **complete**
+result of the view over the current period and filters, shows the row counter as the selection's size
+(«307 filas») and pages it 50 rows at a time. Every column sorts (shares included) and the search runs
+on the server, so a row on page 6 is found like one on page 1; copy and CSV export every row and the
+totals row, never just the visible page. A chart can keep a small `limit` — the table needs no YAML to
+be complete. KPI and trend tables keep feature 064's behaviour; a trend adds a totals row for an
+additive metric.
+
+Pie and donut legends show only what the ring shows (feature 067): categories with a negative or
+zero value are not drawn and are **not listed** — no per-category rows and no summary row. They remain
+in «Ver como tabla» (open it sorted ascending to see them) and in the totals. Because the percentages
+and «Otros» keep dividing by the grand total, slices plus «Otros» may add to slightly more than
+100 %; only in that case the card caption says `Incluye devoluciones netas por −1.234,56 USD; ver la
+tabla`, and the sentence is clickable to open the table. The legend is therefore at most `top_n + 1`
+lines, and a long name wraps to two lines and then ellipses.
+
+`negatives: hide | list` (a `pie`/`donut` component key, default `hide`) keeps the detail if the author
+wants it: `list` shows up to five negative categories plus `y N más`.
 
 The dialog's share columns are on by default and need no YAML. To turn them off for the whole report:
 
@@ -390,6 +404,13 @@ interactions:
   `pct_<metric>` (`pct_unidades` = `0.073`), so a spreadsheet can average it.
 - KPI dialogs are unchanged; a trend dialog has no share column but prints a totals row for an
   additive metric.
+```yaml
+layout:
+  web:
+    components:
+      - {id: cartera, type: donut, view: ranking, category: symbol, value: market_cap,
+         top_n: 10, negatives: hide}
+```
 
 ## Compare with another period (feature 065)
 

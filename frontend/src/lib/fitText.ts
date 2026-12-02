@@ -12,7 +12,7 @@
  */
 
 /** The size the numeral never goes below; under it the compact format loses a precision step. */
-export const KPI_FIT_FLOOR = 22;
+export const KPI_FIT_FLOOR = 20;
 
 export interface FitPlan {
   /** Index into `texts` of the string to draw. */

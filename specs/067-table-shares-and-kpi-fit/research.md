@@ -5,16 +5,16 @@ rejected. Dates refer to the brief of 2026-12-02 and the code as it stands after
 
 ## R1 — Where the KPI numeral size comes from
 
-**Decision**: the numeral reads one token, `--text-kpi-value: clamp(28px, 2.6vw, 44px)`, declared once
+**Decision**: the numeral reads one token, `--text-kpi-value: clamp(24px, 2vw, 36px)`, declared once
 in `:root` of `frontend/src/index.css` and exposed as `text-kpi-value` in `tailwind.config.js`. The
 three `[data-text-size]` steps stop touching it (they already only change the label/comparison tokens
 today; the size rule itself is the one that changes): label `normal` 13 px / `grande` 18 px /
 `muy grande` 22 px, comparison row `normal` 13 px / `grande` **16 px** / `muy grande` 22 px, phone
 (< 480 px) one step down as today.
 
-**Rationale**: the brief fixes the numeral at `clamp(28px, 2.6vw, 44px)` in every step and states the
-main number was already the right size; feature 065's `clamp(32px, 3vw, 56px)` at 1920 px computes
-56 px, which is what overflows a `span: 3` card. One token in `:root` is already "one size rule";
+**Rationale**: the second round of the brief fixes the numeral at `clamp(24px, 2vw, 36px)` in every
+step (the first round's 28–44 px still broke `243,71 mil US` / `D` at «normal»); feature 065's
+`clamp(32px, 3vw, 56px)` at 1920 px computes 56 px, which is what overflows a `span: 3` card. One token in `:root` is already "one size rule";
 the fix is its value plus the fit hook, not a new per-step matrix.
 
 **Alternatives considered**: a per-step numeral token matrix (rejected: it is exactly the bug);
@@ -98,15 +98,16 @@ map and stays true to the contract "the schemas are the single source".
 ticket promedio is `currency` and still a formula); a new `additive` map in every view payload
 (rejected: duplicated facts).
 
-## R6 — The totals row and the truncation denominator
+## R6 — The totals row and the row counter
 
-**Decision**: the totals row is built from `view.total` (+ `view.previous_total` where present) and
-rendered in a `<tfoot>` with `position: sticky; bottom: 0` inside the dialog's scroll container, so it
-never scrolls away and never enters the sortable `rows`. For the caption's `143` the API adds
-`row_count` to `ranking` and `table` payloads when (and only when) the list is truncated: one
-`SELECT count(*) FROM (SELECT 1 … GROUP BY <dimensions>)` in the same read-only session, next to the
-existing totals query. The web prints `Mostrando 25 de 143 · los totales incluyen todas las filas`;
-without `row_count` it prints `Mostrando 25 filas · los totales incluyen todas las filas`.
+**Decision**: the totals row is built from `total` (+ `previous_total` where present) and rendered in a
+`<tfoot>` with `position: sticky; bottom: 0` inside the dialog's scroll container, so it never scrolls
+away and never enters the sorted rows. The row counter is the selection's size (`row_count`), never the
+page's. The first round put that count on a truncation caption (`Mostrando 25 de 143 · …`); the second
+round's complete, paged dialog replaced the caption by the counter and the page numbers, and the
+caption survives only for the engine's 50,000-row safety cap. `row_count` is still emitted for a
+truncated in-memory view (`ranking`/`table` with `truncated`), so nothing is counted from the drawn
+rows.
 
 **Rationale**: the payload does not know how many rows the selection has — `truncated` is only that
 the list was cut at `limit + 1`. One aggregate per truncated view is cheaper than a wrong caption, and
@@ -137,7 +138,9 @@ card's `shares` for a table view comes from YAML, and the dialog must not depend
 
 ## R8 — CSV, copy and XLSX
 
-**Decision**: CSV/TSV keep the display column order; share columns export under `pct_<metric id>`
+**Decision**: copy and CSV walk the dialog's pages in batches of 500 and include every row of the
+selection plus the totals row — never only the visible page. CSV/TSV keep the display column order;
+share columns export under `pct_<metric id>`
 (`pct_unidades`, `pct_ventas_netas`) with the fraction value (`0.073`), because a spreadsheet needs
 the number and the header names the metric. Copy keeps the display formatting (`7,3 %`) like every
 other cell. Both append the totals row after the visible rows. XLSX is not offered anywhere in the
@@ -185,13 +188,17 @@ above and because the repo deliberately has none).
 
 ## R11 — Backend surface
 
-**Decision**: three small additions in `backend/app/engine/report.py`, no migration:
+**Decision**: no migration:
 
 1. `definition_json`: `metrics.<id>.additive` and `interactions.data_table_shares` with its default
    resolved;
 2. `view_ranking` / `view_table`: `row_count` when `truncated and not full` (skipped for `full`);
 3. `view_trend`: `total: {metric: value}` (one aggregate over the selection), so the trend dialog can
-   print its totals row.
+   print its totals row;
+4. `dialog_table` / `dialog_table_from_payload` plus a `table=1` branch in `reports._data` shared by
+   the report, the share link and the widget: the complete selection (`limit`/`top_n` ignored), sorted
+   and searched server-side over aggregated rows (formulas included), one page of at most 500,
+   `row_count`, `total`, `previous_total`, `subtotal`, capped at 50,000 rows (`truncated`).
 
 **Rationale**: everything else the dialog needs (`total`, `previous_total`, column `additive`) is
 already in the payload after feature 065; the constitution forbids migrations that are not needed.
@@ -199,3 +206,49 @@ already in the payload after feature 065; the constitution forbids migrations th
 **Alternatives considered**: a new payload `totals` map for every view (rejected: `total` already
 exists and the totals row is its projection); computing the trend total in the browser by summing the
 buckets (rejected: the sum of `Otros`-style buckets is the bug 065 fixed).
+
+## R12 — What the legend does with negatives
+
+**Decision**: `topSlices` keeps returning the negative entries (they are the only way to compute the
+caption's figure and the `list` mode), but the legend draws only the slices and «Otros»: the default
+`negatives: hide` lists none of them, and when any exist the card caption adds one line,
+`t.layout.negativeCaption(<sum>)` (`Incluye devoluciones netas por −1.234,56 USD; ver la tabla`),
+rendered as a button when «Ver como tabla» is available so it opens the complete table ascending.
+`negatives: list` (component key, schema/CLI/docs) shows up to five categories plus `y N más`. The
+legend is therefore at most `top_n + 1` lines; `line-clamp-2` keeps long names to two lines.
+
+**Rationale**: the customer saw the list under «Vendedores por monto» and asked for the negative
+detail to leave the dashboard; the figure still has to be explained because the shares and «Otros»
+divide by the grand total and may add to slightly more than 100 %. Keeping the escape hatch is one
+closed enum, not a second feature.
+
+**Alternatives considered**: the round-2 folded summary line (rejected by the customer: any negative
+row is noise on the dashboard); hiding the figure too (rejected: percentages adding to more than
+100 % would be unexplained); a tooltip list (rejected: unreachable on a phone).
+
+## R13 — The dialog owns its request
+
+**Decision**: a `ranking`/`table` dialog no longer renders the in-memory view. It fetches
+`{door}/data?...&table=1&view=<id|view_index>&page&size&sort&dir&q` on open and on every page/sort/
+search change (search debounced 300 ms), renders one page with `payloadTableModel`, and exports by
+walking the pages in batches of 500. The engine function is `dialog_table` (dataset reports) or
+`dialog_table_from_payload` (direct reports, paging what the row cap allowed); `_data` branches to it
+for all three doors, so the report, the share link and the widget cannot drift. The result is capped
+at 50,000 rows (`truncated: true`).
+
+**Rationale**: only the server can ignore `limit`/`top_n`, count the selection and search across it;
+keeping one page in the browser also keeps a 50,000-row view from becoming a 50,000-row payload.
+
+**Alternatives considered**: raising `FULL_VIEW_LIMIT` (rejected: memory and JSON size); client-side
+paging over one big `full=1` payload (rejected: the brief asks for server-side above 1,000 rows, and
+search/sort must see every row).
+
+## R14 — Formula metrics in the paged dialog
+
+**Decision**: the engine sorts in Python over the rows it just aggregated (including formula values),
+so a formula column sorts correctly without a second SQL expression; the share aliases (`__share_<m>`,
+`pct_<m>`) sort exactly like their metric. The totals and the search subtotal keep the "formula over
+the totals" rule (`_subtotal` sums the `sql` dependencies and evaluates the formula).
+
+**Rationale**: feature 065 already evaluates formulas in Python; reusing that is smaller and more
+correct than translating them into ORDER BY.

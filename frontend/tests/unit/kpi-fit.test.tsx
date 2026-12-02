@@ -28,19 +28,19 @@ function tokenBlock(step: string): string {
 }
 
 describe("fitPlan", () => {
-  const base = 28;
+  const base = 24;
 
   it("keeps the base size when the value fits", () => {
     expect(fitPlan({ texts: ["242,75 mil USD"], widths: [120], available: 200, base }))
-      .toEqual({ index: 0, size: 28, truncated: false });
+      .toEqual({ index: 0, size: 24, truncated: false });
   });
 
   it("shrinks until it fits and stops at the floor", () => {
-    const shrunk = fitPlan({ texts: ["242,75 mil USD"], widths: [240], available: 200, base });
-    expect(shrunk.size).toBe(23.3);
+    const shrunk = fitPlan({ texts: ["242,75 mil USD"], widths: [200], available: 180, base });
+    expect(shrunk.size).toBe(21.6);
     expect(shrunk.truncated).toBe(false);
     // A single candidate that would need less than the floor is cut short there instead.
-    expect(fitPlan({ texts: ["242,75 mil USD"], widths: [280], available: 200, base }))
+    expect(fitPlan({ texts: ["242,75 mil USD"], widths: [400], available: 200, base }))
       .toEqual({ index: 0, size: KPI_FIT_FLOOR, truncated: true });
   });
 
@@ -48,12 +48,12 @@ describe("fitPlan", () => {
     const plan = fitPlan({
       texts: ["242,75 mil USD", "242,8 mil USD"],
       widths: [280, 250],
-      available: 200,
+      available: 220,
       base,
     });
     expect(plan.index).toBe(1);
     expect(plan.truncated).toBe(false);
-    expect(plan.size).toBe(22.4);
+    expect(plan.size).toBe(21.1);
   });
 
   it("truncates at the floor when no candidate fits", () => {
@@ -68,9 +68,9 @@ describe("fitPlan", () => {
 
   it("treats an unmeasured or hidden box as fitting", () => {
     expect(fitPlan({ texts: ["1.234.567,89 USD"], widths: [0], available: 200, base }))
-      .toEqual({ index: 0, size: 28, truncated: false });
+      .toEqual({ index: 0, size: 24, truncated: false });
     expect(fitPlan({ texts: ["1.234.567,89 USD"], widths: [400], available: 0, base }))
-      .toEqual({ index: 0, size: 28, truncated: false });
+      .toEqual({ index: 0, size: 24, truncated: false });
   });
 });
 
@@ -89,9 +89,9 @@ describe("compactPrecisionSteps", () => {
 describe("the tokens say one numeral rule in every step", () => {
   it("declares the value clamp in root and in each step", () => {
     const root = css.slice(css.indexOf(":root {"), css.indexOf("}[data-text-size", css.indexOf(":root {")));
-    expect(root).toContain("--text-kpi-value: clamp(28px, 2.6vw, 44px)");
+    expect(root).toContain("--text-kpi-value: clamp(24px, 2vw, 36px)");
     for (const step of ["normal", "grande", "muy_grande"]) {
-      expect(tokenBlock(step)).toContain("--text-kpi-value: clamp(28px, 2.6vw, 44px)");
+      expect(tokenBlock(step)).toContain("--text-kpi-value: clamp(24px, 2vw, 36px)");
     }
   });
 
@@ -121,7 +121,7 @@ beforeEach(() => {
   });
   vi.spyOn(window, "getComputedStyle").mockImplementation(((element: Element) => {
     const inToken = element.closest(".text-kpi-value");
-    return { fontSize: inToken ? "28px" : "16px" } as CSSStyleDeclaration;
+    return { fontSize: inToken ? "24px" : "16px" } as CSSStyleDeclaration;
   }) as typeof window.getComputedStyle);
 });
 
@@ -171,12 +171,27 @@ describe("KpiCard numeral fit (feature 067)", () => {
   });
 
   it("shrinks instead of wrapping in a narrow span: 3 card", () => {
-    AVAILABLE = 95;
+    AVAILABLE = 120;
     const host = mount(<KpiCard item={big} currency="USD" compared />);
-    // 14 characters at nine px each in a 95 px box: the first candidate misses the floor, the
-    // one-decimal one fits at 22,7 px.
-    expect(numeral(host).style.fontSize).toBe("22.7px");
+    expect(numeral(host).style.fontSize).toBe("22.8px");
+    expect(plain(numeral(host).textContent)).toContain("242,75 mil");
+  });
+
+  it("drops one precision step under the floor before cutting the text short", () => {
+    AVAILABLE = 100;
+    const host = mount(<KpiCard item={big} currency="USD" compared />);
+    // 100 px box, 24 px base: the wide candidate needs 18,1 px (under the 20 px floor); the
+    // one-decimal one fits at 20,5 px.
+    expect(numeral(host).style.fontSize).toBe("20.5px");
     expect(plain(numeral(host).textContent)).toContain("242,8 mil");
+    expect(numeral(host).style.textOverflow).toBe("");
+  });
+
+  it("cuts the text short at the floor and keeps the full value in the tooltip", () => {
+    AVAILABLE = 90;
+    const host = mount(<KpiCard item={big} currency="USD" compared />);
+    expect(numeral(host).style.fontSize).toBe(`${KPI_FIT_FLOOR}px`);
+    expect(numeral(host).style.textOverflow).toBe("ellipsis");
   });
 
   it("keeps one line at 1280, 1440 and 1920 px in the three text sizes", () => {
@@ -191,8 +206,8 @@ describe("KpiCard numeral fit (feature 067)", () => {
         );
         const text = numeral(host);
         expect(text.className, `${width} ${step}`).toContain("whitespace-nowrap");
-        const size = Number.parseFloat(text.style.fontSize || "28");
-        expect(size, `${width} ${step}`).toBeLessThanOrEqual(28);
+        const size = Number.parseFloat(text.style.fontSize || "24");
+        expect(size, `${width} ${step}`).toBeLessThanOrEqual(24);
         expect(size, `${width} ${step}`).toBeGreaterThanOrEqual(KPI_FIT_FLOOR);
       }
     }
@@ -207,7 +222,7 @@ describe("KpiCard numeral fit (feature 067)", () => {
       );
       return numeral(host).style.fontSize;
     });
-    expect(sizes).toEqual(["28px", "28px", "28px"]);
+    expect(sizes).toEqual(["24px", "24px", "24px"]);
   });
 
   it("keeps the comparison row on the token and lets it wrap under the badge", () => {
