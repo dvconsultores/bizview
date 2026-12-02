@@ -599,11 +599,28 @@ def _view_id(vdef: dict) -> dict:
     return {"id": vdef["id"]} if isinstance(vdef.get("id"), str) else {}
 
 
+def _share(value: float | None, total: float | None) -> float | None:
+    """Feature 065: one share definition for every payload, always over the grand total."""
+    if value is None or total is None or total == 0:
+        return None
+    return value / total * 100
+
+
+def _ranking_metrics(view: dict) -> list[str]:
+    """The metrics a ranking draws: the primary first, the optional secondary second (max 2)."""
+    mids = _view_metrics(view)
+    return mids[:2]
+
+
 def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
                  *, session=None, full: bool = False) -> dict:
-    mid, did = view["metric"], view["dimension"]
-    render_errors.check_format(ctx.metrics[mid].get("format"), metric=mid,
-                               report_id=ctx.report_id)
+    mids = _ranking_metrics(view)
+    mid = mids[0]
+    secondary = mids[1] if len(mids) > 1 else None
+    for m in mids:
+        render_errors.check_format(ctx.metrics[m].get("format"), metric=m,
+                                   report_id=ctx.report_id)
+    did = view["dimension"]
     limit = FULL_VIEW_LIMIT if full else (view.get("limit") or 10)
     if full and ctx.direct is not None:
         limit = min(limit, ctx.direct.max_rows)
@@ -611,22 +628,29 @@ def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict
     keyed = bool(ctx.dimensions[did].get("key"))
     if keyed:
         group.append(("filter_key", _filter_expr(ctx, did)))
-    rows = aggregate(ctx, [mid], sel.current, filters, tz, group=group, order_metric=mid,
+    rows = aggregate(ctx, mids, sel.current, filters, tz, group=group, order_metric=mid,
                      limit=limit + 1, session=session)
     truncated = len(rows) > limit
     rows = rows[:limit]
-    prev = {}
-    if sel.previous and rows:
-        prev = {r["key"]: r[mid] for r in aggregate(
-            ctx, [mid], sel.previous, filters, tz, group=group,
-            keys=[r["key"] for r in rows], session=session)}
-    total = aggregate(ctx, [mid], sel.current, filters, tz, session=session)[0][mid]
+    prev: dict = {}
+    previous_total = None
+    if sel.previous:
+        if rows:
+            prev = {row["key"]: row for row in aggregate(
+                ctx, mids, sel.previous, filters, tz, group=group,
+                keys=[r["key"] for r in rows], session=session)}
+        previous_total = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
+    total = aggregate(ctx, mids, sel.current, filters, tz, session=session)[0]
     items = [{"key": _json_key(r["key"]),
               **({"filter": _json_key(r["filter_key"])} if keyed else {}),
               "value": r[mid],
-              "share": (r[mid] / total * 100) if total and r[mid] is not None else None,
-              "previous": prev.get(r["key"]) if sel.previous else None,
-              "change": periods.change(r[mid], prev.get(r["key"])) if sel.previous else None}
+              "share": _share(r[mid], total.get(mid)),
+              **({"secondary_value": r[secondary],
+                  "secondary_share": _share(r[secondary], total.get(secondary))}
+                 if secondary else {}),
+              "previous": prev.get(r["key"], {}).get(mid) if sel.previous else None,
+              "change": periods.change(r[mid], prev.get(r["key"], {}).get(mid))
+              if sel.previous else None}
              for r in rows]
     m = ctx.metrics[mid]
     dim = ctx.dimensions[did]
@@ -635,18 +659,28 @@ def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict
         title_en = _en(view, "title").get("title_en")
     else:
         title_en = f"{m.get('label_en') or m['label']} by {dim.get('label_en') or dim['label']}"
-    return {"type": "ranking", **_view_id(view), "metric": mid, "dimension": did,
-            "title": view.get("title") or f"{m['label']} por {dim['label']}",
-            **({"title_en": title_en} if title_en else {}),
-            "label": m["label"], **_en(m, "label"),
-            "dimension_label": dim["label"],
-            **{f"dimension_{k}": v for k, v in _en(dim, "label").items()},
-            "format": m.get("format", "number"), "items": items, "truncated": truncated}
+    out = {"type": "ranking", **_view_id(view), "metric": mid, "dimension": did,
+           "title": view.get("title") or f"{m['label']} por {dim['label']}",
+           **({"title_en": title_en} if title_en else {}),
+           "label": m["label"], **_en(m, "label"),
+           "dimension_label": dim["label"],
+           **{f"dimension_{k}": v for k, v in _en(dim, "label").items()},
+           "format": m.get("format", "number"), "items": items, "truncated": truncated,
+           "total": {x: total.get(x) for x in mids}}
+    if secondary:
+        sm = ctx.metrics[secondary]
+        out.update({"secondary": secondary, "secondary_label": sm["label"],
+                    **{f"secondary_{k}": v for k, v in _en(sm, "label").items()},
+                    "secondary_format": sm.get("format", "number")})
+    if sel.previous:
+        out["previous_total"] = {x: (previous_total or {}).get(x) for x in mids}
+    return out
 
 
 def view_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
                *, session=None, full: bool = False) -> dict:
-    for mid in view["metrics"]:
+    mids = _view_metrics(view)
+    for mid in mids:
         render_errors.check_format(ctx.metrics[mid].get("format"), metric=mid,
                                    report_id=ctx.report_id)
     group = [(d, _dim(ctx, d)) for d in view["dimensions"]]
@@ -655,26 +689,32 @@ def view_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, 
     limit = FULL_VIEW_LIMIT if full else (view.get("limit") or 100)
     if ctx.direct is not None:
         limit = min(limit, ctx.direct.max_rows)
-    rows = aggregate(ctx, view["metrics"], sel.current, filters, tz, group=group,
-                     order_metric=view["metrics"][0], limit=limit + 1,
-                     session=session)
+    rows = aggregate(ctx, mids, sel.current, filters, tz, group=group,
+                     order_metric=mids[0], limit=limit + 1, session=session)
     truncated = len(rows) > limit
     rows = rows[:limit]
+    total = aggregate(ctx, mids, sel.current, filters, tz, session=session)[0]
     columns = ([{"id": d, "label": ctx.dimensions[d]["label"],
                  **_en(ctx.dimensions[d], "label"), "kind": "dimension"}
                 for d in view["dimensions"]]
                + [{"id": m, "label": ctx.metrics[m]["label"],
                    **_en(ctx.metrics[m], "label"), "kind": "metric",
-                   "format": ctx.metrics[m].get("format", "number")} for m in view["metrics"]])
-    return {"type": "table", **_view_id(view), "title": view.get("title"),
-            **_en(view, "title"),
-            "columns": columns,
-            "truncated": truncated,
-            "rows": [
-                {**{k: _json_key(v) if k in view["dimensions"] else v
-                   for k, v in r.items() if not k.startswith("__key_")},
-                 **{f"__key_{d}": _json_key(r[f"__key_{d}"]) for d in keyed}}
-                for r in rows]}
+                   "format": ctx.metrics[m].get("format", "number"),
+                   "additive": "sql" in ctx.metrics[m]} for m in mids])
+    out = {"type": "table", **_view_id(view), "title": view.get("title"),
+           **_en(view, "title"),
+           "columns": columns,
+           "truncated": truncated,
+           "total": {m: total.get(m) for m in mids},
+           "rows": [
+               {**{k: _json_key(v) if k in view["dimensions"] else v
+                  for k, v in r.items() if not k.startswith("__key_")},
+                **{f"__key_{d}": _json_key(r[f"__key_{d}"]) for d in keyed}}
+               for r in rows]}
+    if sel.previous:
+        previous = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
+        out["previous_total"] = {m: previous.get(m) for m in mids}
+    return out
 
 
 VIEWS = {"kpis": view_kpis, "trend": view_trend, "ranking": view_ranking, "table": view_table}
@@ -820,13 +860,19 @@ def view_summary(ctx: Context, vdef: dict, view: dict, sel: periods.Selection) -
 def _view_metrics(vdef: dict) -> list[str]:
     """Los ids de las métricas que muestra la vista, sea cual sea su tipo.
 
-    Las vistas `kpis` y `table` declaran `metrics`; `trend` y `ranking`, `metric`.
+    Las vistas `kpis` y `table` declaran `metrics`; `trend` y `ranking`, `metric`. Feature 065: a
+    ranking may also declare a second metric with `secondary` (or with `metrics: [a, b]`).
     """
     declared = vdef.get("metrics")
     if isinstance(declared, list):
-        return [m for m in declared if isinstance(m, str)]
-    metric = vdef.get("metric")
-    return [metric] if isinstance(metric, str) else []
+        mids = [m for m in declared if isinstance(m, str)]
+    else:
+        metric = vdef.get("metric")
+        mids = [metric] if isinstance(metric, str) else []
+    secondary = vdef.get("secondary")
+    if isinstance(secondary, str) and secondary not in mids:
+        mids.append(secondary)
+    return mids
 
 
 def _totals_views(ctx: Context) -> set[str]:
@@ -882,7 +928,10 @@ def selection(ctx: Context, params: Iterable[tuple[str, str]] | Mapping[str, str
     if period not in allowed:
         raise ReportError(M("report.period_not_allowed"))
     compare = scalar_params.get("compare") or conf_c.get("default") or "previous_period"
-    if compare not in (conf_c.get("allowed") or list(periods.COMPARISONS)) and compare != "none":
+    allowed_compare = conf_c.get("allowed") or list(periods.COMPARISONS)
+    normalized_compare = periods.COMPARISON_ALIASES.get(compare, compare)
+    if (compare not in allowed_compare and normalized_compare not in allowed_compare
+            and compare != "none"):
         raise ReportError(M("report.compare_not_allowed"))
     custom = None
     if period == "custom":
@@ -891,8 +940,18 @@ def selection(ctx: Context, params: Iterable[tuple[str, str]] | Mapping[str, str
                       date.fromisoformat(scalar_params.get("to") or ""))
         except ValueError:
             raise ReportError(M("report.invalid_dates")) from None
+    compare_custom = None
+    if normalized_compare == "custom":
+        raw_from = scalar_params.get("compare_from")
+        raw_to = scalar_params.get("compare_to")
+        if raw_from and raw_to:
+            try:
+                compare_custom = (date.fromisoformat(raw_from), date.fromisoformat(raw_to))
+            except ValueError:
+                raise ReportError(M("report.invalid_dates")) from None
     try:
-        sel = periods.resolve(period, compare, today, custom=custom)
+        sel = periods.resolve(period, compare, today, custom=custom,
+                              compare_custom=compare_custom)
     except periods.PeriodError as e:
         raise ReportError(e.message) from None
 
@@ -1005,11 +1064,19 @@ def layout_problems(ctx: Context) -> list[dict]:
 
 
 def definition_json(ctx: Context, *, assets_base: str | None = None,
-                    images_base: str | None = None) -> dict:
+                    images_base: str | None = None,
+                    include_layout_problems: bool = False) -> dict:
     """The report as the client reads it. `assets_base` and `images_base` are the report-scoped
     image paths of the door the caller came through (044): with them, each declared image set
-    carries the prefix its pictures are read from."""
+    carries the prefix its pictures are read from.
+
+    Feature 063b: the layout's validation warnings name an author's mistakes, so they only travel to
+    a caller who can edit the project (`include_layout_problems`); viewers and share links never
+    receive them and the dashboard never prints them."""
     d = ctx.definition
+    # Feature 063b: the switches reach the client with their defaults resolved, including the
+    # click gesture (`add` unless the report declares `replace`).
+    interactions = d.get("interactions") or {}
     pdf_cfg = d.get("pdf") or {}
     pdf_views = pdf_cfg.get("views")
     pdf_layout_views = ([v for v in pdf_views if isinstance(v, int) and not isinstance(v, bool)]
@@ -1031,6 +1098,12 @@ def definition_json(ctx: Context, *, assets_base: str | None = None,
                     "allowed": (d.get("compare") or {}).get("allowed",
                                                             list(periods.COMPARISONS))},
         "views": d["views"], "filters": d.get("filters") or [],
+        "interactions": {
+            "cross_filter": interactions.get("cross_filter") is not False,
+            "cross_filter_mode": ("replace"
+                                 if interactions.get("cross_filter_mode") == "replace" else "add"),
+            "data_table": interactions.get("data_table") is not False,
+        },
         "pdf": bool(pdf_cfg.get("enabled", True)),
         "pdf_layout": {"orientation": (
             "landscape" if pdf_cfg.get("orientation") == "landscape" else "portrait"),
@@ -1044,7 +1117,11 @@ def definition_json(ctx: Context, *, assets_base: str | None = None,
         out["images"] = images
     if isinstance(d.get("layout"), dict):
         out["layout"] = d["layout"]
-        out["layout_problems"] = layout_problems(ctx)
+        if include_layout_problems:
+            out["layout_problems"] = layout_problems(ctx)
+    if isinstance(d.get("appearance"), dict):
+        # Feature 065: the report's own text-size step; the viewer may still override it.
+        out["appearance"] = {"text_size": d["appearance"].get("text_size")}
     if ctx.direct is not None:
         out["direct"] = {
             "source": ctx.direct.label,
@@ -1303,35 +1380,94 @@ def _uses_dimension(vdef: dict, dim: str) -> bool:
     return False
 
 
+#: Feature 063b: the id a default (no-layout) card uses in the client; the payload's views keep the
+#: declaration order, so `view-<n>` names the nth one the payload carries.
+VIEW_CARD_PREFIX = "view-"
+
+#: Feature 063b: `source.<dimension>=<component id>` names the card that was clicked for a filtered
+#: dimension. It is read from the data request only — never from the shared URL.
+SOURCE_PREFIX = "source."
+
+
+def source_components(params: "Iterable[tuple[str, str]] | Mapping[str, str]") -> dict[str, str]:
+    """The component id that owns each filtered dimension, from `source.<dimension>=<id>`.
+
+    The request is optional: a reload or a shared link carries no source, so every card is
+    filtered. An unknown component id is ignored by `source_view_id`; nothing here refuses a
+    request over a presentational hint."""
+    pairs = list(params.items() if isinstance(params, Mapping) else params)
+    out: dict[str, str] = {}
+    for key, value in pairs:
+        if not key.startswith(SOURCE_PREFIX):
+            continue
+        dim = key[len(SOURCE_PREFIX):]
+        if not dim or value in (None, ""):
+            continue
+        out[dim] = str(value)[:80]
+    return out
+
+
+def source_view_id(ctx: Context, component_id: str | None) -> str | None:
+    """The payload view a card id binds to: a layout component's `view`, or `view-<n>` for the
+    default cards. Unknown ids (a stale URL, another report's card) resolve to nothing."""
+    if not component_id:
+        return None
+    definition = ctx.definition
+    layout = definition.get("layout")
+    web = layout.get("web") if isinstance(layout, dict) else None
+    components = web.get("components") if isinstance(web, dict) else None
+    for component in components or []:
+        if isinstance(component, dict) and component.get("id") == component_id:
+            view = component.get("view")
+            return view if isinstance(view, str) else None
+    index = component_id[len(VIEW_CARD_PREFIX):] if component_id.startswith(VIEW_CARD_PREFIX) else ""
+    if index.isdigit():
+        vdefs = [v for v in definition.get("views") or [] if v.get("type") in VIEWS]
+        position = int(index)
+        if 0 <= position < len(vdefs):
+            view = vdefs[position].get("id")
+            return view if isinstance(view, str) else None
+    return None
+
+
 def cross_views(ctx: Context, sel: periods.Selection, filters: dict, tz: str, *,
-                reference: str | None = None) -> dict:
+                reference: str | None = None,
+                sources: dict[str, str] | None = None) -> dict:
     """Feature 063: extra payload views for cross-filtering.
 
-    `source_views[dimension][view id]` is the view computed with every filter except that
-    dimension, so the chart that owns the selection keeps all its marks. `ignore_views[view id]`
-    is the view with the cross-filters removed, for a component declared `cross_filter: ignore`.
-    The URL does not distinguish a sheet filter from a click, so a dimension listed in `filters:`
-    is treated as a sheet filter for the ignore case.
+    `source_views[dimension][view id]` is the view of the card that was clicked, computed with
+    every filter **except the dimensions that card owns**, so the chart keeps all its marks.
+    Feature 063b: only that card gets it — every other card, including another one on the same
+    dimension, is filtered; without a `source` (a reload, a shared link) no card keeps its marks.
+    `ignore_views[view id]` is the view with the cross-filters removed, for a component declared
+    `cross_filter: ignore`. The URL does not distinguish a sheet filter from a click, so a
+    dimension listed in `filters:` is treated as a sheet filter for the ignore case.
     """
     if not filters:
         return {}
     reference = reference or render_reference()
     vdefs = [v for v in ctx.definition["views"] if v.get("type") in VIEWS and v.get("id")]
-    sources: dict[str, dict[str, dict]] = {}
+    owned: dict[str, set[str]] = {}
     for dim in filters:
-        others = {key: value for key, value in filters.items() if key != dim}
-        for vdef in vdefs:
-            if not _uses_dimension(vdef, dim):
-                continue
-            sources.setdefault(dim, {})[vdef["id"]] = _run_view(
-                ctx, vdef, sel, others, tz, reference)
+        view_id = source_view_id(ctx, (sources or {}).get(dim))
+        vdef = next((v for v in vdefs if v["id"] == view_id), None)
+        if vdef is None or not _uses_dimension(vdef, dim):
+            continue
+        owned.setdefault(vdef["id"], set()).add(dim)
+    source_views: dict[str, dict[str, dict]] = {}
+    for view_id, dims in owned.items():
+        vdef = next(v for v in vdefs if v["id"] == view_id)
+        kept = {key: value for key, value in filters.items() if key not in dims}
+        view = _run_view(ctx, vdef, sel, kept, tz, reference)
+        for dim in dims:
+            source_views.setdefault(dim, {})[view_id] = view
     ignore: dict[str, dict] = {}
     sheets = set(ctx.definition.get("filters") or [])
     if any(dim not in sheets for dim in filters):
         sheet_filters = {key: value for key, value in filters.items() if key in sheets}
         for vdef in vdefs:
             ignore[vdef["id"]] = _run_view(ctx, vdef, sel, sheet_filters, tz, reference)
-    return {**({"source_views": sources} if sources else {}),
+    return {**({"source_views": source_views} if source_views else {}),
             **({"ignore_views": ignore} if ignore else {})}
 
 

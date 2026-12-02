@@ -116,6 +116,16 @@ def _pages(content: bytes) -> int:
     return len(re.findall(rb"/Type\s*/Page\b", content))
 
 
+def _logo_png(width: int = 64, height: int = 64) -> bytes:
+    import io as _io
+
+    from PIL import Image as Pillow
+
+    buffer = _io.BytesIO()
+    Pillow.new("RGB", (width, height), (30, 120, 90)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def _header_block() -> dict:
     return {"id": "cabecera", "type": "header", "title": True, "subtitle": True, "period": True,
             "logo": True, "logo_role": "brand"}
@@ -258,6 +268,124 @@ def test_pie_keeps_top_n_and_groups_the_rest():
     assert any(line.startswith("P0 ") for line in lines)
 
 
+# --- feature 065: totals, shares and dual metrics in the PDF ------------------------------------
+
+def _pie_payload(total: float | None) -> dict:
+    """A ranking of four categories: two drawn, two truncated, plus the selection's total."""
+    payload = _payload()
+    payload["views"][2]["items"] = [{"key": key, "value": value, "share": None}
+                                    for key, value in (("A", 40.0), ("B", 30.0),
+                                                       ("C", 20.0), ("D", 10.0))]
+    if total is not None:
+        payload["views"][2]["total"] = {"ventas": total}
+    return payload
+
+
+def test_pie_otros_uses_the_view_total_not_the_truncated_rows():
+    lines = _pdf_lines(_render([{"id": "grafico", "type": "chart", "view": "producto",
+                                 "kind": "pie", "top_n": 2}], payload=_pie_payload(200.0)))
+    assert "A 20,0 %" in lines                  # 40 / 200: the denominator is the total
+    assert "B 15,0 %" in lines                  # 30 / 200
+    assert "otros 65,0 %" in lines              # 200 - 70, never the 30 of hidden rows
+    assert "otros 15,0 %" not in lines
+
+
+def test_pie_omits_otros_when_the_total_leaves_no_remainder():
+    lines = _pdf_lines(_render([{"id": "grafico", "type": "chart", "view": "producto",
+                                 "kind": "pie", "top_n": 12}], payload=_pie_payload(100.0)))
+    assert [line for line in lines if "otros" in line] == []
+    assert "A 40,0 %" in lines and "D 10,0 %" in lines
+
+
+def test_pie_leaves_negative_categories_out_of_the_ring():
+    payload = _pie_payload(200.0)
+    payload["views"][2]["items"].append({"key": "E", "value": -15.0, "share": None})
+    lines = _pdf_lines(_render([{"id": "grafico", "type": "chart", "view": "producto",
+                                 "kind": "pie", "top_n": 12}], payload=payload))
+    assert not [line for line in lines if line.startswith("E ")]
+
+
+def _shares_payload() -> dict:
+    payload = _payload()
+    view = payload["views"][3]
+    view["columns"] = [{"id": "producto", "label": "Producto", "kind": "dimension"},
+                       {"id": "ventas", "label": "Ventas netas", "kind": "metric",
+                        "format": "currency", "additive": True}]
+    view["rows"] = [{"producto": "P0001", "ventas": 30.0},
+                    {"producto": "P0002", "ventas": 70.0}]
+    view["total"] = {"ventas": 100.0}
+    view["totals"] = {"ventas": 100.0}
+    return payload
+
+
+def test_table_shares_add_a_percent_column_after_each_additive_metric():
+    blocks = [_header_block(), {**_table_block(2), "shares": True}]
+    content = _render(blocks, payload=_shares_payload())
+    lines = _pdf_lines(content)
+    assert lines.count("% del total") == 1
+    assert "30,0 %" in lines and "70,0 %" in lines      # row value over the view total
+    assert "100,0 %" in lines                            # the totals row prints the whole
+    assert "100,00 USD" in lines                         # the metric total is still drawn
+    assert _pages(content) == 1
+
+
+def _dual_ranking_payload() -> dict:
+    payload = _payload()
+    view = payload["views"][2]
+    view.update({"secondary": "pedidos", "secondary_label": "Pedidos",
+                 "secondary_format": "integer",
+                 "total": {"ventas": 12480.0, "pedidos": 250.0}})
+    view["items"] = [{"key": "ERP", "value": 8000.0, "share": 64.1,
+                      "secondary_value": 200.0, "secondary_share": 80.0, "change": None},
+                     {"key": "CRM", "value": 4480.0, "share": 35.9,
+                      "secondary_value": 50.0, "secondary_share": 20.0, "change": None}]
+    return payload
+
+
+def test_ranking_table_shows_both_metrics_and_their_shares():
+    block = {"id": "ranking_tabla", "type": "table", "view": "producto",
+             "columns": ["producto", "ventas"], "widths": [3, 2]}
+    lines = _pdf_lines(_render([block], payload=_dual_ranking_payload()))
+    assert "Pedidos" in lines                    # the secondary metric's header
+    assert "200" in lines and "50" in lines      # the secondary values, integer formatted
+    assert "8.000,00 USD" in lines               # the primary value is still drawn
+    assert "64,1 %" in lines and "80,0 %" in lines      # one share per metric
+    assert lines.count("% del total") == 2
+
+
+def test_legacy_ranking_table_prints_the_secondary_metric():
+    definition = _definition([_header_block()])
+    del definition["layout"]
+    definition["pdf_layout"] = {"orientation": "portrait", "views": [2]}
+    content = pdf.render(definition, _dual_ranking_payload(), organization="Acme",
+                         product="Bizview")
+    lines = _pdf_lines(content)
+    assert "Pedidos" in lines and "200" in lines and "50" in lines
+    assert "64,1 %" in lines and "80,0 %" in lines
+
+
+@pytest.mark.parametrize(("period", "compare", "previous", "expected"), [
+    ("qtd", "previous_year", ("2025-10-15", "2025-12-15"),
+     "Comparado con: el mismo trimestre del año anterior (15 oct 2025 \u2013 15 dic 2025)"),
+    ("mtd", "previous_year", ("2025-09-15", "2025-10-15"),
+     "Comparado con: el mismo mes del año anterior (15 sep 2025 \u2013 15 oct 2025)"),
+    ("custom", "custom", ("2026-08-15", "2026-08-31"),
+     "Comparado con: 15 ago 2026 \u2013 31 ago 2026"),
+])
+def test_meta_line_words_the_comparison(period, compare, previous, expected):
+    payload = _payload()
+    payload["selection"] = {
+        "period": period,
+        "current": {"from": "2026-09-01", "to": "2026-09-30"},
+        "compare": compare,
+        "previous": {"from": previous[0], "to": previous[1]},
+        "partial": False,
+        "grain": "day",
+    }
+    lines = _pdf_lines(_render([_header_block()], payload=payload))
+    assert expected in lines
+
+
 # --- engine facts the renderer reads (data-model §7, contracts/renderer-api.md §1) ---------------
 
 class _Version:
@@ -298,6 +426,9 @@ def test_definition_json_carries_the_layout_and_its_warnings(monkeypatch):
     definition = _definition([_header_block(), _table_block(3)])
     out = engine.definition_json(_context(definition))
     assert out["layout"] == definition["layout"]
+    # Feature 063b: a viewer receives no warnings — only a caller who can edit the project does.
+    assert "layout_problems" not in out
+    out = engine.definition_json(_context(definition), include_layout_problems=True)
     assert out["layout_problems"] == []         # the checker ships with the CLI package
 
     from bizview_cli.validate import Issue
@@ -308,10 +439,41 @@ def test_definition_json_carries_the_layout_and_its_warnings(monkeypatch):
         Issue(entry, "layout_chart_unsuitable", "unsuitable chart", level="warning", file=file,
               path="/layout/web/components/1/x", expected={"type": "string"})]
     monkeypatch.setitem(sys.modules, "bizview_cli.report_layout", checker)
-    problems = engine.definition_json(_context(definition))["layout_problems"]
+    problems = engine.definition_json(
+        _context(definition), include_layout_problems=True)["layout_problems"]
     assert problems == [{"level": "warning", "code": "layout_chart_unsuitable",
                          "path": "/layout/web/components/1/x", "message": "unsuitable chart",
                          "expected": {"type": "string"}}]
+
+
+def test_definition_json_resolves_the_interactions(monkeypatch):
+    definition = _definition([_header_block()])
+    out = engine.definition_json(_context(definition))
+    assert out["interactions"] == {"cross_filter": True, "cross_filter_mode": "add",
+                                   "data_table": True}
+    definition["interactions"] = {"cross_filter": False, "cross_filter_mode": "replace",
+                                  "data_table": False}
+    out = engine.definition_json(_context(definition))
+    assert out["interactions"] == {"cross_filter": False, "cross_filter_mode": "replace",
+                                   "data_table": False}
+    # An unknown mode falls back to the documented default instead of reaching the client.
+    definition["interactions"] = {"cross_filter_mode": "sumar"}
+    assert engine.definition_json(_context(definition))["interactions"]["cross_filter_mode"] == "add"
+
+
+def test_only_an_editor_receives_the_layout_warnings_through_the_api(monkeypatch):
+    """Feature 063b: `GET /api/reports/{id}` omits `layout_problems` for a viewer."""
+    from app.api import reports as api
+
+    definition = _definition([_header_block()])
+    monkeypatch.setattr(api, "_context", lambda db, user, report_id: _context(definition))
+
+    viewer = types.SimpleNamespace(is_superuser=False)
+    out = api.get_report("ventas", viewer, None)
+    assert "layout" in out and "layout_problems" not in out
+
+    editor = types.SimpleNamespace(is_superuser=True)
+    assert api.get_report("ventas", editor, None)["layout_problems"] == []
 
 
 def test_definition_json_without_a_layout_keeps_its_shape(monkeypatch):
@@ -387,3 +549,51 @@ def test_view_id_travels_when_the_definition_declares_one(monkeypatch, locale):
              for v in definition["views"][:3]]
     with __import__("app.i18n", fromlist=["use_locale"]).use_locale(locale):
         assert [v["id"] for v in views] == ["resumen", "diaria", "producto"]
+
+
+def test_a_chart_with_a_secondary_metric_prints_both_figures():
+    """Feature 065: the PDF chart's legend carries the second metric and its share."""
+    payload = _payload()
+    ranking = payload["views"][2]
+    ranking.update({
+        "secondary": "pedidos", "secondary_label": "Pedidos", "secondary_format": "integer",
+        "total": {"ventas": 12480.0, "pedidos": 320},
+        "items": [
+            {"key": "ERP", "value": 8000.0, "share": 64.1,
+             "secondary_value": 200, "secondary_share": 62.5, "change": None},
+            {"key": "CRM", "value": 4480.0, "share": 35.9,
+             "secondary_value": 120, "secondary_share": 37.5, "change": None},
+        ],
+    })
+    blocks = [{"id": "grafico", "type": "chart", "view": "producto", "kind": "bar",
+               "secondary": "pedidos", "height_mm": 80}]
+    text = " ".join(_pdf_lines(_render(blocks, payload)))
+    assert "Pedidos" in text
+    assert "200" in text and "120" in text
+    assert "62,5" in text and "37,5" in text
+    # Without the key the chart keeps its single-metric legend.
+    plain = " ".join(_pdf_lines(_render(
+        [{"id": "grafico", "type": "chart", "view": "producto", "kind": "bar"}], payload)))
+    assert "62,5" not in plain
+
+
+def test_the_header_embeds_the_uploaded_logo_instead_of_the_names():
+    """066: the bytes passed in (the installation logo) replace the «Acme · Bizview» line."""
+    definition = _definition([_header_block()])
+    without = pdf.render(definition, _payload(), organization="Acme", product="Bizview")
+    assert any("Acme" in line for line in _pdf_lines(without))
+    assert b"/Subtype /Image" not in without
+
+    with_logo = pdf.render(definition, _payload(), organization="Acme", product="Bizview",
+                           logo=_logo_png())
+    assert b"/Subtype /Image" in with_logo
+    assert not any("Acme" in line for line in _pdf_lines(with_logo))
+
+
+def test_a_header_block_with_logo_false_never_embeds_it():
+    block = {**_header_block(), "logo": False}
+    content = pdf.render(_definition([block]), _payload(), organization="Acme",
+                         product="Bizview", logo=_logo_png())
+    assert b"/Subtype /Image" not in content
+    # `logo: false` draws neither the image nor the names, by the block's own contract.
+    assert not any("Acme" in line for line in _pdf_lines(content))

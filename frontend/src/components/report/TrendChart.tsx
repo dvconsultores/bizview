@@ -61,7 +61,7 @@ export function TrendChart({ view, currency, maximized = false }: {
           data-maximized={maximized ? "" : undefined}>
       <div className="flex flex-wrap items-baseline justify-between">
         {maximized ? null : (
-          <h2 className="mr-3 text-lg font-semibold text-ink">{t.reportParams.display.trend(localized(view, "label"))}</h2>
+          <h2 className="mr-3 text-card-title font-semibold text-ink">{t.reportParams.display.trend(localized(view, "label"))}</h2>
         )}
         <p className="text-xs text-ink-muted" aria-live="polite">
           {active
@@ -85,13 +85,13 @@ export function TrendChart({ view, currency, maximized = false }: {
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} className={t === 0 ? "stroke-chart-axis" : "stroke-chart-grid"} />
-                <text x={PAD.left - 6} y={y(t) + 4} textAnchor="end" fontSize="11" className="fill-chart-label">
+                <text x={PAD.left - 6} y={y(t) + 4} textAnchor="end" fontSize="11" className="fill-chart-label chart-axis-text">
                   {formatCompact(t)}
                 </text>
               </g>
             ))}
             {labels.map((i) => (
-              <text key={i} x={x(i)} y={HEIGHT - 6} fontSize="11" className="fill-chart-label"
+              <text key={i} x={x(i)} y={HEIGHT - 6} fontSize="11" className="fill-chart-label chart-axis-text"
                 textAnchor={i === 0 && labels.length > 1 ? "start" : i === view.points.length - 1 && labels.length > 1 ? "end" : "middle"}>
                 {view.points[i] ? formatBucket(view.points[i].bucket, view.grain) : ""}
               </text>

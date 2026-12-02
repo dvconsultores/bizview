@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Download, Image as ImageIcon, X } from "lucide-react";
+import type { TextSize } from "../../api/types";
 import { useT } from "../../i18n";
 
 /**
@@ -23,6 +24,7 @@ export function CardDialog({
   onDownloadPng,
   mode,
   onModeChange,
+  textSize,
   children,
 }: {
   open: boolean;
@@ -40,6 +42,8 @@ export function CardDialog({
   /** Feature 064: the maximized card switches between its drawing and its table. */
   mode?: "chart" | "table";
   onModeChange?: (mode: "chart" | "table") => void;
+  /** Feature 065: the maximized card follows the report's text-size step. */
+  textSize?: TextSize;
   children: ReactNode;
 }) {
   const t = useT();
@@ -88,6 +92,7 @@ export function CardDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-ink/50 p-0 sm:p-6"
+         data-text-size={textSize}
          onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId}
            data-card-dialog=""
@@ -100,7 +105,7 @@ export function CardDialog({
           data-card-dialog-header=""
           className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-line px-4 py-3"
         >
-          <h2 id={titleId} title={title} className="min-w-0 truncate text-lg font-semibold text-ink">
+          <h2 id={titleId} title={title} className="min-w-0 truncate text-card-title font-semibold text-ink">
             {title}
           </h2>
           <div className="flex shrink-0 items-center gap-1">

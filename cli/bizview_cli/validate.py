@@ -1510,18 +1510,53 @@ def fixable_rules(kind: str, data: dict, key: str, file: str, issues: list[Issue
         if not isinstance(view, dict):
             continue
         type_ = view.get("type")
-        if not isinstance(type_, str) or type_ in VIEW_TYPES:
+        if isinstance(type_, str) and type_ not in VIEW_TYPES:
+            suggestion = _suggest_view_type(type_)
+            fixed = dict(view)
+            fixed["type"] = suggestion
+            issues.append(Issue(
+                f"{key}.views.{i}", "view_type_unknown",
+                t("validate.view_type_unknown", view=type_), file=file, path=_pointer(["views", i]),
+                expected={"enum": list(VIEW_TYPES)},
+                fix=t("validate.fix_view_type_unknown", view=suggestion),
+                fix_data={"file": file, "json_path": _pointer(["views", i, "type"]), "op": "set",
+                          "value": suggestion}))
             continue
-        suggestion = _suggest_view_type(type_)
-        fixed = dict(view)
-        fixed["type"] = suggestion
-        issues.append(Issue(
-            f"{key}.views.{i}", "view_type_unknown",
-            t("validate.view_type_unknown", view=type_), file=file, path=_pointer(["views", i]),
-            expected={"enum": list(VIEW_TYPES)},
-            fix=t("validate.fix_view_type_unknown", view=suggestion),
-            fix_data={"file": file, "json_path": _pointer(["views", i, "type"]), "op": "set",
-                      "value": suggestion}))
+        if type_ == "ranking":
+            _check_ranking_metrics(key, data, view, i, issues, file)
+
+
+def _check_ranking_metrics(key: str, data: dict, view: dict, index: int,
+                           issues: list[Issue], file: str) -> None:
+    """Feature 065: a ranking's metrics exist, the secondary is not the primary, none repeats."""
+
+    declared = data.get("metrics") if isinstance(data.get("metrics"), dict) else {}
+    block = view.get("metrics")
+    mids = [m for m in block if isinstance(m, str)] if isinstance(block, list) else []
+    metric = view.get("metric")
+    if not mids and isinstance(metric, str):
+        mids = [metric]
+    secondary = view.get("secondary")
+    wanted = mids + ([secondary] if isinstance(secondary, str) else [])
+    seen: set[str] = set()
+    for mid in wanted:
+        if mid not in declared:
+            issues.append(Issue(
+                key, "view_metric_unknown",
+                t("validate.view_metric_unknown", view=view.get("id") or index, metric=mid),
+                file=file, path=_pointer(["views", index, "metrics"]),
+                expected={"enum": sorted(declared)},
+                fix=t("validate.fix_declare_metric", metric=mid)))
+        elif mid in seen:
+            same = isinstance(secondary, str) and secondary == mid and len(seen) >= 1
+            issues.append(Issue(
+                key, "view_secondary_same" if same else "view_metric_repeated",
+                t("validate.view_secondary_same", view=view.get("id") or index, metric=mid)
+                if same else t("validate.view_metric_repeated", view=view.get("id") or index,
+                               metric=mid),
+                file=file, path=_pointer(["views", index]),
+                fix=t("validate.fix_distinct_metric")))
+        seen.add(mid)
 
 
 ASSET_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".svg")

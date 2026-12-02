@@ -23,6 +23,8 @@ export interface User {
   mfa_enabled: boolean;
   theme: ThemePreference;
   locale?: LocalePreference;
+  /** Feature 065: the viewer's own text size; null follows the report, then the installation. */
+  text_size?: TextSize | null;
   mfa_required?: boolean;
   reauth_valid_until?: string | null;
   recovery_codes_left?: number;
@@ -107,6 +109,61 @@ export interface PublicConfig {
   /** Feature 047: the theme the installation chose, which may be one it uploaded (`impacto` when
    * the row or the table cannot be read). */
   theme_id?: string;
+  /** Feature 065: the installation's dashboard text size (`grande` by default). */
+  text_size?: TextSize;
+}
+
+/** Feature 066: what text travels beside the logo (and labels the built-in tile). */
+export type LogoTextMode = "organization" | "product" | "logo";
+export type LogoSource = "upload" | "url" | "default";
+export type LogoKind = "raster" | "svg";
+
+/** One logo file as the browser uses it: the two stored sizes (a vector repeats its own URL). */
+export interface LogoView {
+  kind: LogoKind;
+  width: number;
+  height: number;
+  urls: { "64": string; "256": string };
+}
+
+/** The branding document of `GET /api/branding`: names, text choice, logo by theme, favicon. */
+export interface Branding {
+  product_name: string;
+  organization_name: string;
+  text_mode: LogoTextMode;
+  logo: {
+    source: LogoSource;
+    server_url: string | null;
+    light: LogoView | null;
+    dark: LogoView | null;
+  };
+  /** Size → the generated icon; `null` keeps the product's own `/favicon.svg`. */
+  favicon: Record<string, { url: string; type: string }> | null;
+}
+
+/** The superuser view of `GET /api/admin/branding`, with what the card shows about each slot. */
+export interface AdminBranding extends Branding {
+  text_modes: LogoTextMode[];
+  source: LogoSource;
+  server_url: string | null;
+  light: (LogoView & {
+    content_type?: string;
+    bytes?: number;
+    created_at?: string | null;
+    updated_at?: string | null;
+  }) | null;
+  dark: (LogoView & {
+    content_type?: string;
+    bytes?: number;
+    created_at?: string | null;
+    updated_at?: string | null;
+  }) | null;
+}
+
+/** One reason the server refused an upload (feature 066); the card translates `reason`. */
+export interface BrandingProblem {
+  reason: string;
+  detail: string;
 }
 
 export type AIProvider = "none" | "anthropic" | "openai_compatible";
@@ -249,10 +306,20 @@ export interface MfaSetup {
 
 // --- Feature 005: vibe reporting -----------------------------------------------------------------
 
+/** Feature 065: the three steps of the dashboard text scale (never free-form). */
+export type TextSize = "normal" | "grande" | "muy_grande";
+
 export type MetricFormat = "currency" | "integer" | "number" | "percent" | "text";
 export type PeriodPreset =
   | "today" | "yesterday" | "last_7_days" | "mtd" | "last_month" | "qtd" | "ytd" | "last_12_months" | "custom";
-export type CompareMode = "none" | "previous_period" | "previous_year";
+export type CompareMode =
+  | "none"
+  | "previous_period"
+  | "previous_year"
+  /** Feature 065: the same wording, explicit about the quarter/month (engine path unchanged). */
+  | "same_period_previous_year"
+  /** Feature 065: a second date range chosen in Parámetros. */
+  | "custom";
 
 export interface ReportDefinition {
   id: string;
@@ -277,8 +344,13 @@ export interface ReportDefinition {
   periods: { default: PeriodPreset; allowed: PeriodPreset[] };
   compare: { default: CompareMode; allowed: CompareMode[] };
   filters: string[];
-  /** Feature 063: click-to-filter is on unless the report turns it off. */
-  interactions?: { cross_filter?: boolean; data_table?: boolean };
+  /** Feature 063: click-to-filter is on unless the report turns it off. Feature 063b: a plain click
+   * accumulates (`add`, the default) or replaces (`replace`) the selection. */
+  interactions?: {
+    cross_filter?: boolean;
+    cross_filter_mode?: "add" | "replace";
+    data_table?: boolean;
+  };
   pdf: boolean;
   /** Deprecated and ignored since 0.2.0: the narrative generator is gone. The key stays so
    *  a project written for an older installation still validates. */
@@ -291,6 +363,8 @@ export interface ReportDefinition {
   layout?: LayoutDocument;
   /** Feature 026: the layout warnings, sent with the definition; a warning never blocks the run. */
   layout_problems?: LayoutProblem[];
+  /** Feature 065: the report's own text-size step; the viewer may override it in Parámetros. */
+  appearance?: { text_size?: TextSize };
   /** Feature 044: the declared `images:` sets, with the URL prefix the server resolved for them. */
   images?: Record<string, ReportImageSet>;
 }
@@ -373,6 +447,10 @@ interface DerivedViewFacts {
   summary: string;
   summary_en?: string;
   totals?: Record<string, number>;
+  /** Feature 065: the grand total of each metric over the filtered selection; every share divides
+   * by it (and `previous_total` is its comparison counterpart). */
+  total?: Record<string, number | null>;
+  previous_total?: Record<string, number | null>;
   /** Feature 038: the view could not be built; it carries the card and nothing else. */
   error?: RenderErrorCard;
   /** Feature 038: the period has no data; the tile says «Sin datos» instead of failing. */
@@ -393,7 +471,21 @@ export type ReportView =
       dimension_label: string;
       dimension_label_en?: string;
       format: MetricFormat;
-      items: { key: string | number | null; filter?: string | number | null; value: number | null; share: number | null; previous: number | null; change: Change | null }[];
+      /** Feature 065: a second metric shown beside the primary one. */
+      secondary?: string;
+      secondary_label?: string;
+      secondary_label_en?: string;
+      secondary_format?: MetricFormat;
+      items: {
+        key: string | number | null;
+        filter?: string | number | null;
+        value: number | null;
+        share: number | null;
+        secondary_value?: number | null;
+        secondary_share?: number | null;
+        previous: number | null;
+        change: Change | null;
+      }[];
       /** Feature 064: the view's `limit` cut the rows; «Ver todas las filas» can ask for the rest. */
       truncated?: boolean;
     } & DerivedViewFacts)
@@ -407,6 +499,8 @@ export type ReportView =
         label_en?: string;
         kind: "dimension" | "metric";
         format?: MetricFormat;
+        /** Feature 065: a `sql` metric can be totalled, so it may carry a `%` column. */
+        additive?: boolean;
       }[];
       rows: Record<string, string | number | null>[];
       /** Feature 064: the view's `limit` cut the rows. */
@@ -556,6 +650,11 @@ export interface WebComponent {
   totals?: boolean;
   sort?: { by: string; dir: SortDirection };
   page_size?: number;
+  /** Feature 065: a `%` column after each additive metric. */
+  shares?: boolean;
+
+  // pie | donut | bar | asset (feature 065): a second metric shown beside the primary one.
+  secondary?: string;
 
   // text
   text?: string;
@@ -618,6 +717,9 @@ export interface PdfBlock {
   value?: string;
   top_n?: number;
   colors?: ColorRole | ColorRole[];
+  /** Feature 065: second metric in the legend/rows, and share columns on a table block. */
+  secondary?: string;
+  shares?: boolean;
   // table
   columns?: string[];
   widths?: number[];
@@ -696,6 +798,9 @@ export interface BiReadyHealth {
 export interface AppearanceSettings {
   palette_preset: PaletteId;
   presets: PaletteId[];
+  /** Feature 065: the installation's dashboard text size. */
+  text_size?: TextSize;
+  text_sizes?: TextSize[];
 }
 
 /** Feature 047: where a theme came from (contracts/theme-api.md). */

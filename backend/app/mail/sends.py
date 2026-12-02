@@ -31,7 +31,7 @@ from app.models import (
 )
 from app.reports import images, palette, pdf
 from app.security import crypto
-from app.services import audit, dashboards
+from app.services import audit, branding, dashboards
 from app.sharing import links
 
 log = logging.getLogger("app.mail")
@@ -857,6 +857,7 @@ def _process_send(    send_id: int, delivery_ids: list[int], now: datetime, base
                     locale=loc,
                     palette=palette.resolve(definition, palette.installation_preset(db), db),
                     images=images.reader(ctx),
+                    logo=branding.pdf_logo(db),
                 )
                 if len(content) > mail_send.MAX_ATTACHMENT:
                     too_large_by[loc] = True
@@ -914,9 +915,7 @@ def _process_send(    send_id: int, delivery_ids: list[int], now: datetime, base
             return
 
         cfg = mail_settings.smtp_config()
-        logo_url = mail_send.logo_src(
-            settings.logo_url, (send.selection or {}).get("base") or base_url
-        )
+        logo_url = branding.mail_logo(db, (send.selection or {}).get("base") or base_url)
         # 058: one SMTP message per EMAIL_BATCH_SIZE recipients (BCC, the sender in To) — or one per
         # address when the installation asks for it, which is what SES recommends for per-address
         # bounce handling. `EMAIL_SEND_RATE` paces the messages, never the recipients: it is the only

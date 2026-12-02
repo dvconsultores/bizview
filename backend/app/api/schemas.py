@@ -6,6 +6,7 @@ from app.models import AppUser
 
 Role = Literal["admin", "user"]
 Theme = Literal["system", "light", "dark"]
+TextSize = Literal["normal", "grande", "muy_grande"]
 
 
 class LoginIn(BaseModel):
@@ -56,6 +57,8 @@ class PreferencesIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     theme: Theme | None = None
     locale: str | None = Field(default=None, pattern="^(es|en)$")
+    # Feature 065: NULL resets to «Predeterminado» (the report, then the installation).
+    text_size: TextSize | None = None
 
     @model_validator(mode='after')
     def check_not_empty(self):
@@ -89,4 +92,5 @@ def user_json(u: AppUser, *, password_change_required: bool | None = None) -> di
         "mfa_enabled": u.totp_enabled_at is not None,
         "theme": u.theme,
         "locale": u.locale,
+        "text_size": u.text_size,
     }

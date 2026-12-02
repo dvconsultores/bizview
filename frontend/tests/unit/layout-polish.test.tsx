@@ -189,8 +189,11 @@ describe("values on hover and by declaration", () => {
     const rects = Array.from(container.querySelectorAll("rect"));
     expect(rects.length).toBeGreaterThan(1);
     // React derives `onPointerEnter` from `pointerover`, so that is the event a browser sends.
-    act(() => { rects[0].dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); });
-    const chip = container.querySelector("[data-value-chip]");
+    act(() => {
+      rects[0].dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      rects[0].dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 40, clientY: 40 }));
+    });
+    const chip = document.querySelector("[data-value-chip]");
     expect(chip).not.toBeNull();
     expect(chip!.textContent).toContain("BIOLOGICOS");
     expect(chip!.textContent).toContain("50,00");
@@ -321,8 +324,11 @@ describe("a line point", () => {
     const point = Array.from(container.querySelectorAll("svg circle"))
       .find((node) => node.getAttribute("fill") === "transparent") as SVGCircleElement;
     expect(point).toBeTruthy();
-    act(() => { point.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); });
-    const chip = container.querySelector("[data-value-chip]");
+    act(() => {
+      point.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      point.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 40, clientY: 40 }));
+    });
+    const chip = document.querySelector("[data-value-chip]");
     expect(chip).not.toBeNull();
     expect(chip!.textContent).toContain("10,00");
   });
@@ -388,8 +394,11 @@ describe("the maximised card fills the dialog (056b)", () => {
                                       series: ["net_sales"], orientation: "horizontal" });
     try {
       const svg = container.querySelector("svg") as SVGSVGElement;
+      // Feature 065: the modal width is used, but the horizontal plot is the rows' band, never
+      // the dialog's 900 px of empty space.
       expect(Number(svg.getAttribute("width"))).toBe(1400);
-      expect(Number(svg.getAttribute("height"))).toBe(900);
+      expect(Number(svg.getAttribute("height"))).toBeGreaterThan(40);
+      expect(Number(svg.getAttribute("height"))).toBeLessThan(400);
       const labels = Array.from(svg.querySelectorAll("text")).map((node) => node.textContent ?? "");
       expect(labels).toContain(LONG);
       expect(labels.some((label) => label.endsWith("…") && label.includes("BIOLOGICOS"))).toBe(false);
@@ -501,8 +510,11 @@ describe("a slice and a point carry their value", () => {
     render([{ id: "torta", type: "pie", view: "marcas", category: "product", value: "net_sales" }]);
     const slice = container.querySelector("svg path") as SVGPathElement;
     expect(slice).not.toBeNull();
-    act(() => { slice.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })); });
-    const chip = container.querySelector("[data-value-chip]");
+    act(() => {
+      slice.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      slice.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 40, clientY: 40 }));
+    });
+    const chip = document.querySelector("[data-value-chip]");
     expect(chip).not.toBeNull();
     expect(chip!.textContent).toContain("BIOLOGICOS");
     expect(chip!.textContent).toContain("%");

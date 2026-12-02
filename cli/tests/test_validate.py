@@ -666,3 +666,17 @@ def test_report_rejects_empty_english_title(ws):
     result = validate(ws)
     assert not result.ok
     assert any(i.code == "schema_error" for i in result.issues)
+
+
+def test_cross_filter_mode_is_a_closed_enum(ws):
+    """Feature 063b: `interactions.cross_filter_mode` is `add` (default) or `replace`."""
+    path = ws / "reports/resumen/report.yaml"
+    report = path.read_text()
+    path.write_text(report + "\ninteractions: {cross_filter_mode: replace}\n")
+    assert validate(ws).ok, [str(i) for i in validate(ws).issues]
+
+    path.write_text(report + "\ninteractions: {cross_filter_mode: sumar}\n")
+    issues = [i for i in validate(ws).issues if i.path == "/interactions/cross_filter_mode"]
+    assert issues, [str(i) for i in validate(ws).issues]
+    assert issues[0].code == "schema_error"
+    assert "add" in issues[0].message and "replace" in issues[0].message

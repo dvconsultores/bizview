@@ -111,15 +111,34 @@ function rankingModel(view: Extract<ReportView, { type: "ranking" }>, options: D
     columns.push({ id: "previous", label: t.reportParams.display.previousPeriodColumn, kind: "derived", format: view.format, align: "right" });
     columns.push({ id: "change", label: t.reportParams.display.changeColumn, kind: "derived", format: "percent", align: "right" });
   }
+  // Feature 065: the secondary metric and its share travel beside the primary one.
+  if (view.secondary) {
+    columns.push({
+      id: `secondary:${view.secondary}`,
+      label: localized(view, "secondary_label") ?? view.secondary,
+      kind: "metric",
+      format: view.secondary_format ?? "number",
+      align: "right",
+    });
+  }
   columns.push({ id: "share", label: t.reportParams.dataTable.totalColumn, kind: "derived", format: "percent", align: "right" });
+  if (view.secondary) {
+    columns.push({ id: "secondary_share", label: t.reportParams.dataTable.totalColumn, kind: "derived", format: "percent", align: "right" });
+  }
   const rows = view.items.map((item, index) => {
     const raw = item.filter ?? item.key;
     const value = raw === null || raw === undefined ? null : String(raw);
+    // The values follow the header order: key, value, (previous, change), secondary, share.
+    const values = [item.key, item.value];
+    if (hasPrevious) {
+      values.push(item.previous, item.change?.pct ?? (item.change?.new ? t.common.new : null));
+    }
+    if (view.secondary) values.push(item.secondary_value ?? null);
+    values.push(item.share);
+    if (view.secondary) values.push(item.secondary_share ?? null);
     return {
       id: `${value ?? ""}-${index}`,
-      values: hasPrevious
-        ? [item.key, item.value, item.previous, item.change?.pct ?? (item.change?.new ? t.common.new : null), item.share]
-        : [item.key, item.value, item.share],
+      values,
       dimension: view.dimension,
       value: value ?? undefined,
     };
@@ -137,20 +156,43 @@ function tableModel(view: Extract<ReportView, { type: "table" }>, options: DataT
   const chosen = wanted?.length
     ? wanted.flatMap((id) => view.columns.filter((column) => column.id === id))
     : view.columns;
-  const columns: DataColumn[] = chosen.map((column) => ({
-    id: column.id,
-    label: localized(column, "label"),
-    kind: column.kind,
-    format: column.kind === "metric" ? column.format ?? "number" : undefined,
-    align: column.kind === "metric" ? "right" : "left",
-  }));
+  // Feature 065: `shares: true` adds a `%` column after each additive metric.
+  const shares = options.component?.shares === true;
+  const columns: DataColumn[] = [];
+  for (const column of chosen) {
+    columns.push({
+      id: column.id,
+      label: localized(column, "label"),
+      kind: column.kind,
+      format: column.kind === "metric" ? column.format ?? "number" : undefined,
+      align: column.kind === "metric" ? "right" : "left",
+    });
+    if (shares && column.kind === "metric" && column.additive) {
+      columns.push({
+        id: `__share_${column.id}`,
+        label: `${localized(column, "label")} · ${t.reportParams.dataTable.totalColumn}`,
+        kind: "derived",
+        format: "percent",
+        align: "right",
+      });
+    }
+  }
+  const shareOf = (column: DataColumn): string | undefined =>
+    column.id.startsWith("__share_") ? column.id.slice("__share_".length) : undefined;
   const dimension = chosen.find((column) => column.kind === "dimension");
+  const cell = (row: Record<string, string | number | null>, column: DataColumn) => {
+    const source = shareOf(column);
+    if (source === undefined) return row[column.id] ?? null;
+    const value = row[source];
+    const total = view.total?.[source];
+    return typeof value === "number" && total ? (value / total) * 100 : null;
+  };
   const rows: DataRow[] = view.rows.map((row, index) => {
     const raw = dimension ? row[dimension.id] : null;
     const key = dimension ? row[`__key_${dimension.id}`] ?? raw : raw;
     return {
       id: `${raw ?? ""}-${index}`,
-      values: columns.map((column) => row[column.id] ?? null),
+      values: columns.map((column) => cell(row, column)),
       dimension: dimension?.id,
       value: key === null || key === undefined ? undefined : String(key),
     };
@@ -158,7 +200,11 @@ function tableModel(view: Extract<ReportView, { type: "table" }>, options: DataT
   if (options.component?.totals === true && view.totals) {
     rows.push({
       id: "totals",
-      values: columns.map((column, index) => index === 0 ? t.layout.totals : view.totals?.[column.id] ?? null),
+      values: columns.map((column, index) => {
+        const source = shareOf(column);
+        if (source !== undefined) return view.total?.[source] ? 100 : null;
+        return index === 0 ? t.layout.totals : view.totals?.[column.id] ?? null;
+      }),
     });
   }
   return { title: title(view, options.component), columns, rows, truncated: view.truncated === true };

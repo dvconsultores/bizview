@@ -14,7 +14,7 @@ export function ValueAxis({ scale, width }: { scale: ChartScale; width: number }
             y2={scale.y(tick)}
             className={tick === 0 ? "stroke-chart-axis" : "stroke-chart-grid"}
           />
-          <text x={PAD.left - 6} y={scale.y(tick) + 4} textAnchor="end" fontSize="11" className="fill-chart-label">
+          <text x={PAD.left - 6} y={scale.y(tick) + 4} textAnchor="end" fontSize="11" className="fill-chart-label chart-axis-text">
             {formatCompact(tick)}
           </text>
         </g>
@@ -42,7 +42,7 @@ export function ValueAxis({ scale, width }: { scale: ChartScale; width: number }
           x={x(i)}
           y={height - 6}
           fontSize="11"
-          className="fill-chart-label"
+          className="fill-chart-label chart-axis-text"
           textAnchor={
             indexes.length > 1 && i === indexes[0]
               ? "start"

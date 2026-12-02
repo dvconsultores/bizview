@@ -485,6 +485,20 @@ topics:
       es: ["apariencia", "paleta", "colores", "tema de los reportes", "impacto", "contraste", "biblioteca de temas"]
       en: ["appearance", "palette", "colours", "report theme", "impact", "contrast", "theme library"]
     related: [administracion, definir-un-reporte, temas]
+  - id: logo-de-la-empresa
+    section: administracion
+    title: {es: "Logo de la empresa", en: "Company logo"}
+    summary:
+      es: "Cómo subir el logo de la empresa, elegir su versión oscura y el texto que lo acompaña."
+      en: "How to upload the company logo, choose its dark version and the text beside it."
+    roles: [superuser]
+    routes: ["/admin/apariencia"]
+    tiles: []
+    commands: []
+    aliases:
+      es: ["logo", "logo de la empresa", "marca", "icono", "favicon", "imagen de la empresa", "logotipo"]
+      en: ["logo", "company logo", "brand", "branding", "icon", "favicon", "wordmark"]
+    related: [apariencia, temas, instalacion-y-ajustes]
   - id: temas
     section: proyectos
     title: {es: "Escribir un tema", en: "Writing a theme"}

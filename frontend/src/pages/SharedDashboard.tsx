@@ -19,9 +19,12 @@ import { CardDataTable } from "../components/report/CardDataTable";
 import type { MultiSelectOptions } from "../components/MultiSelect";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
 import { ThemeSwitcher } from "../components/ThemeSwitcher";
+import { BrandText } from "../components/BrandText";
 import { Logo } from "../components/Logo";
 import { LegalLinks } from "../components/LegalLinks";
 import { useBranding } from "../config/BrandingContext";
+import { SourceFooter } from "../components/SourceFooter";
+import { resolveTextSize } from "../lib/textSize";
 import { readViewerMode, reportMode } from "../theme/library";
 import type { ThemeMode } from "../theme/themes";
 import { useT } from "../i18n";
@@ -111,6 +114,10 @@ export function SharedDashboard() {
     () => (report ? parseSelection(params, report) : null),
     [params, report],
   );
+
+  // Feature 065: a share link has no viewer preference — the report, then the installation,
+  // exactly as the PDF resolves it.
+  const textSize = resolveTextSize(null, report?.appearance?.text_size, branding.text_size);
 
   // Feature 030/047: the report's declared theme wins over the installation's in the shared view
   // too, and the link opens in the report's own mode before the viewer chooses (FR-020).
@@ -335,14 +342,17 @@ export function SharedDashboard() {
   }
 
   const sharedData = sharedState.shared;
-  const orgName = branding.organization_name || branding.product_name;
 
   return (
     <div className="min-h-screen">
       <header className="border-b border-line bg-surface">
         <PageContainer className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
           <Logo className="h-8 w-8 shrink-0" />
-          <span className="min-w-0 flex-1 truncate font-semibold text-ink">{orgName}</span>
+          <BrandText
+            className="flex-1"
+            primaryClassName="font-semibold text-ink"
+            secondary={false}
+          />
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <LanguageSwitcher compact />
             {/* Feature 030 (FR-006): the viewer picks the theme; the choice stays on this device. */}
@@ -372,6 +382,12 @@ export function SharedDashboard() {
                     applied={applied}
                     data={fresh ? data : null}
                     onRemoveFilter={(filterId, value) => apply(withoutFilterValue(applied, filterId, value))}
+                    onRemoveAllFilters={(filterId) => {
+                      const filters = { ...applied.filters };
+                      delete filters[filterId];
+                      apply({ ...applied, filters });
+                    }}
+                    onClearAllFilters={() => apply({ ...applied, filters: {} })}
                     onOpenFilters={() => setPanel("filters")}
                   />
                 </div>
@@ -406,6 +422,7 @@ export function SharedDashboard() {
           <ReportArea
             theme={tokens}
             mode={areaMode}
+            textSize={textSize}
             className={`space-y-5 transition-opacity motion-reduce:transition-none ${
               dataLoading || !fresh ? "opacity-60" : ""
             }`}
@@ -427,6 +444,7 @@ export function SharedDashboard() {
         <CardDialog
           open
           title={t.reportParams.dataTable.title(tableCard.title)}
+          textSize={textSize}
           onClose={closeTable}
           period={t.reportParams.periodLabels[data.selection.period] ?? data.selection.period}
           comparison={data.selection.previous && data.selection.compare !== "none"
@@ -492,16 +510,23 @@ export function SharedDashboard() {
         ) : null}
       </ReportSheet>
 
-      {branding.legal_privacy_url || branding.legal_terms_url ? (
-        <footer className="border-t border-line bg-surface">
-          <PageContainer className="py-4 text-center text-xs text-ink-soft">
+      {/* 066: the shared dashboard's footer carries the installation's brand, and 003's product
+          attribution with the source link — the logo never removes the notice. */}
+      <footer className="mt-6 border-t border-line bg-surface">
+        <PageContainer className="flex flex-col items-center gap-3 py-4 text-center">
+          <span className="inline-flex max-w-full items-center gap-2">
+            <Logo className="h-7 w-7 shrink-0" />
+            <BrandText primaryClassName="text-sm font-semibold text-ink" secondary={false} />
+          </span>
+          {branding.legal_privacy_url || branding.legal_terms_url ? (
             <LegalLinks
               privacyUrl={branding.legal_privacy_url}
               termsUrl={branding.legal_terms_url}
             />
-          </PageContainer>
-        </footer>
-      ) : null}
+          ) : null}
+          <SourceFooter />
+        </PageContainer>
+      </footer>
     </div>
   );
 }

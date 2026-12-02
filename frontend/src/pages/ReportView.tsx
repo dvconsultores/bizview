@@ -8,13 +8,20 @@ import type {
   ReportData,
   ReportDefinition,
   ReportView as ViewPayload,
+  TextSize,
   WebComponent,
 } from "../api/types";
 import { Alert } from "../components/Alert";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { PageHeader } from "../components/PageHeader";
 import { ReportViews, SingleView, VIEW_CARD_PREFIX, sourceView } from "../components/report/ReportViews";
-import { toggledCrossFilter, type CrossFilterState } from "../components/report/crossFilter";
+import {
+  cardCrossFilter,
+  prunedSources,
+  toggledCrossFilter,
+  type CrossFilterMode,
+  type CrossFilterState,
+} from "../components/report/crossFilter";
 import { cardTitle } from "../lib/cardTitle";
 import { CardDialog } from "../components/report/CardDialog";
 import { LayoutRenderer, componentView } from "../components/report/LayoutRenderer";
@@ -35,6 +42,7 @@ import type { MultiSelectOptions } from "../components/MultiSelect";
 import { useAuth } from "../auth/AuthContext";
 import { recordRecent } from "../lib/dashboardPrefs";
 import { readViewerMode, reportMode, writeViewerMode, type ReportMode } from "../theme/library";
+import { useReportTextSize } from "../lib/useTextSize";
 import type { ThemeMode } from "../theme/themes";
 import { t as liveT, useT } from "../i18n";
 import { localized } from "../lib/labels";
@@ -61,6 +69,7 @@ import {
   sameSelection,
   selectionQuery,
   serializeSelection,
+  sourceQuery,
   withoutFilterValue,
   type ReportSelection,
 } from "../lib/reportQuery";
@@ -286,6 +295,9 @@ export function ReportView() {
   >(null);
   const [dashCode, setDashCode] = useState<string | null>(null);
   const [emailAvailable, setEmailAvailable] = useState(false);
+  // Feature 063b: the card that was clicked for each filtered dimension. It lives in memory only,
+  // never in the URL, so a reload leaves every card filtered.
+  const [sources, setSources] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setSharePanel(null);
@@ -329,10 +341,14 @@ export function ReportView() {
     () => (def ? parseSelection(params, def) : null),
     [params, def],
   );
+  // Feature 065: installation default → report override → the viewer's own choice.
+  const textSize = useReportTextSize(def);
   const incompleteCustom = applied ? isIncompleteCustom(applied) : false;
   const unknownFilters = useMemo(() => (def ? unknownFilterIds(params, def) : []), [params, def]);
   const query =
-    applied && def && !incompleteCustom ? selectionQuery(applied, def) : null;
+    applied && def && !incompleteCustom
+      ? selectionQuery(applied, def) + sourceQuery(sources, applied.filters)
+      : null;
 
   useEffect(() => {
     if (!def || query === null) return;
@@ -368,6 +384,8 @@ export function ReportView() {
   const apply = useCallback(
     (s: ReportSelection) => {
       if (!def || !applied || sameSelection(s, applied)) return;
+      // Feature 063b: a dimension that no longer filters stops having a source card.
+      setSources((current) => prunedSources(current, s.filters));
       // The selection is rewritten from scratch; the reader's own view keys must survive it.
       const next = serializeSelection(s, def);
       for (const [key, value] of Object.entries(parseViewState(params))) {
@@ -400,8 +418,17 @@ export function ReportView() {
   const clearAll = useCallback(() => {
     if (!def || !applied) return;
     writeViewerMode(id, null);
+    setSources({});
     setParams(serializeSelection(defaultSelection(def), def), { replace: true });
   }, [applied, def, id, setParams]);
+
+  /** Feature 063b: the chip row's Limpiar removes every applied filter; period and comparison
+   * stay as they are. */
+  const clearFilters = useCallback(() => {
+    if (!applied) return;
+    setSources({});
+    apply({ ...applied, filters: {} });
+  }, [applied, apply]);
 
   const refreshData = useCallback(async (): Promise<boolean> => {
     const q = queryRef.current;
@@ -466,15 +493,18 @@ export function ReportView() {
   );
 
   const exportPdf = useCallback(() => {
-    if (query === null) return;
+    // Feature 063b: the PDF prints the filtered dashboard, not the on-screen source card, so it is
+    // asked for with the shareable selection (no `source.` cards).
+    const pdfQuery = applied && def ? selectionQuery(applied, def) : null;
+    if (pdfQuery === null) return;
     setPdfBusy(true);
     setPdfError(null);
     const range = fresh && data ? data.selection.current : null;
     const filename = `${id}${range ? `-${range.from}-${range.to}` : ""}.pdf`;
-    downloadPdf(id, query, filename, t.reportParams.pdfError)
+    downloadPdf(id, pdfQuery, filename, t.reportParams.pdfError)
       .catch((e: Error) => setPdfError(e.message))
       .finally(() => setPdfBusy(false));
-  }, [data, fresh, id, query, t]);
+  }, [applied, data, def, fresh, id, t]);
 
   const exportCsv = useCallback(() => {
     if (!fresh || !data) return;
@@ -515,17 +545,26 @@ export function ReportView() {
     [applied, apply, loadOptions],
   );
 
-  // Feature 063: one click either replaces the dimension's value, removes it, or adds to it.
+  // Feature 063/063b: a click adds the value to its dimension (or opens a new one), and the card it
+  // happened in becomes that dimension's source. `replace` restores 063's single-selection gesture.
+  const crossFilterMode: CrossFilterMode =
+    def?.interactions?.cross_filter_mode === "replace" ? "replace" : "add";
   const crossFilter = useMemo<CrossFilterState | undefined>(() => {
     if (!def || !applied) return undefined;
     return {
       enabled: def.interactions?.cross_filter !== false,
+      mode: crossFilterMode,
       filters: applied.filters,
-      toggle: (dimension, value, additive) => {
-        apply({ ...applied, filters: toggledCrossFilter(applied.filters, dimension, value, additive) });
+      toggle: (dimension, value, additive, source) => {
+        const filters = toggledCrossFilter(
+          applied.filters, dimension, value, additive, crossFilterMode);
+        const next: Record<string, string> = { ...sources };
+        if (source) next[dimension] = source;
+        setSources(prunedSources(next, filters));
+        apply({ ...applied, filters });
       },
     };
-  }, [applied, apply, def]);
+  }, [applied, apply, def, crossFilterMode, sources]);
 
   const renderViews = useCallback(
     (kpiSize: "normal" | "tv") => {
@@ -604,6 +643,7 @@ export function ReportView() {
           <ReportArea
             theme={tokens}
             mode={areaMode}
+            textSize={textSize.value}
             className={`space-y-6 transition-opacity motion-reduce:transition-none ${loading || !fresh ? "opacity-60" : ""}`}
             aria-busy={loading || undefined}
             inert={!fresh || loading ? true : undefined}
@@ -719,6 +759,7 @@ export function ReportView() {
               delete filters[filterId];
               apply({ ...applied, filters });
             }}
+            onClearAllFilters={clearFilters}
             onOpenFilters={openFilters}
             view={{
               theme: viewState.theme,
@@ -732,7 +773,8 @@ export function ReportView() {
 
       {/* The report's own area paints from its theme and its mode: with `mode: dark` inside a
           light application the chrome stays as the viewer chose and only this block turns. */}
-      <ReportArea theme={tokens} mode={areaMode} className="mt-5 min-w-0 space-y-5">
+      <ReportArea theme={tokens} mode={areaMode} textSize={textSize.value}
+                  className="mt-5 min-w-0 space-y-5">
           <AutoRefreshStatusLine status={autoStatus} lastAt={shownAt} />
 
           {pdfError ? <Alert tone="error">{pdfError}</Alert> : null}
@@ -778,6 +820,7 @@ export function ReportView() {
           tableOpen={tableId === maximizedId}
           onToggleTable={setMaximizedMode}
           fetchFull={fetchFullView}
+          textSize={textSize.value}
         />
       ) : null}
 
@@ -786,6 +829,7 @@ export function ReportView() {
         <CardDialog
           open
           title={t.reportParams.dataTable.title(tableCard.title)}
+          textSize={textSize.value}
           onClose={closeTable}
           period={t.reportParams.periodLabels[data!.selection.period] ?? data!.selection.period}
           comparison={data!.selection.previous && data!.selection.compare !== "none"
@@ -804,7 +848,7 @@ export function ReportView() {
                   view.type === "trend" && view.metric === metric),
             }}
             currency={def!.currency}
-            crossFilter={crossFilter}
+            crossFilter={cardCrossFilter(crossFilter, tableId)}
             fetchFull={() => fetchFullView(tableId)}
           />
         </CardDialog>
@@ -867,6 +911,11 @@ export function ReportView() {
                 : undefined
             }
             mode={areaMode}
+            textSize={{
+              value: textSize.choice,
+              resolved: textSize.value,
+              onChange: textSize.set,
+            }}
           />
         ) : null}
       </ReportSheet>
@@ -971,7 +1020,7 @@ function tableEntry(
  * arrows walk the dashboard's cards; the CSV is the view's own export; the PNG is the drawing.
  */
 function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize, onClose,
-                        tableOpen, onToggleTable, fetchFull }: {
+                        tableOpen, onToggleTable, fetchFull, textSize }: {
   id: string;
   data: ReportData;
   def: ReportDefinition;
@@ -983,6 +1032,7 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
   tableOpen: boolean;
   onToggleTable: (mode: "chart" | "table") => void;
   fetchFull: (id: string) => Promise<ViewPayload | null>;
+  textSize?: TextSize;
 }) {
   const t = useT();
   const frame = useRef<HTMLDivElement>(null);
@@ -1001,6 +1051,8 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
   const view = maximizedView(id, data, def);
   const tablePayload = tableOpen ? tableEntry(id, data, def, crossFilter)?.view ?? view : view;
   const table = view ? viewCsvTable(view) : null;
+  // Feature 063b: a click inside the dialog credits the card it is showing.
+  const scopedCrossFilter = cardCrossFilter(crossFilter, id);
   const title = byView
     ? (view && "title" in view ? localized(view as { title?: string }, "title") : undefined)
       ?? t.reportParams.detailTitle
@@ -1017,6 +1069,7 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
     <CardDialog
       open
       title={title}
+      textSize={textSize}
       onClose={onClose}
       onPrevious={position > 0 ? () => go(-1) : undefined}
       onNext={position >= 0 && position < cards.length - 1 ? () => go(1) : undefined}
@@ -1049,7 +1102,7 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
                   entry.type === "trend" && entry.metric === metric),
             }}
             currency={def.currency}
-            crossFilter={crossFilter}
+            crossFilter={scopedCrossFilter}
             fetchFull={() => fetchFull(id)}
           />
         ) : byView ? (

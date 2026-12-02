@@ -29,37 +29,143 @@ def test_two_values_equal_the_sum_of_each(applied):
     assert {"P1", "P2"} <= keys
 
 
-def test_cross_views_computes_source_and_ignore(monkeypatch):
-    ctx = SimpleNamespace(
-        definition={"filters": ["product"], "views": [
-            {"id": "productos", "type": "ranking", "dimension": "product"},
-            {"id": "clientes", "type": "ranking", "dimension": "cliente"},
-        ]},
+def _cross_ctx(filters=("product",)):
+    return SimpleNamespace(
+        definition={
+            "filters": list(filters),
+            "views": [
+                {"id": "productos", "type": "ranking", "dimension": "product"},
+                {"id": "detalle", "type": "table", "dimensions": ["product", "cliente"]},
+                {"id": "clientes", "type": "ranking", "dimension": "cliente"},
+            ],
+            "layout": {"web": {"components": [
+                {"id": "marcas_unidades", "type": "bar", "view": "productos"},
+                {"id": "marcas_monto", "type": "table", "view": "detalle"},
+            ]}},
+        },
         dimensions={"product": {"label": "Producto"}, "cliente": {"label": "Cliente"}},
         report_id="r",
     )
+
+
+def test_source_components_reads_the_data_request():
+    assert engine.source_components([
+        ("period", "mtd"),
+        ("filter.product", "P1"),
+        ("source.product", "marcas_unidades"),
+        ("source.cliente", "clientes"),
+        ("source.", "x"),
+        ("source.product", ""),
+    ]) == {"product": "marcas_unidades", "cliente": "clientes"}
+    assert engine.source_components({"source.product": "marcas"}) == {"product": "marcas"}
+
+
+def test_cross_views_without_a_source_filters_every_card(monkeypatch):
+    ctx = _cross_ctx()
 
     def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None):
         return {"id": vdef["id"], "filters": filters}
 
     monkeypatch.setattr(engine, "_run_view", fake)
-    out = engine.cross_views(ctx, None, {"product": ["A"]}, "UTC")
+    # A reload or a shared link names no card: no card keeps its dimension.
+    assert engine.cross_views(ctx, None, {"product": ["A"]}, "UTC") == {}
+    assert engine.cross_views(ctx, None, {"product": ["A"]}, "UTC", sources={}) == {}
+
+
+def test_cross_views_computes_the_source_of_the_clicked_card_only(monkeypatch):
+    ctx = _cross_ctx()
+
+    def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None):
+        return {"id": vdef["id"], "filters": filters}
+
+    monkeypatch.setattr(engine, "_run_view", fake)
+    out = engine.cross_views(ctx, None, {"product": ["A"]}, "UTC",
+                             sources={"product": "marcas_unidades"})
+    assert set(out["source_views"]["product"]) == {"productos"}
     assert out["source_views"]["product"]["productos"]["filters"] == {}
     assert "ignore_views" not in out                    # product is a sheet filter
-    out = engine.cross_views(ctx, None, {"cliente": ["ACME"]}, "UTC")
-    assert out["source_views"]["cliente"]["clientes"]["filters"] == {}
+
+    # A second card on the same dimension (`detalle`) is filtered, not a source.
+    out = engine.cross_views(ctx, None, {"product": ["A"]}, "UTC",
+                             sources={"product": "marcas_monto"})
+    assert set(out["source_views"]["product"]) == {"detalle"}
+    assert out["source_views"]["product"]["detalle"]["filters"] == {}
+
+    out = engine.cross_views(ctx, None, {"cliente": ["ACME"]}, "UTC",
+                             sources={"cliente": "clientes"})
+    assert set(out["source_views"]["cliente"]) == {"clientes"}
     assert out["ignore_views"]["productos"]["filters"] == {}
 
 
+def test_cross_views_drops_every_dimension_one_card_owns(monkeypatch):
+    ctx = _cross_ctx(("product", "cliente"))
+    calls = []
+
+    def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None):
+        calls.append((vdef["id"], filters))
+        return {"id": vdef["id"], "filters": filters}
+
+    monkeypatch.setattr(engine, "_run_view", fake)
+    out = engine.cross_views(
+        ctx, None, {"product": ["A"], "cliente": ["ACME"]}, "UTC",
+        sources={"product": "marcas_monto", "cliente": "marcas_monto"})
+    # The table owns both dimensions: the reader can still pick a brand and a customer there.
+    assert calls == [("detalle", {})]
+    assert out["source_views"]["product"]["detalle"]["filters"] == {}
+    assert out["source_views"]["cliente"]["detalle"]["filters"] == {}
+
+
+def test_source_view_id_reads_layout_components_and_default_cards():
+    ctx = _cross_ctx()
+    assert engine.source_view_id(ctx, "marcas_monto") == "detalle"
+    assert engine.source_view_id(ctx, "view-0") == "productos"
+    assert engine.source_view_id(ctx, "view-2") == "clientes"
+    assert engine.source_view_id(ctx, "view-9") is None
+    assert engine.source_view_id(ctx, "desconocido") is None
+    assert engine.source_view_id(ctx, None) is None
+
+
 def test_the_source_view_keeps_the_clicked_dimension(applied):
-    # Feature 063: the ranking that owns `product` must still show every product.
-    r = applied.get(f"/api/reports/ventas/data?{SELECTION}&filter.product=P1")
+    # Feature 063/063b: only the ranking that was clicked keeps every product; the request says so.
+    r = applied.get(
+        f"/api/reports/ventas/data?{SELECTION}&filter.product=P1&source.product=view-2")
     assert r.status_code == 200
     body = r.json()
     main = next(v for v in body["views"] if v.get("id") == "productos")
     source = body["source_views"]["product"]["productos"]
     assert {row["key"] for row in main["items"]} == {"P1"}
     assert {"P1", "P2"} <= {row["key"] for row in source["items"]}
+
+    # Without the source (a reload, a shared link) every card is filtered: no source view travels.
+    r = applied.get(f"/api/reports/ventas/data?{SELECTION}&filter.product=P1")
+    assert r.status_code == 200
+    assert "source_views" not in r.json()
+
+
+def test_the_other_card_on_the_dimension_is_filtered(applied):
+    # `ventas-layout` draws two views over `product`: the bar (clicked) and the detail table.
+    r = applied.get(
+        f"/api/reports/ventas-layout/data?{SELECTION}"
+        f"&filter.product=P1&source.product=ranking")
+    assert r.status_code == 200
+    body = r.json()
+    assert set(body["source_views"]["product"]) == {"productos"}
+    detalle = next(v for v in body["views"] if v.get("id") == "detalle")
+    assert {row["product"] for row in detalle["rows"]} == {"P1"}
+    assert {"P1", "P2"} <= {
+        row["key"] for row in body["source_views"]["product"]["productos"]["items"]}
+
+
+def test_the_source_is_part_of_the_payload_cache_key(applied):
+    base = f"/api/reports/ventas/data?{SELECTION}&filter.product=P1"
+    plain = applied.get(base)
+    first = applied.get(f"{base}&source.product=view-2")
+    second = applied.get(f"{base}&source.product=view-1")
+    assert plain.status_code == first.status_code == second.status_code == 200
+    assert plain.headers["ETag"] != first.headers["ETag"]
+    # A different card that does not own the dimension gives the filtered payload, a different one.
+    assert first.headers["ETag"] != second.headers["ETag"]
+    assert "source_views" not in second.json()
 
 
 def test_single_value_link_still_works(applied):

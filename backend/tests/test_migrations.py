@@ -32,7 +32,9 @@ APP_TABLES = {"alembic_version", "app_user", "audit_event", "dashboard", "dashbo
               # 058 and 065 added tables; this census was not extended with them, so the two
               # "exactly these tables" tests failed from 058 on. The list is the expectation, not a
               # filter: every table the product creates belongs here.
-              "mail_list", "mail_list_member", "dashboard_widget", "dashboard_widget_site"}
+              "mail_list", "mail_list_member", "dashboard_widget", "dashboard_widget_site",
+              # 066: the installation logo lives in the BI database, next to the theme data.
+              "branding_logo", "branding_logo_asset"}
 
 
 def schema_tables():

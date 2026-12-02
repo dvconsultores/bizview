@@ -14,7 +14,6 @@ y no se toca.
 """
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -65,8 +64,6 @@ TITLE_MAX = 80
 OTHER_LABEL_MAX = 40
 LEGAL_MAX = 200
 
-# Un pie con menos del 40% de las categorías de la vista pierde el resto en «otros» (R10).
-TOP_N_SHARE = 0.4
 _VIEW_LIMIT_DEFAULT = {"ranking": 10, "table": 100}
 
 _DATED_FUNC = re.compile(r"date_trunc|to_char|strftime|extract\s*\(", re.I)
@@ -331,8 +328,8 @@ def _web(web: dict, facts: _Facts, file: str, entry: str, out: list[Issue],
         _roles(comp, where, label, file, entry, out)
         if type_ in ("line", "area"):
             _x_suitable(comp.get("x"), view, facts, where + "/x", label, file, entry, out)
-        if type_ in ("pie", "donut"):
-            _top_n_suitable(comp.get("top_n"), view, where + "/top_n", label, file, entry, out)
+        _secondary_ref(comp, type_, where, label, view, facts, file, entry, out)
+        _shares_ref(comp, type_, where, label, file, entry, out)
 
 
 # ------------------------------------------------------------------ layout.pdf
@@ -370,8 +367,11 @@ def _pdf(pdf: dict, facts: _Facts, file: str, entry: str, out: list[Issue],
                   CHART_KINDS)
         if block.get("kind") in ("line", "area"):
             _x_suitable(block.get("x"), view, facts, where + "/x", label, file, entry, out)
-        if block.get("kind") in ("pie", "donut"):
-            _top_n_suitable(block.get("top_n"), view, where + "/top_n", label, file, entry, out)
+        # A table block carries no `kind`: its own type is what allows `secondary`/`shares`.
+        block_type = block.get("kind") if type_ == "chart" else type_
+        _secondary_ref(block, block_type, where, label, view, facts, file, entry, out,
+                       allowed=("pie", "donut", "bar", "table"))
+        _shares_ref(block, block_type, where, label, file, entry, out)
         _metric(block.get("value"), f"{where}/value", label, "value", facts, file, entry, out)
         for key in ("items", "series"):
             _metric_list(block.get(key), f"{where}/{key}", label, key, facts, file, entry, out)
@@ -683,26 +683,54 @@ def _x_suitable(x: object, view: dict | None, facts: _Facts, path: str, label: s
         " el tipo bar"))
 
 
-def _top_n_suitable(top_n: object, view: dict | None, path: str, label: str, file: str,
-                    entry: str, out: list[Issue]) -> None:
-    """layout_chart_unsuitable: un pie que agrupa en «otros» más del 60% de las categorías."""
-
-    if view is None or isinstance(top_n, bool) or not isinstance(top_n, int):
-        return
-    limit = _view_limit(view)
-    if limit is None:
-        return
-    minimum = math.ceil(limit * TOP_N_SHARE)
-    if top_n >= minimum:
-        return
-    out.append(_issue(
-        entry, "layout_chart_unsuitable",
-        f"{label}: top_n = {top_n} sobre {limit} categorías de la vista agrupa el resto en"
-        f" «otros»; usa top_n >= {minimum}", file=file, path=path, level="warning",
-        fix=f"usa top_n entre {minimum} y 12 o filtra las categorías"))
-
-
 # -------------------------------------------------------------------- auxiliares
+
+
+def _primary_metric(node: dict) -> object:
+    """La métrica principal de un componente o bloque de gráfico."""
+    series = node.get("series")
+    if isinstance(series, list) and series:
+        return series[0]
+    return node.get("metric") or node.get("value")
+
+
+def _secondary_ref(node: dict, type_: object, where: str, label: str, view: dict | None,
+                   facts: _Facts, file: str, entry: str, out: list[Issue], *,
+                   allowed: tuple[str, ...] = ("pie", "donut", "bar", "asset")) -> None:
+    """Feature 065: `secondary` es una métrica declarada, distinta de la principal y admitida en
+    este tipo."""
+
+    secondary = node.get("secondary")
+    if secondary is None:
+        return
+    if type_ not in allowed:
+        out.append(_issue(
+            entry, "layout_metric_not_allowed",
+            f"{label}: secondary solo vale en {', '.join(allowed)}", file=file,
+            path=where + "/secondary", expected={"enum": list(allowed)},
+            fix=_use("secondary en un componente con métrica secundaria", allowed)))
+        return
+    _metric(secondary, where + "/secondary", label, "secondary", facts, file, entry, out)
+    primary = _primary_metric(node)
+    if secondary == primary:
+        out.append(_issue(
+            entry, "layout_secondary_same",
+            f"{label}: secondary repite la métrica principal '{secondary}'", file=file,
+            path=where + "/secondary",
+            fix="usa una métrica distinta como secundaria"))
+
+
+def _shares_ref(node: dict, type_: object, where: str, label: str, file: str, entry: str,
+                out: list[Issue]) -> None:
+    """Feature 065: `shares` solo tiene sentido en una tabla."""
+
+    if not node.get("shares"):
+        return
+    if type_ != "table":
+        out.append(_issue(
+            entry, "layout_shares_not_allowed",
+            f"{label}: shares solo vale en una tabla", file=file, path=where + "/shares",
+            expected={"type": "table"}, fix="usa shares en un componente table"))
 
 
 def _issue(entry: str, code: str, message: str, *, file: str, path: str,

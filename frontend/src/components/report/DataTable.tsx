@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReportImageSet, ReportView, SortDirection } from "../../api/types";
 import { csvFileName, downloadCsv, toCsv, viewCsvTable } from "../../lib/csv";
 import { formatValue } from "../../lib/numbers";
@@ -12,6 +12,21 @@ import { markState, type CrossFilterState } from "./crossFilter";
 
 type Table = Extract<ReportView, { type: "table" }>;
 
+/** Feature 065: the synthetic id of the share column that follows an additive metric. */
+export const SHARE_PREFIX = "__share_";
+
+/** A column as the table draws it: the view's own, or one of the share columns. */
+interface ShownColumn {
+  id: string;
+  label: string;
+  label_en?: string;
+  kind: "dimension" | "metric";
+  format?: Table["columns"][number]["format"];
+  /** The additive metric this share column divides by. */
+  shareOf?: string;
+  additive?: boolean;
+}
+
 interface DataTableProps {
   view: Table;
   currency: string;
@@ -21,6 +36,8 @@ interface DataTableProps {
   title?: string;
   columns?: string[];
   totals?: boolean;
+  /** Feature 065: a `%` column after each additive metric. */
+  shares?: boolean;
   sort?: { by: string; dir: SortDirection };
   pageSize?: number;
   /** Feature 044: draw the image of `set` in the cell of `column` (the column the set is keyed by). */
@@ -52,18 +69,57 @@ function pickColumns<T extends { id: string }>(emitted: T[], wanted?: string[]):
   return picked.length > 0 ? picked : emitted;
 }
 
+/** Feature 065: insert a `%` column after each additive metric. */
+function withShares(columns: ShownColumn[], shares: boolean, shareLabel: (label: string) => string): ShownColumn[] {
+  if (!shares) return columns;
+  const out: ShownColumn[] = [];
+  for (const column of columns) {
+    out.push(column);
+    if (column.kind === "metric" && column.additive) {
+      out.push({
+        id: `${SHARE_PREFIX}${column.id}`,
+        label: shareLabel(column.label),
+        kind: "metric",
+        format: "percent",
+        shareOf: column.id,
+      });
+    }
+  }
+  return out;
+}
+
+function shareOf(value: number | null | undefined, total: number | null | undefined): number | null {
+  if (value === null || value === undefined || total === null || total === undefined || total === 0) {
+    return null;
+  }
+  return (value / total) * 100;
+}
+
+/** The comparable value of a cell, including the share columns (feature 065). */
+function cellValue(row: Table["rows"][number], column: ShownColumn,
+                   totals: Record<string, number | null> | undefined): string | number | null {
+  if (column.shareOf) {
+    const raw = row[column.shareOf];
+    return shareOf(typeof raw === "number" ? raw : null, totals?.[column.shareOf]);
+  }
+  return row[column.id] ?? null;
+}
+
 function comparable(value: string | number | null): string | number {
   return value === null ? "" : value;
 }
 
-function sortRows(rows: Table["rows"], sort: { by: string; dir: SortDirection }): Table["rows"] {
+function sortRows(rows: Table["rows"], sort: { by: string; dir: SortDirection }, column: ShownColumn,
+                  totals: Record<string, number | null> | undefined): Table["rows"] {
   const direction = sort.dir === "asc" ? 1 : -1;
   return rows
     .map((row, index) => ({ row, index }))
     .sort((a, b) => {
-      const left = comparable(a.row[sort.by] ?? null);
-      const right = comparable(b.row[sort.by] ?? null);
+      const left = comparable(cellValue(a.row, column, totals));
+      const right = comparable(cellValue(b.row, column, totals));
       if (left === right) return a.index - b.index;
+      if (left === "") return 1;
+      if (right === "") return -1;
       if (typeof left === "number" && typeof right === "number") return (left - right) * direction;
       return String(left).localeCompare(String(right)) * direction;
     })
@@ -77,6 +133,7 @@ export function DataTable({
   title,
   columns,
   totals = false,
+  shares = false,
   sort,
   pageSize,
   image,
@@ -85,10 +142,26 @@ export function DataTable({
   crossFilter, onViewAsTable }: DataTableProps) {
   const t = useT();
   const [page, setPage] = useState(0);
+  // Feature 065: every header sorts; `sort:` is only the initial order.
+  const [order, setOrder] = useState<{ by: string; dir: SortDirection } | null>(sort ?? null);
   const heading = title ?? localized(view, "title") ?? t.reportParams.detailTitle;
+  const shareLabel = t.layout.shareOf;
 
-  const shown = useMemo(() => pickColumns(view.columns, columns), [view.columns, columns]);
-  const rows = useMemo(() => (sort ? sortRows(view.rows, sort) : view.rows), [view.rows, sort]);
+  useEffect(() => {
+    setOrder(sort ?? null);
+  }, [sort?.by, sort?.dir, view]);
+
+  const shown = useMemo(() => {
+    const picked = pickColumns(view.columns, columns);
+    return withShares(picked, shares, shareLabel);
+  }, [view.columns, columns, shares, shareLabel]);
+  const sortedColumn = order ? shown.find((column) => column.id === order.by) : undefined;
+  const rows = useMemo(
+    () => (order && sortedColumn
+      ? sortRows(view.rows, order, sortedColumn, view.total)
+      : view.rows),
+    [view.rows, view.total, order, sortedColumn],
+  );
 
   const footerTotals = totals ? view.totals : undefined;
   // The label sits in the first real category column; with metric-only columns it shares the first
@@ -99,17 +172,29 @@ export function DataTable({
   const visible =
     pageSize && pageSize > 0 ? rows.slice(current * pageSize, current * pageSize + pageSize) : rows;
 
+  function toggleSort(column: string) {
+    setPage(0);
+    setOrder((previous) => {
+      if (!previous || previous.by !== column) return { by: column, dir: "asc" };
+      return previous.dir === "asc" ? { by: column, dir: "desc" } : null;
+    });
+  }
+
+  function rawCell(row: Table["rows"][number], column: ShownColumn): string | number | null {
+    return cellValue(row, column, view.total);
+  }
+
   function handleDownloadCsv() {
     const exported = viewCsvTable(view);
     if (!exported) return;
     // The CSV stays the whole table, in the declared column order and sort, not just the page.
     const table =
-      columns || sort
+      shares || columns || order
         ? {
             title: exported.title,
             columns: shown.map((column) => ({ id: column.id, label: localized(column, "label") })),
             rows: rows.map((row) =>
-              Object.fromEntries(shown.map((column) => [column.id, row[column.id] ?? null])),
+              Object.fromEntries(shown.map((column) => [column.id, rawCell(row, column)])),
             ),
           }
         : exported;
@@ -122,7 +207,7 @@ export function DataTable({
           data-maximized={maximized ? "" : undefined}>
       {maximized ? null : (
         <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
-          <h2 className="min-w-0 text-lg font-semibold text-ink [overflow-wrap:anywhere]">{heading}</h2>
+          <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{heading}</h2>
           {view.rows.length > 0 ? <CardMenu title={heading} onDownloadCsv={handleDownloadCsv} onMaximize={onMaximize} onViewAsTable={onViewAsTable} /> : null}
         </div>
       )}
@@ -135,10 +220,22 @@ export function DataTable({
                 <th
                   key={c.id}
                   scope="col"
-                  aria-sort={sort && sort.by === c.id ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
+                  aria-sort={order && order.by === c.id ? (order.dir === "asc" ? "ascending" : "descending") : "none"}
                   className={`whitespace-nowrap px-4 py-3 ${c.kind === "metric" ? "text-right" : ""}`}
                 >
-                  <span className="uppercase tracking-wide">{localized(c, "label")}</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleSort(c.id)}
+                    aria-label={t.layout.sortBy(localized(c, "label"))}
+                    className="inline-flex items-center gap-1 rounded text-left uppercase tracking-wide hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  >
+                    {localized(c, "label")}
+                    {order && order.by === c.id ? (
+                      <svg aria-hidden viewBox="0 0 8 6" className="h-1.5 w-2 fill-current">
+                        <path d={order.dir === "asc" ? "M4 0 8 6H0z" : "M0 0h8L4 6z"} />
+                      </svg>
+                    ) : null}
+                  </button>
                 </th>
               ))}
             </tr>
@@ -160,6 +257,8 @@ export function DataTable({
                                    value={valueOf(r, image.set)} />
                       {r[c.id] ?? "—"}
                     </span>
+                  ) : c.shareOf ? (
+                    formatValue(cellValue(r, c, view.total), "percent")
                   ) : c.kind === "metric" ? (
                     formatValue(r[c.id] as number | null, c.format, currency)
                   ) : (
@@ -200,7 +299,10 @@ export function DataTable({
                       idx === 0 ? "text-ink" : "text-ink-2"
                     }`}
                   >
-                    {idx === labelIndex
+                    {c.shareOf ? (
+                      // Feature 065: the share columns total 100 %.
+                      formatValue(view.total?.[c.shareOf] ? 100 : null, "percent")
+                    ) : idx === labelIndex
                       ? c.kind === "metric"
                         ? `${t.layout.totals} · ${formatValue(footerTotals?.[c.id] ?? null, c.format, currency)}`
                         : t.layout.totals

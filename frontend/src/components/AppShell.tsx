@@ -5,12 +5,12 @@ import {
 } from "react";
 import { Link, NavLink, Outlet } from "react-router";
 import { useAuth } from "../auth/AuthContext";
-import { useBranding } from "../config/BrandingContext";
 import { useT } from "../i18n";
 import { APP_CONTAINER, APP_GUTTER } from "../lib/layout";
 import { initials } from "../lib/format";
 import { readNavCollapsed, writeNavCollapsed } from "../lib/navPrefs";
 import { useTheme } from "../theme/ThemeContext";
+import { BrandText } from "./BrandText";
 import { Logo } from "./Logo";
 import { ShellChromeContext } from "./ShellChrome";
 import { SourceFooter } from "./SourceFooter";
@@ -169,7 +169,6 @@ function ShellContent({ hidden, collapsed, children }: {
  * the gradient logo block and a white top bar over the content (feature 010). */
 export function AppShell() {
   const t = useT();
-  const { product_name, organization_name } = useBranding();
   const { full, compact } = useNavItems();
   const [chrome, setChrome] = useState<{ hidden: boolean }>({ hidden: false });
   const chromeHidden = chrome.hidden;
@@ -197,10 +196,10 @@ export function AppShell() {
                 className={`flex h-20 shrink-0 items-center gap-3 bg-chrome-gradient ${navCollapsed ? "justify-center px-2" : "px-5"}`}>
               <Logo inverted className="h-10 w-10 shrink-0" />
               {!navCollapsed ? (
-                <div className="min-w-0">
-                  <p className="truncate text-base font-bold leading-tight text-on-chrome">{product_name}</p>
-                  {organization_name ? <p className="truncate text-xs text-on-chrome">{organization_name}</p> : null}
-                </div>
+                <BrandText
+                  primaryClassName="text-base font-bold leading-tight text-on-chrome"
+                  secondaryClassName="text-xs text-on-chrome"
+                />
               ) : null}
             </div>
             {/* The menu: labels when there is room, an icon rail when collapsed (feature 025). The
@@ -261,11 +260,12 @@ export function AppShell() {
               className="sticky top-0 z-30 bg-chrome-gradient pt-safe text-on-chrome shadow-md lg:border-b lg:border-line lg:bg-surface lg:bg-none lg:pt-0 lg:shadow-none">
               <div className="flex h-14 items-center justify-between px-4 sm:h-16 sm:px-5 lg:px-4">
                 <Link to="/" className="flex min-w-0 items-center lg:hidden">
-                  <Logo className="h-9 w-9 shrink-0" inverted />
-                  <span className="ml-3 min-w-0">
-                    <span className="block truncate font-semibold leading-tight">{product_name}</span>
-                    {organization_name ? <span className="block truncate text-xs text-on-chrome">{organization_name}</span> : null}
-                  </span>
+                  <Logo className="h-10 w-10 shrink-0" inverted />
+                  <BrandText
+                    className="ml-3"
+                    primaryClassName="font-semibold leading-tight"
+                    secondaryClassName="text-xs text-on-chrome"
+                  />
                 </Link>
                 <div className="hidden lg:block" />
                 <div className="flex shrink-0 items-center gap-1 sm:gap-2">

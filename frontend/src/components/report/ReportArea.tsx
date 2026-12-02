@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import type { TextSize } from "../../api/types";
 import { themeStyle } from "../../theme/palette";
 import type { Theme, ThemeMode } from "../../theme/themes";
 
@@ -10,12 +11,15 @@ import type { Theme, ThemeMode } from "../../theme/themes";
 export function ReportArea({
   theme,
   mode,
+  textSize,
   className = "",
   children,
   ...rest
 }: {
   theme: Theme;
   mode: ThemeMode;
+  /** Feature 065: `normal | grande | muy_grande`, applied to every card inside as one attribute. */
+  textSize?: TextSize;
   className?: string;
   children: ReactNode;
   "aria-busy"?: boolean;
@@ -28,6 +32,7 @@ export function ReportArea({
       style={themeStyle(theme, mode) as CSSProperties}
       data-report-mode={mode}
       data-report-theme={theme.id}
+      data-text-size={textSize}
     >
       {children}
     </div>

@@ -4,7 +4,8 @@
 
 Administra los temas de la instalación: los cinco que trae el producto, los que subas tú y los que
 llegaron con un proyecto. Un tema decide los colores de todos los reportes que no declaren el suyo:
-cifras, series de los gráficos, píldoras de variación y el PDF.
+cifras, series de los gráficos, píldoras de variación y el PDF. Aquí también se elige el tamaño de
+texto con el que dibujan los tableros.
 
 ## Quién puede usarlo
 
@@ -18,6 +19,9 @@ Solo el **Superusuario**.
 3. **Usar en la instalación** deja ese tema como el de todos los reportes que no declaren otro.
 4. **Subir tema** abre el diálogo: pega el YAML del tema o elige el archivo. Se valida antes de
    guardarlo y, si algo falla, verás cada problema con su ruta.
+5. En **Tamaño de texto de los tableros**, elige **Normal**, **Grande** o **Muy grande**. Es el
+   valor con el que dibujan los tableros que no fijen el suyo, y cada persona puede cambiarlo en
+   **Parámetros**.
 
 ## Opciones
 
@@ -27,6 +31,9 @@ Solo el **Superusuario**.
 - **De un proyecto**: llegó con un proyecto importado; se va con él.
 - **Descargar** devuelve el archivo tal como se subió.
 - **Eliminar** se rechaza mientras un reporte use el tema: el mensaje nombra los reportes.
+- **Tamaño de texto de los tableros**: **Normal**, **Grande** (por defecto) o **Muy grande**. Un
+  reporte puede fijar el suyo con `appearance.text_size`, y cada lector puede sustituirlo en
+  **Parámetros**.
 
 ## Problemas frecuentes
 

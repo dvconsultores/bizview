@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import type { ReportDefinition } from "../../api/types";
 import { useT } from "../../i18n";
+import { comparisonLabel } from "../../lib/comparison";
 import type { ReportSelection } from "../../lib/reportQuery";
 import type { ThemeMode } from "../../theme/themes";
 import { isPaletteId } from "../../theme/palette";
@@ -44,7 +45,12 @@ export function ParameterChips({
     chips.push({
       key: "compare",
       label: t.reportParams.chipCompare,
-      value: t.reportParams.compareLabels[applied.compare] ?? applied.compare,
+      value: comparisonLabel(
+        t.reportParams.compareLabels,
+        applied.compare,
+        applied.period,
+        { quarter: t.reportParams.compareSameQuarter, month: t.reportParams.compareSameMonth },
+      ),
     });
   }
   if (theme && theme !== declaredTheme) {

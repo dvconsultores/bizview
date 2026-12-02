@@ -67,13 +67,32 @@ windowed dataset filters with `:window_start` and `:window_end` and declares bot
 - A metric uses `sum`, `count`, `count(distinct …)`, `avg`, `min`, `max`, `coalesce`, `round`,
   `date_trunc`, always as `alias.column`. A `formula` only combines metrics that have `sql`.
 - Views: `kpis`, `trend`, `ranking`, `table`, `gauge`, `index`, `share`, `asset`.
-  **In a ranking, `dimension` and `metric` are singular**, never `dimensions`/`metrics`.
+  **In a ranking, `dimension` is singular** and the primary metric is `metric:` or the first entry
+  of `metrics:`; never use `dimensions:`.
+- **Dual metrics (065)**: a `ranking` accepts `metrics: [primary, secondary]` (max 2) or the
+  optional `secondary: <metric id>` beside `metric:`, and a `pie`, `donut`, `bar` or `asset`
+  component or PDF `chart`/`table` block accepts `secondary: <metric id>`. The card shows both
+  values and both shares in its legend, chip, «Ver como tabla» and PDF; a `secondary` equal to the
+  primary is refused.
+- **Shares (065)**: a `table` component or PDF table block accepts `shares: true`: a `%` column
+  after each additive (`sql`) metric, click-to-sort headers and a totals row at 100 %. A `ranking`
+  or `table` payload carries `total` per metric and `previous_total` when comparing.
+- **Comparison (065)**: `compare.allowed`/`compare.default` accept `same_period_previous_year`
+  (the wording alias of `previous_year`) and `custom`; a custom comparison uses `compare_from` and
+  `compare_to` from the URL.
+- **Text size (065)**: `appearance: {text_size: normal|grande|muy_grande}` pins the dashboard's text
+  size for this report, and `grande` is the default. The installation sets its own default in
+  Apariencia, and each viewer may override it in Parámetros; a share link or the PDF keeps the
+  report's step.
 - In the layout, **a `bar` component uses `x` and `series`**; `line` uses `x` and `series`; `kpi`
   uses `metric`; `table` uses `columns`. `span` runs from 1 to 12.
-- **Cross-filter (063)**: pressing a bar, slice, row or cell filters the dashboard. It is on by
-  default; `interactions: {cross_filter: false}` turns it off. On one component, `cross_filter:
-  false` makes it inert and `ignore` keeps it on the company totals. If the display label is not
-  unique, declare the dimension as `{label, sql, key}`: filter by `key`, show `sql`.
+- **Cross-filter (063, convergence 063b)**: pressing a bar, slice, row or cell filters the
+  dashboard. It is on by default; `interactions: {cross_filter: false}` turns it off. A plain click
+  adds the value to its dimension (`IN`) or opens a second filter (`AND`), and only the card that
+  was pressed keeps its values; `interactions: {cross_filter_mode: replace}` restores the
+  single-selection click. On one component, `cross_filter: false` makes it inert and `ignore` keeps
+  it on the company totals. If the display label is not unique, declare the dimension as `{label,
+  sql, key}`: filter by `key`, show `sql`.
 - **View as table (064)**: every card offers its rows with search, sort, copy and CSV, and
   `?tabla=<id>` opens that table. It is on by default; `interactions: {data_table: false}` turns it
   off and `data_table: false` hides it on one component.

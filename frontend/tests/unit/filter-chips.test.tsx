@@ -42,13 +42,14 @@ const def = {
 async function render(props: Partial<Parameters<typeof FilterChips>[0]>) {
   const onRemove = vi.fn();
   const onRemoveAll = vi.fn();
+  const onClearAll = vi.fn();
   const onMore = vi.fn();
   await act(async () => {
     root?.render(
-      <FilterChips def={def} applied={{ period: "mtd", from: "", to: "", compare: "none", filters: {} }} onRemove={onRemove} onRemoveAll={onRemoveAll} onMore={onMore} {...props} />,
+      <FilterChips def={def} applied={{ period: "mtd", from: "", to: "", compare: "none", filters: {} }} onRemove={onRemove} onRemoveAll={onRemoveAll} onClearAll={onClearAll} onMore={onMore} {...props} />,
     );
   });
-  return { onRemove, onRemoveAll, onMore };
+  return { onRemove, onRemoveAll, onClearAll, onMore };
 }
 
 describe("FilterChips", () => {
@@ -65,20 +66,59 @@ describe("FilterChips", () => {
     expect(chips.map((chip) => chip.textContent?.trim())).toEqual([
       "Estatus: pagada",
       "Zona: norte",
+      t.reportSheet.clear,
     ]);
     await act(async () => chips[1].click());
     expect(onRemove).toHaveBeenCalledWith("zone", "norte");
   });
 
-  it("collapses a multi-value dimension into one chip", async () => {
+  it("collapses a multi-value dimension into one chip that opens its values", async () => {
     const filters = { status: ["a", "b", "c", "d", "e", "f", "g"] };
-    const { onRemoveAll } = await render({
+    const { onRemove, onRemoveAll } = await render({
       applied: { period: "mtd", from: "", to: "", compare: "none", filters },
     });
     const chip = document.querySelector("button") as HTMLButtonElement;
     expect(chip.textContent?.trim()).toBe("Estatus: 7 seleccionados");
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
     await act(async () => chip.click());
+    expect(chip.getAttribute("aria-expanded")).toBe("true");
+    // Feature 063b: one value can go without dropping the rest.
+    const value = document.querySelector(
+      `button[aria-label="${t.reportParams.removeFilter("Estatus", "b")}"]`,
+    ) as HTMLButtonElement;
+    await act(async () => value.click());
+    expect(onRemove).toHaveBeenCalledWith("status", "b");
+    expect(onRemoveAll).not.toHaveBeenCalled();
+    // The list closes after the removal.
+    expect(document.querySelector(`button[aria-label="${t.reportParams.removeFilter("Estatus", "c")}"]`)).toBeNull();
+  });
+
+  it("lets the opened list remove the whole dimension", async () => {
+    const { onRemoveAll } = await render({
+      applied: { period: "mtd", from: "", to: "", compare: "none", filters: { status: ["a", "b"] } },
+    });
+    await act(async () => (document.querySelector("button") as HTMLButtonElement).click());
+    // The chip and the list's last row share the accessible name; the row is the later one.
+    const rows = Array.from(document.querySelectorAll<HTMLButtonElement>(
+      `button[aria-label="${t.reportParams.removeFilterAll("Estatus")}"]`,
+    ));
+    await act(async () => rows[rows.length - 1].click());
     expect(onRemoveAll).toHaveBeenCalledWith("status");
+  });
+
+  it("clears every filter with Limpiar", async () => {
+    const { onClearAll } = await render({
+      applied: {
+        period: "mtd", from: "", to: "", compare: "none",
+        filters: { status: ["pagada"], zone: ["norte"] },
+      },
+    });
+    const clear = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === t.reportSheet.clear,
+    ) as HTMLButtonElement;
+    expect(clear).toBeTruthy();
+    await act(async () => clear.click());
+    expect(onClearAll).toHaveBeenCalledTimes(1);
   });
 
   it("collapses the overflow into +N más", async () => {

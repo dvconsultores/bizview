@@ -22,6 +22,10 @@ dependencies = [
     "polars>=1.44,<2",
     "apscheduler>=3.10,<4",
     "reportlab>=4.2",
+    # 066: the installation logo. ReportLab already brought Pillow into the image; 066 uses it as
+    # product code to re-encode a raster (strips its metadata), store the 64/256 px renditions and
+    # generate the favicons, so it is declared instead of relied on transitively.
+    "pillow>=12,<13",
 ]
 
 # Feature 061: the drivers of the extra source kinds. The published image installs the `sources`

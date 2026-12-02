@@ -113,7 +113,9 @@ test.describe("desktop", () => {
     const multi = page.getByRole("button", { name: "Quitar el filtro Producto" });
     await expect(multi).toContainText("Producto: 2 seleccionados");
     await expect(kpi(page, "Ventas netas")).toContainText(/11,75\sUSD/);
-    await page.getByRole("button", { name: /Quitar el filtro Producto/ }).click();
+    // Feature 063b: the multi-value chip opens its values; the last row drops the dimension.
+    await multi.click();
+    await page.getByRole("button", { name: "Quitar el filtro Producto", exact: true }).last().click();
     await expect(page).not.toHaveURL(/filter\.product=/);
   });
 

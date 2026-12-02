@@ -12,7 +12,7 @@ version. No code is copied or changed per customer.
 └── .env                      all settings (mode 600: database, super user, AI)
 ```
 
-A server folder needs only `bizview.yml` and `.env`: the SPA and the logo are inside the
+A server folder needs only `bizview.yml` and `.env`: the SPA and its built-in logo are inside the
 `bizview-web` image, so there is no `branding/` folder, and nothing mounts a customer checkout,
 so there is no `workspace/` folder. The only host folders are `projects/` and `attachments/` (the
 in-app data), which the compose file creates. `deploy/install.sh` writes exactly this pair and
@@ -193,7 +193,7 @@ super user; later starts only apply new migrations.
 | `BIZVIEW_IMAGE_PREFIX` | where the images come from: `<prefix>-backend` and `<prefix>-web`. `./deploy.sh` pushes to Docker Hub (`andresdom2004/bizview-backend`, `andresdom2004/bizview-web`), so that prefix is `andresdom2004/bizview`; any registry that stores the same two images works. An unstamped `install.sh` requires `--image-prefix`. |
 | `DATABASE_URL_BI` | the product's PostgreSQL database |
 | `SUPER_USER_EMAIL`, `SUPER_USER_PASSWORD` | used only to create the super user on first start, and by the recovery command |
-| `PRODUCT_NAME`, `ORGANIZATION_NAME`, `LOGO_URL` | names shown to users; the logo ships in the `bizview-web` image, and `LOGO_URL` points at another one |
+| `PRODUCT_NAME`, `ORGANIZATION_NAME`, `LOGO_URL` | names shown to users. `LOGO_URL` is the **fallback** logo the server reads: a path inside the `bizview-web` image or an absolute URL. The super user's upload in Administración → Apariencia wins over it (see "Company logo"). |
 | `FOOTER_CREDIT` | who publishes this installation, shown after the license in every footer (default `GlobalDV`) |
 | `LEGAL_PRIVACY_URL`, `LEGAL_TERMS_URL` | absolute URLs of the installation operator's privacy policy and terms of service. They appear in the app footer and in every public shared dashboard; Google's OAuth consent screen asks for them. Empty hides them, except on `*.getbizview.com`, which defaults to the vendor's pages. |
 | `SITE_ADDRESS` | `:80` for plain HTTP, or a domain for automatic HTTPS; a domain makes shared-dashboard links and links in emails use `https://<domain>/s/…` (see "Email and shared links") |
@@ -211,6 +211,16 @@ super user; later starts only apply new migrations.
 | `AI_*` | optional AI provider (see below) |
 
 After editing: `cd /opt/bizview && docker compose -f bizview.yml up -d`.
+
+### Company logo
+
+The installation's logo is set in the app, not here: **Administración → Apariencia → Logo de la
+empresa**, as the super user. The file (PNG, WebP, JPEG or SVG, at most 512 KB; rasters at least
+128 × 128 px) is stored in the BI database, so there is no folder to back up separately and no
+restart: a new logo appears on the next page the viewer opens. Precedence: the logo uploaded in the
+app wins; `LOGO_URL` is the fallback for an installation that set it (the card shows it as "set by
+the server"); with neither, the built-in tile is shown. The product attribution and the
+source-code link stay in every footer, whatever logo the installation uploads.
 
 ### Language (English / Spanish)
 
@@ -824,8 +834,9 @@ The database holds all product data (users, access, audit, applied workspace ver
 history of the projects, run history, and the `ds_*` datasets, which can also be rebuilt by a
 full run); the installation folder holds the settings, the **`projects/` folder** (the files of
 every BI project — back it up with the database) and the **`image-cache/` folder** (the pictures
-`IMAGE_CACHE_DIR` keeps for the reports that read a URL column); the logo is inside the
-`bizview-web` image.
+`IMAGE_CACHE_DIR` keeps for the reports that read a URL column); the built-in logo is inside the
+`bizview-web` image, and a logo uploaded in the app lives in the BI database (back it up with the
+database).
 
 Since 045 no conversation data is stored: the in-app authoring agent and its tables are gone, and
 the spec documents of any conversation that had been applied live in its project folder. Restoring

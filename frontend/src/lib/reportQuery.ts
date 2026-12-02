@@ -6,8 +6,14 @@ export interface ReportSelection {
   from: string;
   to: string;
   compare: CompareMode;
+  /** Feature 065: the custom comparison range, carried only when `compare: "custom"`. */
+  compareFrom?: string;
+  compareTo?: string;
   filters: Record<string, string[]>;
 }
+
+/** Feature 065: the custom comparison range may not exceed the custom period limit. */
+export const MAX_COMPARE_DAYS = 3 * 366;
 
 export const MAX_FILTER_VALUES = 50;
 
@@ -53,6 +59,16 @@ export function parseSelection(params: URLSearchParams, def: ReportDefinition): 
     if (DATE_RE.test(rawTo)) to = rawTo;
   }
 
+  // Feature 065: the custom comparison range round-trips with the selection.
+  let compareFrom = "";
+  let compareTo = "";
+  if (compare === "custom") {
+    const rawFrom = params.get("compare_from") ?? "";
+    const rawTo = params.get("compare_to") ?? "";
+    if (DATE_RE.test(rawFrom)) compareFrom = rawFrom;
+    if (DATE_RE.test(rawTo)) compareTo = rawTo;
+  }
+
   // Feature 063: a click can filter any declared dimension, not only the ones the sheet lists.
   const ids = new Set<string>(def.filters);
   for (const [key] of params) {
@@ -73,7 +89,12 @@ export function parseSelection(params: URLSearchParams, def: ReportDefinition): 
     if (values.length > 0) filters[id] = values;
   }
 
-  return { period, from, to, compare, filters };
+  return {
+    period, from, to, compare,
+    // Feature 065: the comparison dates only exist while the comparison is custom.
+    ...(compare === "custom" ? { compareFrom, compareTo } : {}),
+    filters,
+  };
 }
 
 /** Feature 030 edge case: filter ids the URL carries that the report no longer declares. They are
@@ -97,6 +118,10 @@ export function serializeSelection(s: ReportSelection, def?: ReportDefinition): 
     if (s.from) params.set("from", s.from);
     if (s.to) params.set("to", s.to);
   }
+  if (s.compare === "custom") {
+    if (s.compareFrom) params.set("compare_from", s.compareFrom);
+    if (s.compareTo) params.set("compare_to", s.compareTo);
+  }
 
   const ids = def
     ? [...def.filters, ...Object.keys(s.filters).filter((id) => !def.filters.includes(id)).sort()]
@@ -113,6 +138,23 @@ export function serializeSelection(s: ReportSelection, def?: ReportDefinition): 
 
 export function selectionQuery(s: ReportSelection, def?: ReportDefinition): string {
   return `?${serializeSelection(s, def).toString()}`;
+}
+
+/** Feature 063b: the card that owns each filtered dimension travels in the *data request* as
+ * `source.<dimension>=<component id>`, so only that card is computed without its own dimension's
+ * filter. It is never written to the address bar: a reload has no source card and every card is
+ * filtered, with the chips showing the state. */
+export function sourceQuery(
+  sources: Record<string, string>,
+  filters: Record<string, string[]>,
+): string {
+  const parts: string[] = [];
+  for (const dimension of Object.keys(sources).sort()) {
+    const card = sources[dimension];
+    if (!card || (filters[dimension] ?? []).length === 0) continue;
+    parts.push(`source.${encodeURIComponent(dimension)}=${encodeURIComponent(card)}`);
+  }
+  return parts.length > 0 ? `&${parts.join("&")}` : "";
 }
 
 export function filterOptionsQuery(s: ReportSelection, q?: string): string {
@@ -144,6 +186,10 @@ export function sameSelection(a: ReportSelection, b: ReportSelection): boolean {
   if (a.period === "custom") {
     if (a.from !== b.from || a.to !== b.to) return false;
   }
+  if (a.compare === "custom") {
+    if ((a.compareFrom ?? "") !== (b.compareFrom ?? "")
+        || (a.compareTo ?? "") !== (b.compareTo ?? "")) return false;
+  }
   const keys = new Set([...Object.keys(a.filters), ...Object.keys(b.filters)]);
   for (const key of keys) {
     const aValues = a.filters[key] ?? [];
@@ -160,7 +206,13 @@ export function countChanges(draft: ReportSelection, applied: ReportSelection): 
   } else if (draft.period === "custom" && (draft.from !== applied.from || draft.to !== applied.to)) {
     changes += 1;
   }
-  if (draft.compare !== applied.compare) changes += 1;
+  if (draft.compare !== applied.compare) {
+    changes += 1;
+  } else if (draft.compare === "custom"
+    && ((draft.compareFrom ?? "") !== (applied.compareFrom ?? "")
+      || (draft.compareTo ?? "") !== (applied.compareTo ?? ""))) {
+    changes += 1;
+  }
   const keys = new Set([...Object.keys(draft.filters), ...Object.keys(applied.filters)]);
   for (const key of keys) {
     const draftValues = draft.filters[key] ?? [];
@@ -171,21 +223,38 @@ export function countChanges(draft: ReportSelection, applied: ReportSelection): 
 }
 
 export function isIncompleteCustom(s: ReportSelection): boolean {
-  return s.period === "custom" && (s.from === "" || s.to === "");
+  if (s.period === "custom" && (s.from === "" || s.to === "")) return true;
+  return s.compare === "custom" && (!s.compareFrom || !s.compareTo);
 }
 
 export interface RangeErrors {
   from?: string;
   to?: string;
+  compareFrom?: string;
+  compareTo?: string;
 }
 
 export function validateSelection(s: ReportSelection): RangeErrors {
-  if (s.period !== "custom") return {};
   const errors: RangeErrors = {};
-  if (s.from === "") errors.from = t.reportParams.fromRequired;
-  if (s.to === "") errors.to = t.reportParams.toRequired;
-  if (s.from !== "" && s.to !== "" && s.to < s.from) {
-    errors.to = t.reportParams.toBeforeFrom;
+  if (s.period === "custom") {
+    if (s.from === "") errors.from = t.reportParams.fromRequired;
+    if (s.to === "") errors.to = t.reportParams.toRequired;
+    if (s.from !== "" && s.to !== "" && s.to < s.from) {
+      errors.to = t.reportParams.toBeforeFrom;
+    }
+  }
+  if (s.compare === "custom") {
+    const from = s.compareFrom ?? "";
+    const to = s.compareTo ?? "";
+    if (from === "") errors.compareFrom = t.reportParams.compareFromRequired;
+    if (to === "") errors.compareTo = t.reportParams.compareToRequired;
+    if (from !== "" && to !== "" && to < from) {
+      errors.compareTo = t.reportParams.compareToBeforeFrom;
+    }
+    const days = from !== "" && to !== "" && to >= from
+      ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1
+      : 0;
+    if (days > MAX_COMPARE_DAYS) errors.compareTo = t.reportParams.compareTooLong;
   }
   return errors;
 }

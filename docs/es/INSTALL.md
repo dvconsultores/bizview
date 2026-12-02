@@ -12,8 +12,8 @@ versión del producto. No se copia ni se cambia código por cliente.
 └── .env                      todos los ajustes (modo 600: base de datos, superusuario, IA)
 ```
 
-Una carpeta del servidor solo necesita `bizview.yml` y `.env`: la SPA y el logo están dentro de la
-imagen `bizview-web`, así que no hay carpeta `branding/`, y nada monta un checkout del cliente, así
+Una carpeta del servidor solo necesita `bizview.yml` y `.env`: la SPA y su logo integrado están
+dentro de la imagen `bizview-web`, así que no hay carpeta `branding/`, y nada monta un checkout del cliente, así
 que no hay carpeta `workspace/`. Las únicas carpetas del host son `projects/` y `attachments/` (los
 datos de la aplicación), que crea el archivo compose. `deploy/install.sh` escribe exactamente este
 par y lo arranca; si copias los archivos de este repositorio, esos mismos dos archivos son todo lo
@@ -200,7 +200,7 @@ superusuario; los arranques posteriores solo aplican las migraciones nuevas.
 | `BIZVIEW_IMAGE_PREFIX` | de dónde vienen las imágenes: `<prefix>-backend` y `<prefix>-web`. `./deploy.sh` publica en Docker Hub (`andresdom2004/bizview-backend`, `andresdom2004/bizview-web`), así que ese prefijo es `andresdom2004/bizview`; sirve cualquier registro que guarde esas mismas dos imágenes. Un `install.sh` sin sellar exige `--image-prefix`. |
 | `DATABASE_URL_BI` | la base de datos PostgreSQL del producto |
 | `SUPER_USER_EMAIL`, `SUPER_USER_PASSWORD` | solo se usan para crear el superusuario en el primer arranque, y por el comando de recuperación |
-| `PRODUCT_NAME`, `ORGANIZATION_NAME`, `LOGO_URL` | nombres que ven los usuarios; el logo viaja en la imagen `bizview-web`, y `LOGO_URL` apunta a otro |
+| `PRODUCT_NAME`, `ORGANIZATION_NAME`, `LOGO_URL` | nombres que ven los usuarios. `LOGO_URL` es el logo **de respaldo** que lee el servidor: una ruta dentro de la imagen `bizview-web` o una URL absoluta. El que sube el superusuario en Administración → Apariencia gana sobre él (ver «Logo de la empresa»). |
 | `FOOTER_CREDIT` | quién publica esta instalación, mostrado tras la licencia en cada pie de página (por defecto `GlobalDV`) |
 | `SITE_ADDRESS` | `:80` para HTTP en claro, o un dominio para HTTPS automático; un dominio hace que los enlaces de tableros compartidos y los enlaces de los correos usen `https://<domain>/s/…` (ver «Correo y enlaces compartidos») |
 | `HTTP_PORT`, `HTTPS_PORT` | puertos publicados (ver «Cuando el 80 y el 443 ya pertenecen a otro servicio») |
@@ -217,6 +217,17 @@ superusuario; los arranques posteriores solo aplican las migraciones nuevas.
 | `AI_*` | proveedor de IA opcional (ver más abajo) |
 
 Después de editar: `cd /opt/bizview && docker compose -f bizview.yml up -d`.
+
+### Logo de la empresa
+
+El logo de la instalación se pone en la aplicación, no aquí: **Administración → Apariencia → Logo
+de la empresa**, como superusuario. El archivo (PNG, WebP, JPEG o SVG, como máximo 512 KB; las
+imágenes al menos 128 × 128 px) se guarda en la base de datos BI, así que no hay una carpeta que
+respaldar aparte ni un reinicio: un logo nuevo aparece en la siguiente página que abra la persona.
+Precedencia: gana el logo subido en la aplicación; `LOGO_URL` es el respaldo para una instalación
+que lo definió (la tarjeta lo muestra como «definido por el servidor»); si no hay ninguno, se ve el
+recuadro del producto. El aviso del producto y el enlace al código fuente siguen en todos los pies
+de página, sea cual sea el logo que suba la instalación.
 
 ### Idioma (inglés / español)
 
@@ -854,7 +865,9 @@ espacio de trabajo aplicadas, historial de archivos de los proyectos, historial 
 datasets `ds_*`, que también se pueden reconstruir con una ejecución completa); la carpeta de la
 instalación guarda los ajustes, la **carpeta `projects/`** (los archivos de cada proyecto BI —respáldala
 con la base de datos—) y la **carpeta `image-cache/`** (las imágenes que `IMAGE_CACHE_DIR` conserva para
-los reportes que leen una columna de URL); el logo está dentro de la imagen `bizview-web`.
+los reportes que leen una columna de URL); el logo integrado está dentro de la imagen
+`bizview-web`, y un logo subido en la aplicación vive en la base de datos BI (respáldala con la
+base de datos).
 
 Desde la 045 no se guardan datos de conversación: el agente de autoría dentro de la aplicación y sus
 tablas ya no existen, y los documentos de spec de cualquier conversación que se haya aplicado viven en la

@@ -6,11 +6,11 @@ import { useAuth } from "../auth/AuthContext";
 import { Alert } from "../components/Alert";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { BrandText } from "../components/BrandText";
 import { Logo } from "../components/Logo";
 import { PasswordField } from "../components/PasswordField";
 import { PasswordRules } from "../components/PasswordRules";
 import { useToast } from "../components/Toast";
-import { useBranding } from "../config/BrandingContext";
 import { useT } from "../i18n";
 import { passwordProblem } from "../lib/password";
 import { SourceFooter } from "../components/SourceFooter";
@@ -20,7 +20,6 @@ type FieldErrors = { current?: string; newPw?: string; confirm?: string };
 export function ChangePassword() {
   const t = useT();
   const { user, refresh, logout } = useAuth();
-  const { product_name } = useBranding();
   const navigate = useNavigate();
   const toast = useToast();
   const [current, setCurrent] = useState("");
@@ -78,7 +77,7 @@ export function ChangePassword() {
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4">
           <div className="flex min-w-0 items-center">
             <Logo inverted className="h-8 w-8 shrink-0" />
-            <span className="ml-3 truncate font-semibold">{product_name}</span>
+            <BrandText className="ml-3" primaryClassName="font-semibold" />
           </div>
           {forced ? (
             <button

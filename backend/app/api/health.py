@@ -8,7 +8,12 @@ from app.ai import state
 from app.api.appearance import preset_ids
 from app.config import get_settings
 from app.db import get_engine, get_read_sessionmaker
-from app.models import PALETTE_PRESET_IDS, AppearanceSettings, TelegramSettings
+from app.models import (
+    DEFAULT_TEXT_SIZE,
+    PALETTE_PRESET_IDS,
+    AppearanceSettings,
+    TelegramSettings,
+)
 from app.telegram import service as telegram
 
 LICENSE = "AGPL-3.0-or-later"
@@ -87,13 +92,15 @@ def _palette_config() -> dict:
     which from 047 may also be a theme the installation uploaded."""
     preset = PALETTE_PRESET_IDS[0]
     theme_id = preset
+    text_size = DEFAULT_TEXT_SIZE
     try:
         with get_read_sessionmaker()() as db:   # one round trip, no BEGIN/ROLLBACK
             row = db.get(AppearanceSettings, 1)
             if row is not None:
                 preset = row.palette_preset
                 theme_id = row.theme_id or preset
+                text_size = row.text_size or DEFAULT_TEXT_SIZE
     except Exception:
         log.warning("palette preset could not be read")
     return {"palette_preset": preset, "palette_presets": list(preset_ids()),
-            "theme_id": theme_id}
+            "theme_id": theme_id, "text_size": text_size}

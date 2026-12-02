@@ -161,6 +161,8 @@ class Layout:
     palette: ReportPalette
     #: 044: per declared image set, the column its key comes from and a lookup for the bytes.
     images: dict = field(default_factory=dict)
+    #: 066: the installation's uploaded logo, already re-encoded, for the `header` block.
+    logo: bytes | None = None
     index: int = 0
 
 
@@ -249,7 +251,8 @@ class PageNumber(Flowable):
 
 def render_layout(*, definition: dict, payload: dict, styles, organization: str, product: str,
                   viewer: str | None, locale: str,
-                  palette: ReportPalette | None = None, images: dict | None = None) -> list:
+                  palette: ReportPalette | None = None, images: dict | None = None,
+                  logo: bytes | None = None) -> list:
     """Historia de flowables para definition["layout"]["pdf"].
 
     Feature 038: a block that cannot be drawn becomes its own error card — with the code and the
@@ -262,7 +265,8 @@ def render_layout(*, definition: dict, payload: dict, styles, organization: str,
     ctx = Layout(definition=definition, payload=payload, styles=story.styles,
                  organization=organization, product=product, viewer=viewer,
                  locale=locale, currency=definition.get("currency", "USD"), pdf=pdf_doc,
-                 width=story.width, blocks=blocks, palette=pal, images=images or {})
+                 width=story.width, blocks=blocks, palette=pal, images=images or {},
+                 logo=logo)
     for index, block in enumerate(blocks):
         ctx.index = index
         _render_block(ctx, block, story, payload)
@@ -386,7 +390,7 @@ def _markdown(text: str, link: str) -> str:
 def _header(ctx: Layout, block: dict, story: Story) -> None:
     flow: list = []
     if block.get("logo", True):
-        logo = _logo(block)
+        logo = _logo(ctx, block)
         if logo is not None:
             flow.append(logo)
         else:
@@ -405,10 +409,18 @@ def _header(ctx: Layout, block: dict, story: Story) -> None:
     story.space()
 
 
-def _logo(block: dict) -> Any | None:
-    """The installation logo when it is a local file; `logo_role: none` never shows it (VII)."""
+def _logo(ctx: Layout, block: dict) -> Any | None:
+    """The installation logo; `logo_role: none` never shows it (VII).
+
+    066: the uploaded logo arrives as bytes on the context (the renderer stays offline). Without
+    one, the environment's local file path is still read, as before; a remote `LOGO_URL` and an
+    unreadable file fall back to the product name.
+    """
     if str(block.get("logo_role") or "brand").lower() == "none":
         return None
+    image = _sized_logo(ctx.logo) if ctx.logo else None
+    if image is not None:
+        return image
     url = (get_settings().logo_url or "").strip()
     if not url or url.startswith(("http://", "https://", "//")):
         return None
@@ -416,11 +428,19 @@ def _logo(block: dict) -> Any | None:
     if not path.is_file():
         return None
     try:
-        image = Image(str(path))
+        return _sized_logo(path.read_bytes()) or None
+    except OSError:        # an unreadable image falls back to the product name
+        return None
+
+
+def _sized_logo(data: bytes) -> Any | None:
+    """The logo at 25 mm wide, keeping its aspect ratio; None when ReportLab cannot read it."""
+    try:
+        image = Image(io.BytesIO(data))
         ratio = (image.imageHeight / image.imageWidth) if image.imageWidth else 1.0
         image.drawWidth, image.drawHeight = 25 * mm, 25 * mm * ratio
         return image
-    except Exception:      # an unreadable image falls back to the product name
+    except Exception:      # not a raster ReportLab can embed
         return None
 
 
@@ -483,7 +503,10 @@ def _chart(ctx: Layout, block: dict, story: Story) -> None:
     if kind in ("line", "area") and labels and series:
         drawing = _line_chart(ctx, block, series, height)
     elif kind in ("pie", "donut") and labels and series:
-        drawing = _pie_chart(ctx, block, labels, series[0][2], height, kind == "donut")
+        drawing = _pie_chart(ctx, block, labels, series[0][2], height, kind == "donut",
+                             _view_total(view, series[0][0]))
+        if drawing is None:         # every category is ≤ 0: the ring has nothing to draw
+            return
     elif labels and series:
         drawing = _bar_chart(ctx, block, labels, series, height)
     else:
@@ -491,6 +514,9 @@ def _chart(ctx: Layout, block: dict, story: Story) -> None:
     caption = (localized(view, "summary", ctx.locale)
                or localized(view, "label", ctx.locale) or localized(view, "title", ctx.locale))
     flow = [drawing]
+    legend = _secondary_legend(ctx, block, view, series)
+    if legend is not None:
+        flow.append(legend)
     if caption:
         flow.append(Paragraph(escape(t("pdf.caption", summary=caption)), ctx.styles["caption"]))
     story.add(KeepTogether(flow))
@@ -554,6 +580,23 @@ def _pick(block: dict, series: list[tuple]) -> list[tuple]:
     return picked or series
 
 
+def _view_total(view: dict | None, metric: object) -> float | None:
+    """Feature 065: the grand total of one metric of the bound view, when the payload carries it."""
+    totals = (view or {}).get("total")
+    if not isinstance(totals, dict) or not isinstance(metric, str):
+        return None
+    value = totals.get(metric)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def _is_number(value: object) -> bool:
+    """A finite number that is not a bool: the only values a chart may draw."""
+    return (isinstance(value, int | float) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
 def _line_chart(ctx: Layout, block: dict, series: list[tuple], height: float) -> Drawing:
     width = ctx.width
     drawing = Drawing(width, height)
@@ -595,27 +638,45 @@ def _bar_chart(ctx: Layout, block: dict, labels: list[str], series: list[tuple],
 
 
 def _pie_chart(ctx: Layout, block: dict, labels: list[str], values: list, height: float,
-               donut: bool) -> Drawing:
+               donut: bool, total: float | None = None) -> Drawing | None:
+    """The ring of a pie or donut, with «Otros» as the remainder of the view's grand total.
+
+    Feature 065: `total` is the aggregation of the whole filtered selection. When the payload
+    carries it, «Otros» is `total - sum(drawn)` — never the sum of the truncated rows — and every
+    percentage divides by it. Without a total the previous behaviour stays: «Otros» groups the
+    rows the ring did not draw. A category that is null or ≤ 0 stays out of the ring.
+    """
     top_n = block.get("top_n")
     top_n = top_n if isinstance(top_n, int) and not isinstance(top_n, bool) else DEFAULT_TOP_N
     top_n = min(max(top_n, 2), 12)
-    pairs = sorted(((v or 0, str(label)) for v, label in zip(values, labels, strict=False)),
-                   key=lambda p: p[0], reverse=True)
+    pairs = sorted(((float(value), str(label)) for value, label in zip(values, labels, strict=False)
+                    if _is_number(value) and value > 0), key=lambda p: p[0], reverse=True)
     kept, rest = pairs[:top_n], pairs[top_n:]
     slices = [value for value, _label in kept]
     names = [label for _value, label in kept]
-    if rest:
-        slices.append(sum(value for value, _label in rest))
-        names.append(localized(block, "other_label", ctx.locale) or t("pdf.other"))
-    total = sum(slices)
+    other = localized(block, "other_label", ctx.locale) or t("pdf.other")
+    if total is not None:
+        remainder = total - sum(slices)
+        if remainder > 0:
+            slices.append(remainder)
+            names.append(other)
+        denominator = total
+    else:
+        if rest:
+            slices.append(sum(value for value, _label in rest))
+            names.append(other)
+        denominator = sum(slices)
+    if not slices:
+        return None
     width = ctx.width
     drawing = Drawing(width, height)
     pie = Pie()
     pie.x, pie.y = 6 * mm, 4 * mm
     pie.width, pie.height = width - 70 * mm, height - 12 * mm
     pie.data = slices
-    pie.labels = [f"{_trim(name)} {_pdf().fmt(v / total * 100, 'percent') if total else ''}"
-                  for name, v in zip(names, slices, strict=True)]
+    pie.labels = [
+        f"{_trim(name)} {_pdf().fmt(v / denominator * 100, 'percent') if denominator else ''}"
+        for name, v in zip(names, slices, strict=True)]
     pie.sideLabels = 1
     pie.slices.strokeColor, pie.slices.strokeWidth = ctx.palette.surface, 0.6
     for i, _slice in enumerate(slices):
@@ -629,6 +690,90 @@ def _pie_chart(ctx: Layout, block: dict, labels: list[str], values: list, height
         drawing.add(Circle(centre_x, centre_y, radius, fillColor=ctx.palette.surface,
                            strokeColor=ctx.palette.surface))
     return drawing
+
+
+def _secondary_legend(ctx: Layout, block: dict, view: dict,
+                      series: list[tuple]) -> Table | None:
+    """Feature 065: the two metrics and their shares under a chart, when the block asks for it.
+
+    The web card shows `<primary> (<share>) · <secondary> (<share>)` in its legend; the PDF chart
+    has no legend of its own, so this compact table is the same promise on paper."""
+    wanted = block.get("secondary")
+    if not isinstance(wanted, str):
+        return None
+    dim_label = localized(view, "dimension_label", ctx.locale) or t("pdf.detail")
+    rows: list[list] = []
+    if view.get("type") == "ranking" and view.get("secondary") == wanted:
+        primary = str(view.get("metric") or "")
+        pfmt = view.get("format", "number")
+        sfmt = view.get("secondary_format", "number")
+        p_total = _view_total(view, primary)
+        s_total = _view_total(view, wanted)
+        for item in (view.get("items") or [])[:10]:
+            rows.append([_key(item.get("key")), item.get("value"), item.get("share"),
+                         item.get("secondary_value"), item.get("secondary_share")])
+        p_label = localized(view, "label", ctx.locale) or primary
+        s_label = localized(view, "secondary_label", ctx.locale) or wanted
+    elif view.get("type") == "table":
+        columns = view.get("columns") or []
+        column = next((c for c in columns if c.get("id") == wanted), None)
+        if column is None:
+            return None
+        primary = series[0][0] if series else ""
+        p_column = next((c for c in columns if c.get("id") == primary), None)
+        dims = [c for c in columns if c.get("kind") != "metric"]
+        if not dims or not p_column:
+            return None
+        pfmt = p_column.get("format", "number")
+        sfmt = column.get("format", "number")
+        p_total = _view_total(view, primary)
+        s_total = _view_total(view, wanted)
+        dim_label = localized(dims[0], "label", ctx.locale) or t("pdf.detail")
+        for row in (view.get("rows") or [])[:10]:
+            p_value = row.get(primary)
+            s_value = row.get(wanted)
+            rows.append([
+                _key(row.get(dims[0]["id"])), p_value,
+                (p_value / p_total * 100
+                 if _is_number(p_value) and p_total else None),
+                s_value,
+                (s_value / s_total * 100
+                 if _is_number(s_value) and s_total else None),
+            ])
+        p_label = localized(p_column, "label", ctx.locale) or primary
+        s_label = localized(column, "label", ctx.locale) or wanted
+    else:
+        return None
+    if not rows:
+        return None
+    fmt = _pdf().fmt
+    head = [Paragraph(escape(dim_label), ctx.styles["cell_head"]),
+            Paragraph(escape(p_label), ctx.styles["cell_head"]),
+            Paragraph(escape(s_label), ctx.styles["cell_head"])]
+
+    def money(value, kind: str, total) -> str:
+        if not _is_number(value):
+            return "—"
+        share = f" ({fmt(value / total * 100, 'percent')})" if total else ""
+        return f"{fmt(value, kind, ctx.currency)}{share}"
+
+    body = [[Paragraph(escape(str(name)), ctx.styles["cell"]),
+             Paragraph(escape(money(p_value, pfmt, p_total)), ctx.styles["cell"]),
+             Paragraph(escape(money(s_value, sfmt, s_total)), ctx.styles["cell"])]
+            for name, p_value, _p_share, s_value, _s_share in rows]
+    width = ctx.width
+    table = Table([head, *body], colWidths=[width * 0.4, width * 0.3, width * 0.3])
+    table.setStyle(TableStyle([
+        ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 7),
+        ("FONT", (0, 1), (-1, -1), "Helvetica", 7),
+        ("TEXTCOLOR", (0, 0), (-1, -1), ctx.palette.ink),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.6, ctx.palette.primary),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.25, ctx.palette.line),
+        ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+    ]))
+    return table
 
 
 def _trim(label: str, limit: int = 18) -> str:
@@ -673,16 +818,28 @@ def _table(ctx: Layout, block: dict, story: Story) -> None:
 
 
 def _table_grid(ctx: Layout, block: dict, view: dict) -> tuple[list[dict], list[dict]]:
-    """Declared columns (or the view's own) and the rows of the bound view."""
+    """Declared columns (or the view's own) and the rows of the bound view.
+
+    Feature 065: a ranking that carries a secondary metric shows both metric columns, and a table
+    that asks for `shares` gains a `%` column after every additive metric column."""
     kind = view.get("type")
+    secondary = view.get("secondary") if kind == "ranking" else None
+    secondary = secondary if isinstance(secondary, str) else None
     if kind == "table":
         columns, rows = list(view.get("columns") or []), list(view.get("rows") or [])
     elif kind == "ranking":
         dim, mid = view.get("dimension"), view.get("metric")
         columns = [{"id": dim, "label": view.get("dimension_label"), "kind": "dimension"},
                    {"id": mid, "label": view.get("label"), "kind": "metric",
-                    "format": view.get("format", "number")}]
-        rows = [{dim: i.get("key"), mid: i.get("value")} for i in view.get("items") or []]
+                    "format": view.get("format", "number"), "additive": True}]
+        items = view.get("items") or []
+        rows = [{dim: item.get("key"), mid: item.get("value")} for item in items]
+        if secondary and secondary != mid:
+            columns.append({"id": secondary, "label": view.get("secondary_label"),
+                            "kind": "metric", "additive": True,
+                            "format": view.get("secondary_format", "number")})
+            for item, row in zip(items, rows, strict=False):
+                row[secondary] = item.get("secondary_value")
     elif kind == "trend":
         mid, grain = view.get("metric"), view.get("grain") or "day"
         columns = [{"id": str(grain), "label": t("pdf.from"), "kind": "date"},
@@ -701,27 +858,91 @@ def _table_grid(ctx: Layout, block: dict, view: dict) -> tuple[list[dict], list[
                 match = {**columns[0], "id": cid}       # the grain column keeps the declared id
             if match and match["id"] not in [c["id"] for c in picked]:
                 picked.append(match)
+        if secondary and picked and secondary not in [c["id"] for c in picked]:
+            # The secondary metric is part of the ranking's legend even when only the primary is
+            # named: it follows the primary metric column of the declared order.
+            extra = next((c for c in columns if c["id"] == secondary), None)
+            if extra is not None:
+                position = next((i + 1 for i, c in enumerate(picked)
+                                 if c.get("kind") == "metric"), len(picked))
+                picked.insert(position, extra)
         columns = picked or columns
-    return [c for c in columns if isinstance(c, dict) and "id" in c], rows
+    columns = [c for c in columns if isinstance(c, dict) and "id" in c]
+    if block.get("shares") or secondary:
+        columns = _with_shares(columns, view)
+    return columns, rows
+
+
+def _with_shares(columns: list[dict], view: dict) -> list[dict]:
+    """Feature 065: a `%` column after every additive metric column of the bound view."""
+    if not isinstance(view.get("total"), dict):
+        return columns
+    out: list[dict] = []
+    for column in columns:
+        out.append(column)
+        if column.get("kind") != "metric" or not column.get("additive"):
+            continue
+        metric = column.get("id")
+        total = _view_total(view, metric)
+        if total is None:
+            continue
+        out.append({"id": f"{metric}__share", "label": t("pdf.share"), "kind": "share",
+                    "source": metric, "total": total})
+    return out
 
 
 def _column_widths(block: dict, columns: list[dict], available: float) -> list[float]:
     weights = block.get("widths")
     weights = [w for w in weights if isinstance(w, int | float) and not isinstance(w, bool)] \
         if isinstance(weights, list) else []
+    declared = [c for c in columns if c.get("kind") != "share"]
+    if weights and len(weights) == len(declared) and len(weights) != len(columns):
+        weights = _share_weights(weights, columns)      # the declared widths cover the data ones
     if len(weights) != len(columns) or not sum(weights):
         weights = [1.0] * len(columns)
     total = sum(weights)
     return [available * w / total for w in weights]
 
 
+def _share_weights(weights: list[float], columns: list[dict]) -> list[float]:
+    """A `%` column gets half the weight of the metric column it follows (so it stays narrow)."""
+    out: list[float] = []
+    index = 0
+    for column in columns:
+        if column.get("kind") == "share":
+            previous = weights[index - 1] if index else 1.0
+            out.append(max(previous * 0.5, 0.5))
+        elif index < len(weights):
+            out.append(float(weights[index]))
+            index += 1
+        else:
+            out.append(1.0)
+    return out
+
+
 def _cell(ctx: Layout, column: dict, row: dict) -> Any:
+    kind = column.get("kind")
+    if kind == "share":
+        return _share_cell(ctx, column, row)
     value = row.get(column["id"])
-    if column.get("kind") == "metric":
+    if kind == "metric":
         return _pdf().fmt(value, column.get("format", "number"), ctx.currency)
-    if column.get("kind") == "date" and isinstance(value, str):
+    if kind == "date" and isinstance(value, str):
         return Paragraph(escape(_axis_date(value)), ctx.styles["cell"])
     return Paragraph(escape(_key(value)), ctx.styles["cell"])
+
+
+def _share_cell(ctx: Layout, column: dict, row: dict) -> str:
+    """The row's value over the view's grand total, as the engine defines a share."""
+    value = row.get(column.get("source")) if column.get("source") else None
+    total = column.get("total")
+    if value is None or isinstance(value, bool) or not _is_number(total) or total == 0:
+        return _pdf().fmt(None, "percent", ctx.currency)
+    try:
+        share = float(value) / float(total) * 100
+    except (TypeError, ValueError, ZeroDivisionError):
+        return _pdf().fmt(None, "percent", ctx.currency)
+    return _pdf().fmt(share, "percent", ctx.currency)
 
 
 def _totals_row(ctx: Layout, block: dict, view: dict, columns: list[dict]) -> list | None:
@@ -730,10 +951,18 @@ def _totals_row(ctx: Layout, block: dict, view: dict, columns: list[dict]) -> li
         return None
     totals = view["totals"]
     label_at = next((i for i, c in enumerate(columns)
-                     if not (c.get("kind") == "metric" and c["id"] in totals)), None)
+                     if c.get("kind") not in ("metric", "share")
+                     or (c.get("kind") == "metric" and c["id"] not in totals)), None)
     cells: list = []
     for i, column in enumerate(columns):
-        if column.get("kind") == "metric" and column["id"] in totals:
+        if column.get("kind") == "share":
+            # Every row is its share of that total, so the column adds up to the whole; a zero
+            # total has no shares at all and the engine sends null instead of 100 %.
+            total = column.get("total")
+            cells.append(_pdf().fmt(100.0, "percent", ctx.currency)
+                         if _is_number(total) and total else _pdf().fmt(None, "percent",
+                                                                        ctx.currency))
+        elif column.get("kind") == "metric" and column["id"] in totals:
             cells.append(_pdf().fmt(totals[column["id"]], column.get("format", "number"),
                                     ctx.currency))
         elif i == label_at:
@@ -754,7 +983,8 @@ def _table_style(ctx: Layout, columns: list[dict], has_totals: bool) -> TableSty
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]
-    numeric = [i for i, c in enumerate(columns) if c.get("kind") in ("metric", "date")]
+    numeric = [i for i, c in enumerate(columns)
+               if c.get("kind") in ("metric", "date", "share")]
     if numeric:
         commands.append(("ALIGN", (numeric[0], 0), (-1, -1), "RIGHT"))
     if has_totals:

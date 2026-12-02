@@ -21,6 +21,159 @@ from tests.safety import assert_test_schema
 NOW = datetime(2026, 9, 29, 15, 0, tzinfo=UTC)
 REFERENCE_TABLE = "origin_invoices"
 REFERENCE_SOURCE = "Origen e2e"
+#: Feature 063b: the four dimensions of the `ventas-marca`-shaped dashboard.
+MARCAS_TABLE = "origin_brands"
+
+
+def seed_marcas(conn, schema: str) -> str:
+    """Rows for the cross-filter dashboard: two brands with two products each, two customers and
+    two sellers, so a click can narrow and widen without the fixture running out of values.
+
+    All figures are positive and different, so a donut has two clickable slices per dimension and
+    the KPI states which filter is applied.
+    """
+    table = f'"{schema}".{MARCAS_TABLE}'
+    conn.execute(text(f"DROP TABLE IF EXISTS {table}"))
+    conn.execute(text(f"CREATE TABLE {table} (doc text, line int, brand text, product text, "
+                      f"customer text, seller text, completed_at timestamptz, amount numeric)"))
+    rows = [
+        ("A1", 1, "REVEEX", "BRAVECTO", "Clínica Norte", "Ana", "2026-09-28 14:00:00+00", 10.5),
+        ("A1", 2, "REVEEX", "VACUNA", "Clínica Norte", "Ana", "2026-09-28 15:00:00+00", 4.25),
+        ("A2", 1, "NOVA", "COLLAR", "Clínica Este", "Carla", "2026-09-27 13:00:00+00", 3.0),
+        ("A3", 1, "REVEEX", "BRAVECTO", "Clínica Sur", "Beto", "2026-09-27 16:00:00+00", 6.0),
+        ("A4", 1, "NOVA", "COLLAR", "Clínica Este", "Carla", "2026-09-27 18:00:00+00", 2.5),
+    ]
+    for row in rows:
+        conn.execute(
+            text(f"INSERT INTO {table} VALUES (:d, :l, :b, :p, :c, :s, :t, :a)"),
+            dict(zip("dlbpcsta", row, strict=True)),
+        )
+    return table
+
+
+MARCAS_INTEGRATION = """
+    id: marcas-prueba
+    spec: specs/integrations/002-marcas-prueba
+    source: Origen e2e
+    schedule: "*/30 * * * *"
+    timezone: America/Caracas
+    datasets:
+      marca_lines:
+        primary_key: [document_id, line_no]
+        date_column: local_date
+        columns:
+          document_id: {type: text, nullable: false}
+          line_no: {type: integer, nullable: false}
+          brand: {type: text, nullable: false}
+          product: {type: text, nullable: false}
+          customer: {type: text, nullable: false}
+          seller: {type: text, nullable: false}
+          completed_at: {type: timestamptz, nullable: false}
+          local_date: {type: date, nullable: false}
+          amount: {type: numeric, nullable: false, min: 0}
+        extract: {query: queries/lines.sql}
+        incremental: {mode: full}
+"""
+
+#: Feature 063b: the customer's `ventas-marca` shape — eight donuts over four dimensions — plus a
+#: variant that declares the classic single-selection click.
+MARCAS_REPORT = """
+    id: ventas-marca
+    spec: specs/reports/003-ventas-marca
+    title: Marcas por dimensiones
+    description: Ocho donuts sobre cuatro dimensiones
+    icon: chart-pie
+    uses:
+      lines: marcas-prueba.marca_lines
+    date: lines.local_date
+    metrics:
+      monto: {label: Monto, format: currency, better: higher, sql: "sum(lines.amount)"}
+      pedidos: {label: Pedidos, format: integer, sql: "count(distinct lines.document_id)"}
+    dimensions:
+      marca: {label: Marca, sql: lines.brand}
+      producto: {label: Producto, sql: lines.product}
+      cliente: {label: Cliente, sql: lines.customer}
+      vendedor: {label: Vendedor, sql: lines.seller}
+    periods: {default: mtd, allowed: [mtd, last_7_days, custom]}
+    compare: {default: previous_period, allowed: [none, previous_period, previous_year]}
+    views:
+      - {id: resumen, type: kpis, metrics: [monto, pedidos]}
+      - {id: marca_monto, type: ranking, dimension: marca, metric: monto, limit: 10}
+      - {id: marca_pedidos, type: ranking, dimension: marca, metric: pedidos, limit: 10}
+      - {id: producto_monto, type: ranking, dimension: producto, metric: monto, limit: 10}
+      - {id: producto_pedidos, type: ranking, dimension: producto, metric: pedidos, limit: 10}
+      - {id: cliente_monto, type: ranking, dimension: cliente, metric: monto, limit: 10}
+      - {id: cliente_pedidos, type: ranking, dimension: cliente, metric: pedidos, limit: 10}
+      - {id: vendedor_monto, type: ranking, dimension: vendedor, metric: monto, limit: 10}
+      - {id: vendedor_pedidos, type: ranking, dimension: vendedor, metric: pedidos, limit: 10}
+    filters: [marca, cliente, vendedor]
+    pdf: {enabled: true}
+    layout:
+      web:
+        gutter: md
+        components:
+          - {id: total, type: kpi, view: resumen, metric: monto, delta: previous_period, span: 12}
+          - {id: marca_monto, type: donut, view: marca_monto, category: marca, value: monto, span: 3}
+          - {id: marca_pedidos, type: donut, view: marca_pedidos, category: marca, value: pedidos, span: 3}
+          - {id: producto_monto, type: donut, view: producto_monto, category: producto, value: monto, span: 3}
+          - {id: producto_pedidos, type: donut, view: producto_pedidos, category: producto, value: pedidos, span: 3}
+          - {id: cliente_monto, type: donut, view: cliente_monto, category: cliente, value: monto, span: 3}
+          - {id: cliente_pedidos, type: donut, view: cliente_pedidos, category: cliente, value: pedidos, span: 3}
+          - {id: vendedor_monto, type: donut, view: vendedor_monto, category: vendedor, value: monto, span: 3}
+          - {id: vendedor_pedidos, type: donut, view: vendedor_pedidos, category: vendedor, value: pedidos, span: 3}
+"""
+
+CLASICO_REPORT = """
+    id: ventas-marca-clasico
+    spec: specs/reports/004-ventas-marca-clasico
+    title: Marcas con clic clásico
+    description: El mismo tablero con cross_filter_mode replace
+    icon: chart-pie
+    uses:
+      lines: marcas-prueba.marca_lines
+    date: lines.local_date
+    metrics:
+      monto: {label: Monto, format: currency, better: higher, sql: "sum(lines.amount)"}
+    dimensions:
+      marca: {label: Marca, sql: lines.brand}
+      producto: {label: Producto, sql: lines.product}
+    periods: {default: mtd, allowed: [mtd, last_7_days, custom]}
+    compare: {default: previous_period, allowed: [none, previous_period]}
+    views:
+      - {id: marca_monto, type: ranking, dimension: marca, metric: monto, limit: 10}
+      - {id: producto_monto, type: ranking, dimension: producto, metric: monto, limit: 10}
+    filters: [marca]
+    pdf: {enabled: true}
+    interactions: {cross_filter_mode: replace}
+    layout:
+      web:
+        gutter: md
+        components:
+          - {id: marca_monto, type: donut, view: marca_monto, category: marca, value: monto, span: 6}
+          - {id: producto_monto, type: donut, view: producto_monto, category: producto, value: monto, span: 6}
+          # A deliberate validation warning (a line over a dimension that is not ordered): the
+          # browser test proves the dashboard never prints «Avisos del layout».
+          - {id: aviso, type: line, view: marca_monto, x: marca, series: [monto], span: 12}
+"""
+
+
+def marcas_workspace(root: Path, origin: str) -> None:
+    """Feature 063b: the cross-filter dashboard the browser test clicks through."""
+    from tests.workspace_fixture import spec, write
+
+    spec(root, "integration", "002-marcas-prueba")
+    write(root, "integrations/marcas-prueba/integration.yaml", MARCAS_INTEGRATION)
+    write(root, "integrations/marcas-prueba/queries/lines.sql", """
+        SELECT doc AS document_id, line AS line_no, brand, product, customer, seller,
+               completed_at,
+               (completed_at AT TIME ZONE 'America/Caracas')::date AS local_date,
+               amount
+        FROM __ORIGIN__
+    """.replace("__ORIGIN__", origin))
+    spec(root, "report", "003-ventas-marca")
+    write(root, "reports/ventas-marca/report.yaml", MARCAS_REPORT)
+    spec(root, "report", "004-ventas-marca-clasico")
+    write(root, "reports/ventas-marca-clasico/report.yaml", CLASICO_REPORT)
 
 
 def drop(schema: str) -> None:
@@ -138,7 +291,11 @@ def seed(schema: str, folder: Path) -> None:
             c.execute(text(f"INSERT INTO {origin} VALUES (:d, :l, :k, :t, :a, :p)"),
                       dict(zip("dlktap", r, strict=True)))
         seed_reference(c, schema)
+        marcas_origin = seed_marcas(c, schema)
     build(folder, origin, source="Origen e2e")
+    # Feature 063b: the owner's `ventas-marca` shape, so the browser test can click a brand and a
+    # product of that brand and read the whole dashboard.
+    marcas_workspace(folder, marcas_origin)
     result = wsv.validate(folder)
     assert result.ok, [str(i) for i in result.issues]
     wsv.write_lock(folder, result.lock)
@@ -157,10 +314,13 @@ def seed(schema: str, folder: Path) -> None:
     with get_sessionmaker().begin() as db:
         actor = db.scalar(select(AppUser).where(AppUser.is_superuser))
         version = workspace.apply(db, actor, None)
-        version_id, item = version.id, version.artifacts["integrations"]["ventas-prueba"]
-    run = runner.run_integration(item["definition"], item["files"], version_id=version_id,
-                                 kind="full", now=NOW)
-    assert run.status == "succeeded", run.message
+        version_id = version.id
+        runs = [version.artifacts["integrations"][name] for name in ("ventas-prueba",
+                                                                     "marcas-prueba")]
+    for item in runs:
+        run = runner.run_integration(item["definition"], item["files"], version_id=version_id,
+                                     kind="full", now=NOW)
+        assert run.status == "succeeded", run.message
 
 
 if __name__ == "__main__":

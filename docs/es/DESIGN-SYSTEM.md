@@ -37,6 +37,17 @@ La geometría también es un token (funcionalidad 051): `rounded-card`, `rounded
 Impacto, Elegante y Contraste sin una rama por tema. Una superficie nueva usa estos nombres, nunca un
 valor en píxeles propio.
 
+La escala tipográfica del reporte y el apilado de la capa flotante también son tokens (funcionalidad
+065): `text-card-title` (`--text-card-title`: 1,125 rem, y 1,25 rem desde 1024 px), `text-kpi-value`
+(`--text-kpi-value`: `clamp(32px, 3vw, 56px)`), `text-kpi-label` y `text-kpi-compare` (18 px, peso
+600 con `--weight-kpi-label`), `text-chart-axis` (`--text-chart-axis`: 11 px), `text-chart-legend`
+(`--text-chart-legend`: 0,875 rem) y `z-overlay` (60). La escala son tres pasos con nombre sobre un
+solo atributo `data-text-size`: `normal`, la escala anterior; `grande`, la de por defecto del
+producto; y `muy_grande`, un paso por encima (etiquetas de 22 px, títulos `text-2xl`, eje y leyenda
++2 px). Por debajo de 480 px el paso elegido se recorta uno hacia abajo, y `normal` es el suelo. Un
+título de tarjeta, un monto de KPI o el globo de un valor leen estos nombres, nunca un tamaño ni un
+número de apilado propios.
+
 ## Las reglas
 
 ### Una página

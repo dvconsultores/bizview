@@ -6,6 +6,7 @@ import { formatValue } from "../../../lib/numbers";
 import { trimLabel } from "../../../lib/chartLabel";
 import { useReducedMotion } from "../../../lib/useReducedMotion";
 import { usePointerChip } from "../../../lib/usePointerChip";
+import { ValueChip } from "./ValueChip";
 import { fillClass, strokeClass } from "../layoutRoles";
 import { chartSummary, type ChartCategory, type ChartFrame, type ChartSeries } from "./series";
 
@@ -42,7 +43,7 @@ function PointLabels({ current, scale, count, width, currency }: {
         if (!roomy && index % 2 !== 0) return null;
         return (
           <text key={`label-${index}`} x={scale.x(index)} y={scale.y(value) - 6} textAnchor="middle"
-                fontSize="10" className="fill-chart-label tabular-nums">
+                fontSize="10" className="fill-chart-label chart-axis-text tabular-nums">
             {formatValue(value, current.format, currency)}
           </text>
         );
@@ -141,24 +142,14 @@ export function LineChart({ frame, categories, series, area = false, labels,
               labelAt={(i) => categories[i]?.label ?? ""}
             />
           </svg>
-          {hovered !== null && hovered !== undefined && current && hover !== null ? (
-            <div data-value-chip="" role="status"
-                 className="pointer-events-none absolute z-10 w-max max-w-[190px] rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs shadow-raised"
-                 style={(() => {
-                   const spot = pointer.place(width, CHART_HEIGHT, 190, 40);
-                   return {
-                     left: Math.max(4, Math.min(spot?.left ?? scale.x(hover) - 90, width - 194)),
-                     top: Math.max(0, spot?.top ?? scale.y(hovered) - 46),
-                   };
-                 })()}>
-              <span className="block text-ink [overflow-wrap:anywhere]">
-                {[trimLabel(categories[hover]?.label ?? ""),
-                  formatValue(hovered, current.format, frame.currency),
-                  previous?.values[hover] !== null && previous?.values[hover] !== undefined
-                    ? `‹ ${formatValue(previous.values[hover], previous.format, frame.currency)}`
-                    : null].filter(Boolean).join(" · ")}
-              </span>
-            </div>
+          {hovered !== null && hovered !== undefined && current && hover !== null && pointer.at ? (
+            <ValueChip x={pointer.at.x} y={pointer.at.y} anchor={pointer.ref}>
+              {[trimLabel(categories[hover]?.label ?? ""),
+                formatValue(hovered, current.format, frame.currency),
+                previous?.values[hover] !== null && previous?.values[hover] !== undefined
+                  ? `‹ ${formatValue(previous.values[hover], previous.format, frame.currency)}`
+                  : null].filter(Boolean).join(" · ")}
+            </ValueChip>
           ) : null}
           </div>
         );

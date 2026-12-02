@@ -254,17 +254,27 @@ images:
   never calls the third party.
 - Without a file, or with `fallback: none`, the tile draws the initial and a palette colour.
 
-## Click to filter (feature 063)
+## Click to filter (feature 063, convergence 063b)
 
 Any mark that stands for **one value of a dimension** filters the dashboard when pressed: a bar, a
 slice, a ranking row, a dimension cell in a table or an `asset` card. It is the same filter as the
-Filtros sheet (`filter.<dimension>=<value>`), so the URL, PDF/CSV and email keep it. Pressing the same
-value removes it; a value of another dimension replaces the previous cross-filter; Ctrl/Cmd-click
-adds another value of the same dimension (`IN`) or combines dimensions (AND). "Others", totals and the trend are not clickable.
+Filtros sheet (`filter.<dimension>=<value>`), so the URL, PDF/CSV and email keep it.
+
+A plain click **accumulates** (the default since 063b): another value of the same dimension joins the
+selection (`IN`), a value of another dimension opens a second filter (`AND`), and clicking a selected
+value removes only that value. Ctrl/Cmd-click and long-press are the same gesture. `cross_filter_mode:
+replace` restores 063's single-selection click, where a value of another dimension replaced the
+previous one.
+
+Only the card that was clicked keeps its unfiltered-by-own-dimension data (it highlights the chosen
+marks, dims the rest); **every other card is filtered**, including another card on the same
+dimension. The chip row shows the state and `Limpiar` removes every filter. "Others", totals and the
+trend are not clickable.
 
 ```yaml
 interactions:
   cross_filter: true          # default; false turns clicking off for the whole report
+  cross_filter_mode: add      # default; replace = a plain click replaces the selection
 
 layout:
   web:
@@ -285,6 +295,8 @@ dimensions:
   reader clicks another card.
 - A dimension is filterable even when it is not listed in `filters:`; that list only decides what the
   sheet offers.
+- The source card is per dimension: it follows the last click on that dimension. A reload or a
+  shared link carries no source, so every card is filtered and the chips show the state.
 - An id that is not a dimension of the report is refused with 422.
 
 ## See the data as a table (feature 064)
@@ -307,6 +319,83 @@ layout:
 
 - `data_table: false` hides the menu item, the icon, the double-click and `T` for that component.
 - Share links keep the table; copy and CSV are hidden when the report disables export.
+
+## A second metric on the same card (feature 065)
+
+A `ranking` view draws one metric by default. `metric:` stays valid and still names the primary
+metric — the one that orders the rows, and the only geometry the card draws. The view also accepts
+`metrics: [<primary>, <secondary>]` (at most two). `secondary: <metric id>` is the same second
+metric for a view written with `metric:`. A `secondary` equal to the primary is refused.
+
+```yaml
+views:
+  - {id: ranking, type: ranking, dimension: symbol, metrics: [market_cap, volume_24h], limit: 10}
+layout:
+  web:
+    components:
+      - {id: cartera, type: donut, view: ranking, category: symbol, value: market_cap, secondary: volume_24h}
+```
+
+A `pie`, `donut`, `bar` or `asset` component — and a `chart` or `table` block of the PDF — accepts
+the same `secondary: <metric id>`. The card keeps drawing the primary metric; the secondary is a
+text companion in the legend, the value chip, «Ver como tabla» and the PDF legend, written as
+`<primary value> (<share> %) · <secondary value> (<share> %)`. The payload carries both metrics and
+both shares per row (`secondary_value`, `secondary_share`), plus `total` per metric — and
+`previous_total` when a comparison runs. The `total` is the filtered selection, so a `limit` or a
+cross-filter changes the rows, never the denominator.
+
+## Share columns in a table (feature 065)
+
+A `table` component or PDF table block accepts `shares: true`: a `%` column follows each additive
+(`sql`) metric, its header sorts by click, and the totals row prints 100 %. A `formula` metric has
+no share column. Every header sorts ascending, descending and then the declared order; `sort:` only
+sets the initial one.
+
+```yaml
+views:
+  - {id: detalle, type: table, dimensions: [symbol], metrics: [market_cap, volume_24h]}
+layout:
+  web:
+    components:
+      - {id: detalle, type: table, view: detalle, shares: true, totals: true}
+```
+
+## Compare with another period (feature 065)
+
+`compare.allowed` and `compare.default` accept `none`, `previous_period`, `previous_year`,
+`same_period_previous_year` and `custom`. `same_period_previous_year` is the explicit wording of
+`previous_year` — the engine path is the same — and Parámetros labels it «Mismo trimestre del año
+anterior» or «Mismo mes del año anterior» when the period is a quarter or a month.
+
+`custom` adds **Comparar con → Rango personalizado**: the reader chooses two dates and the URL
+carries `compare_from` and `compare_to`. KPIs, rankings and tables show `Anterior` from that range;
+when it has no data, the KPI says «Sin datos en el período de comparación» instead of a delta.
+
+```yaml
+periods: {default: qtd, allowed: [qtd, mtd, ytd]}
+compare:
+  default: same_period_previous_year
+  allowed: [previous_period, same_period_previous_year, custom]
+```
+
+## Dashboard text size (feature 065)
+
+The dashboard's text scale is three named steps, never a free-form size: `normal` (the scale the
+product had before this feature), `grande` (the default) and `muy_grande` (one step above). A report
+pins its own with `appearance.text_size`; the schema validates the enum.
+
+```yaml
+appearance:
+  text_size: grande        # normal | grande | muy_grande
+```
+
+The installation sets the default in **Administración → Apariencia**, «Tamaño de texto de los
+tableros»; a report's `appearance.text_size` overrides it, and the viewer may override both in
+**Parámetros → «Tamaño de texto»** (Predeterminado / Normal / Grande / Muy grande). The viewer's
+choice is saved on their account for every dashboard, survives sessions, and «Predeterminado»
+returns to the report's step — or the installation's when the report declares none. It is not a URL
+parameter: a share link, a widget and the PDF resolve without the viewer, so they keep the step the
+report and the installation define.
 
 ## 6. Validate
 

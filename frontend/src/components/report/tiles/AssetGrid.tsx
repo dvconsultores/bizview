@@ -1,5 +1,6 @@
 import type { ReportImageSet, WebComponent } from "../../../api/types";
 import { formatValue, formatValueCompact } from "../../../lib/numbers";
+import type { ChartSecondary } from "../charts/series";
 import { ReportImage } from "../ReportImage";
 import { markState, type CrossFilterState } from "../crossFilter";
 
@@ -37,6 +38,7 @@ export function AssetGrid({
   view,
   image,
   dimension,
+  secondary,
   crossFilter,
 }: {
   component: WebComponent;
@@ -45,6 +47,8 @@ export function AssetGrid({
   image?: ReportImageSet;
   /** Feature 063: the dimension the title column represents, when it is a declared one. */
   dimension?: string;
+  /** Feature 065: the second metric beside the value, with its share of the total. */
+  secondary?: ChartSecondary;
   crossFilter?: CrossFilterState;
 }) {
   const roles = resolveRoles(component);
@@ -69,6 +73,10 @@ export function AssetGrid({
           const imageValue = image?.column ? row[image.column.split(".").pop() ?? ""] : undefined;
           const title = roles.title ? asString(row[roles.title]) : "";
           const subtitle = roles.subtitle ? asString(row[roles.subtitle]) : "";
+          const secondaryValue = secondary ? secondary.values[idx] ?? null : null;
+          const secondaryShare = secondary && secondary.total && secondaryValue !== null
+            ? (secondaryValue / secondary.total) * 100
+            : null;
           const rawValue = roles.value ? row[roles.value] : undefined;
           const numValue = Number(rawValue);
           const shownValue =
@@ -125,6 +133,12 @@ export function AssetGrid({
               {title ? <div className="text-lg font-bold">{title}</div> : null}
               {subtitle ? <div className="truncate text-xs text-ink-muted">{subtitle}</div> : null}
               <div className="text-2xl font-bold tabular-nums whitespace-nowrap">{shownValue}</div>
+              {secondary && secondaryValue !== null && secondaryValue !== undefined ? (
+                <div className="text-xs font-medium tabular-nums text-ink-muted">
+                  {secondary.label} {formatValue(secondaryValue, secondary.format)}
+                  {secondaryShare === null ? "" : ` (${formatValue(secondaryShare, "percent")})`}
+                </div>
+              ) : null}
               {pct !== null ? (
                 <span
                   className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-semibold"

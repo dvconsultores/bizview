@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import type { ReportDefinition } from "../../api/types";
+import type { ReportDefinition, TextSize } from "../../api/types";
+import { TEXT_SIZES } from "../../lib/textSize";
 import { useT } from "../../i18n";
 import type { AutoRefreshMode } from "../../lib/autoRefresh";
 import type { ReportSelection } from "../../lib/reportQuery";
@@ -31,6 +32,12 @@ export interface ReportParamsPanelProps {
   palette?: { value: string | null; onChange: (preset: string | null) => void };
   /** Offered only when the report declares its own theme (047). */
   themeMode?: { value: ThemeMode | null; onChange: (mode: ThemeMode | null) => void };
+  /** Feature 065: the viewer's text size (account preference; `null` follows the default). */
+  textSize?: {
+    value: TextSize | null;
+    resolved: TextSize;
+    onChange: (value: TextSize | null) => void | Promise<void>;
+  };
   /** The mode the swatches paint in (the report area's own). */
   mode?: ThemeMode;
   /** Extra content under the rows (the shared page has none). */
@@ -51,6 +58,7 @@ export function ReportParamsPanel({
   refresh,
   palette,
   themeMode,
+  textSize,
   mode = "light",
   children,
 }: ReportParamsPanelProps) {
@@ -115,6 +123,29 @@ export function ReportParamsPanel({
                 ))}
               </Select>
             </div>
+          </section>
+        ) : null}
+
+        {textSize ? (
+          <section className="mt-5 border-t border-line pt-5">
+            <ChipRow
+              label={t.reportParams.textSize}
+              testId="text-size-chips"
+              options={[
+                { id: "", label: t.reportParams.textSizeDefault },
+                ...TEXT_SIZES.map((size) => ({
+                  id: size,
+                  label: {
+                    normal: t.reportParams.textSizeNormal,
+                    grande: t.reportParams.textSizeLarge,
+                    muy_grande: t.reportParams.textSizeXLarge,
+                  }[size],
+                })),
+              ]}
+              value={textSize.value ?? ""}
+              onChange={(id) => void textSize.onChange((id || null) as TextSize | null)}
+            />
+            <p className="mt-1.5 text-xs text-ink-muted">{t.reportParams.textSizeHint}</p>
           </section>
         ) : null}
 

@@ -14,6 +14,7 @@ from app.api import (
     ai,
     appearance,
     auth,
+    branding,
     dashboards,
     guide,
     health,
@@ -106,7 +107,7 @@ def create_app() -> FastAPI:
 
     for module in (health, auth, me, dashboards, admin, ai, sources, security, workspace,
                    reports, tokens, telegram, projects, shared, sharing, guide, oauth,
-                   appearance, themes, google_admin, mail_lists, widgets):
+                   appearance, themes, branding, google_admin, mail_lists, widgets):
         app.include_router(module.router)
     if os.environ.get("BIZVIEW_TEST_HOOKS") == "1":   # e2e only (feature 007); never in images
         from app.api import testhooks

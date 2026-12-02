@@ -20,6 +20,16 @@ export interface ChartSeries {
   dashed?: boolean;
 }
 
+/** Feature 065: the optional second metric beside the primary one; its values follow the same
+ * category order, and `total` is the denominator of its share. */
+export interface ChartSecondary {
+  id: string;
+  label: string;
+  format: MetricFormat;
+  values: (number | null)[];
+  total: number | null;
+}
+
 /** Card title, accessible name and currency: shared by every chart in a layout. */
 export interface ChartFrame {
   title: string;
@@ -27,6 +37,9 @@ export interface ChartFrame {
   /** `summary: false` in the layout omits both the `role="img"`/`aria-label` and the caption. */
   showSummary: boolean;
   currency: string;
+  /** Feature 065: the grand total of the primary metric; every share divides by it. */
+  total?: number | null;
+  secondary?: ChartSecondary;
 }
 
 /** The engine's sentence is the chart's accessible name and its visible caption. */

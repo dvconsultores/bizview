@@ -11,7 +11,10 @@ from app.i18n import M
 
 PRESETS = ("today", "yesterday", "last_7_days", "mtd", "last_month", "qtd", "ytd",
            "last_12_months", "custom")
-COMPARISONS = ("none", "previous_period", "previous_year")
+COMPARISONS = ("none", "previous_period", "previous_year", "custom")
+# Feature 065: the explicit wording of the previous-year comparison. It is the same engine path,
+# so the alias is normalized before anything is resolved.
+COMPARISON_ALIASES = {"same_period_previous_year": "previous_year"}
 MAX_CUSTOM_DAYS = 3 * 366
 
 
@@ -132,6 +135,18 @@ def previous_range(period: str, current: Range, compare: str) -> Range | None:
     raise PeriodError(M("period.unknown", period=period))
 
 
+def custom_comparison_range(pair: tuple[date, date] | None) -> Range:
+    """Feature 065: the range the reader chose under «Comparar con → Rango personalizado»."""
+    if not pair:
+        raise PeriodError(M("period.compare_custom_needs_from_to"))
+    start, end = pair
+    if start > end:
+        raise PeriodError(M("period.compare_custom_from_before_to"))
+    if (end - start).days + 1 > MAX_CUSTOM_DAYS:
+        raise PeriodError(M("period.compare_custom_max_years"))
+    return Range(start, end)
+
+
 def auto_grain(r: Range) -> str:
     if r.days <= 45:
         return "day"
@@ -141,12 +156,16 @@ def auto_grain(r: Range) -> str:
 
 
 def resolve(period: str, compare: str, today: date, *, custom: tuple[date, date] | None = None,
-            grain: str = "auto") -> Selection:
-    if compare not in COMPARISONS:
+            compare_custom: tuple[date, date] | None = None, grain: str = "auto") -> Selection:
+    normalized = COMPARISON_ALIASES.get(compare, compare)
+    if normalized not in COMPARISONS:
         raise PeriodError(M("period.unknown_compare", compare=compare))
     current = current_range(period, today, custom)
-    previous = previous_range(period, current, compare)
-    return Selection(period, current, compare, previous, current.end >= today,
+    if normalized == "custom":
+        previous = custom_comparison_range(compare_custom)
+    else:
+        previous = previous_range(period, current, normalized)
+    return Selection(period, current, normalized, previous, current.end >= today,
                      auto_grain(current) if grain == "auto" else grain)
 
 

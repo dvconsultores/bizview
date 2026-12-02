@@ -1,9 +1,9 @@
-import { lazy, Suspense, type ReactElement } from "react";
-import { Route, Routes } from "react-router";
+import { lazy, Suspense, useEffect, useRef, type ReactElement } from "react";
+import { Route, Routes, useLocation } from "react-router";
 import { AuthProvider, RequireAdmin, RequireAuth, RequireSuperuser } from "./auth/AuthContext";
 import { AppShell } from "./components/AppShell";
 import { ToastProvider } from "./components/Toast";
-import { BrandingProvider } from "./config/BrandingContext";
+import { BrandingProvider, useBrandingRefresh } from "./config/BrandingContext";
 import { ReauthProvider } from "./components/ReauthDialog";
 import { ViewHost } from "./components/ViewHost";
 import { AdminHome } from "./pages/admin/AdminHome";
@@ -45,6 +45,22 @@ const ProjectHistory = lazy(() =>
   import("./pages/projects/ProjectHistory").then((m) => ({ default: m.ProjectHistory })));
 const lazyPage = (page: ReactElement) => <Suspense fallback={null}>{page}</Suspense>;
 
+/** Feature 066: a logo changed elsewhere reaches an open session on its next navigation, without a
+ * full reload. The first render is skipped — the provider is already fetching the document. */
+function BrandingRouteRefresh() {
+  const location = useLocation();
+  const refresh = useBrandingRefresh();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    void refresh();
+  }, [location.pathname, refresh]);
+  return null;
+}
+
 export function App() {
   return (
     <BrandingProvider>
@@ -54,6 +70,7 @@ export function App() {
             <LocaleProvider>
               <ReauthProvider>
               <ViewHost>
+                <BrandingRouteRefresh />
                 <Routes>
                   <Route path="/ingresar" element={<SignIn />} />
                   {/* Feature 018: public, read-only shared dashboard (outside the authenticated shell). */}

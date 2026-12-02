@@ -53,6 +53,19 @@ def test_preferences_locale_es_then_theme_dark(user):
     assert data['theme'] == 'dark'
 
 
+def test_preferences_text_size_and_reset(user):
+    c = signed_in('user@example.com')
+    resp = c.patch('/api/me/preferences', json={'text_size': 'normal'})
+    assert resp.status_code == 200
+    assert resp.json()['text_size'] == 'normal'
+    assert c.get('/api/me').json()['text_size'] == 'normal'
+
+    # `null` is «Predeterminado»: the report, then the installation.
+    resp = c.patch('/api/me/preferences', json={'text_size': None})
+    assert resp.status_code == 200
+    assert c.get('/api/me').json()['text_size'] is None
+
+
 def test_preferences_locale_none(user):
     c = signed_in('user@example.com')
     resp = c.patch('/api/me/preferences', json={'locale': None})

@@ -73,7 +73,11 @@ def update_preferences(body: PreferencesIn, auth: Auth = Depends(auth_allow_temp
         auth.user.theme = body.theme
     if 'locale' in fields:
         auth.user.locale = body.locale
-    return {"theme": auth.user.theme, "locale": auth.user.locale}
+    if 'text_size' in fields:
+        # Feature 065: a viewer's own step, across dashboards; NULL follows the report/installation.
+        auth.user.text_size = body.text_size
+    return {"theme": auth.user.theme, "locale": auth.user.locale,
+            "text_size": auth.user.text_size}
 
 
 # --- own two-step sign-in (feature 004, FR-018); every change needs step-up ------------------

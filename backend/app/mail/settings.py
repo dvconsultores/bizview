@@ -45,8 +45,14 @@ def status(settings: Settings | None = None) -> dict:
     }
 
 
-def deliver_test(to: str, *, base_url: str | None = None) -> str | None:
-    """Send the test email to `to`; None on success, else the sanitized MailError code."""
+def deliver_test(to: str, *, base_url: str | None = None, db=None) -> str | None:
+    """Send the test email to `to`; None on success, else the sanitized MailError code.
+
+    `db` (feature 066) lets the message carry the installation's uploaded logo; without a session
+    the test mail keeps the environment's `LOGO_URL` behaviour.
+    """
+    from app.services import branding
+
     settings = get_settings()
     if not settings.email_enabled:
         return "not_configured"
@@ -63,7 +69,8 @@ def deliver_test(to: str, *, base_url: str | None = None) -> str | None:
         link_url=None,
         link_expires=None,
         attachment=None,
-        logo_url=mail_send.logo_src(settings.logo_url, base_url),
+        logo_url=(branding.mail_logo(db, base_url) if db is not None
+                  else mail_send.logo_src(settings.logo_url, base_url)),
     )
     try:
         mail_send.deliver(cfg, msg)

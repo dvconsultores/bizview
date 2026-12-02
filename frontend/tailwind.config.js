@@ -57,6 +57,15 @@ export default {
         card: "var(--shadow-card)",
         raised: "var(--shadow-raised)",
       },
+      // Feature 065: the report type scale is a design-system token, not a per-component size.
+      fontSize: {
+        "card-title": ["var(--text-card-title)", { lineHeight: "1.35" }],
+        "kpi-value": ["var(--text-kpi-value)", { lineHeight: "1.05" }],
+        "kpi-label": ["var(--text-kpi-label)", { lineHeight: "1.45" }],
+        "delta": ["var(--text-delta)", { lineHeight: "1.2" }],
+      },
+      // Feature 065: a value chip is above every card and its dialog, below nothing but a toast.
+      zIndex: { overlay: "var(--z-overlay)" },
       minHeight: { tap: "44px" },
       minWidth: { tap: "44px" },
     },

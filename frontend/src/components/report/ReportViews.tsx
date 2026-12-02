@@ -12,7 +12,7 @@ import { LayoutRenderer } from "./LayoutRenderer";
 import { RankingTable } from "./RankingTable";
 import { TrendChart } from "./TrendChart";
 import type { LayoutParamsWiring } from "./LayoutBlocks";
-import type { CrossFilterState } from "./crossFilter";
+import { cardCrossFilter, type CrossFilterState } from "./crossFilter";
 
 /** Feature 056: the id a default view card uses for `?ampliar=`; a layout uses the component id. */
 export const VIEW_CARD_PREFIX = "view-";
@@ -31,17 +31,23 @@ interface CardProps {
   maximized?: boolean;
 }
 
-/** Feature 063: a default card keeps its own dimension while it is cross-filtered. */
+/** Feature 063: a default card keeps its own dimension while it is cross-filtered.
+ *
+ * 063b: the payload carries a source view only for the card that was clicked, and the engine drops
+ * every dimension that card owns, so the first source view this view has is the right one. */
 export function sourceView(view: ReportView, data: ReportData, crossFilter?: CrossFilterState): ReportView {
-  if (!crossFilter?.enabled) return view;
-  const dims = Object.keys(crossFilter.filters);
+  if (!crossFilter?.enabled || !view.id) return view;
   const used = view.type === "ranking"
     ? [view.dimension]
     : view.type === "table"
       ? view.columns.filter((column) => column.kind === "dimension").map((column) => column.id)
       : [];
-  const dimension = dims.find((dim) => used.includes(dim));
-  return (dimension && view.id && data.source_views?.[dimension]?.[view.id]) || view;
+  for (const dimension of Object.keys(crossFilter.filters)) {
+    if (!used.includes(dimension)) continue;
+    const source = data.source_views?.[dimension]?.[view.id];
+    if (source) return source;
+  }
+  return view;
 }
 
 /** One payload view as a card; `id` is what the full-screen dialog needs to find it again. */
@@ -50,6 +56,9 @@ function ViewCard({ index, view, card }: { index: number; view: ReportView; card
   const shown = sourceView(view, data, crossFilter);
   const compared = !!data.selection.previous;
   const id = `${VIEW_CARD_PREFIX}${index}`;
+  // Feature 063b: the card knows it is the one that was clicked, so only it is computed without
+  // its own dimension's filter.
+  const scoped = cardCrossFilter(crossFilter, id);
   const table = onViewAsTable && def.interactions?.data_table !== false && !shown.error && !shown.empty
     ? () => onViewAsTable(id) : undefined;
   const maximize = onMaximize ? () => onMaximize(id) : undefined;
@@ -70,14 +79,14 @@ function ViewCard({ index, view, card }: { index: number; view: ReportView; card
                     better={def.metrics[shown.metric]?.better ?? "higher"}
                     csvFileBase={kpiSize === "normal" ? csvBase : undefined}
                     onMaximize={maximize} onViewAsTable={table} maximized={maximized}
-                    crossFilter={crossFilter} />
+                    crossFilter={scoped} />
     );
   }
   return (
     <DataTable view={shown} currency={def.currency}
                csvFileBase={kpiSize === "normal" ? csvBase : undefined}
                onMaximize={maximize} onViewAsTable={table} maximized={maximized}
-               crossFilter={crossFilter} />
+               crossFilter={scoped} />
   );
 }
 
@@ -94,7 +103,6 @@ export function ReportViews({ data, def, kpiSize = "normal", csvBase, params, cr
         def={def}
         size={kpiSize}
         csvBase={kpiSize === "normal" ? csvBase : undefined}
-        problems={data.layout_problems}
         params={params}
         crossFilter={crossFilter}
         onMaximize={onMaximize}

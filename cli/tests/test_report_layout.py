@@ -440,17 +440,13 @@ def test_unknown_component_type(ws) -> None:
 # ------------------------------------------------------------------- avisos
 
 
-def test_pie_top_n_below_view_limit_warns(ws) -> None:
+def test_pie_top_n_below_view_limit_is_silent(ws) -> None:
+    """Feature 065: «Otros» is the exact remainder, so a small top_n is no longer a warning."""
     _with_view_ids(ws)
     layout = _web({"id": "categorias", "type": "pie", "view": "productos",
                    "category": "product", "value": "net_sales", "top_n": 2})
     _edit_report(ws, layout=layout)
-    result = validate.validate(ws)
-    assert result.ok is True                       # un aviso no rompe la validación
-    issue = _issue(result, "layout_chart_unsuitable", "/layout/web/components/0/top_n")
-    assert issue.level == "warning"
-    assert "top_n >= 4" in issue.message
-    assert {i.level for i in result.issues} == {"warning"}
+    assert validate.validate(ws).issues == []
 
 
 def test_pie_top_n_within_view_limit_is_silent(ws) -> None:
@@ -459,6 +455,85 @@ def test_pie_top_n_within_view_limit_is_silent(ws) -> None:
                    "category": "product", "value": "net_sales", "top_n": 6})
     _edit_report(ws, layout=layout)
     assert validate.validate(ws).issues == []
+
+
+def test_secondary_metric_is_accepted_on_a_chart(ws) -> None:
+    _with_view_ids(ws)
+    layout = _web({"id": "categorias", "type": "pie", "view": "productos",
+                   "category": "product", "value": "net_sales", "secondary": "orders",
+                   "top_n": 2})
+    _edit_report(ws, layout=layout)
+    assert validate.validate(ws).issues == []
+
+
+def test_secondary_equal_to_the_primary_is_refused(ws) -> None:
+    _with_view_ids(ws)
+    layout = _web({"id": "categorias", "type": "pie", "view": "productos",
+                   "category": "product", "value": "net_sales", "secondary": "net_sales"})
+    _edit_report(ws, layout=layout)
+    issue = _issue(validate.validate(ws), "layout_secondary_same",
+                   "/layout/web/components/0/secondary")
+    assert "repite la métrica principal" in issue.message
+
+
+def test_secondary_on_a_kpi_is_refused(ws) -> None:
+    _with_view_ids(ws)
+    _edit_report(ws, layout=_web(_kpi(secondary="orders")))
+    issue = _issue(validate.validate(ws), "layout_metric_not_allowed",
+                   "/layout/web/components/0/secondary")
+    assert "secondary solo vale" in issue.message
+
+
+def test_shares_only_on_a_table(ws) -> None:
+    _with_view_ids(ws, table=True)
+    _edit_report(ws, layout=_web({"id": "detalle", "type": "table", "view": "detalle",
+                                  "shares": True}))
+    assert validate.validate(ws).issues == []
+
+    _edit_report(ws, layout=_web({"id": "categorias", "type": "pie", "view": "productos",
+                                  "category": "product", "value": "net_sales", "shares": True}))
+    issue = _issue(validate.validate(ws), "layout_shares_not_allowed",
+                   "/layout/web/components/0/shares")
+    assert "shares solo vale en una tabla" in issue.message
+
+
+def test_ranking_view_metrics_are_checked(ws) -> None:
+    _with_view_ids(ws)
+    data = yaml.safe_load((ws / REPORT).read_text(encoding="utf-8"))
+    data["views"] = [
+        {"id": "productos", "type": "ranking", "dimension": "product",
+         "metrics": ["net_sales", "orders"]},
+    ]
+    _dump(ws, data)
+    assert validate.validate(ws).issues == []
+
+    data["views"] = [
+        {"id": "productos", "type": "ranking", "dimension": "product",
+         "metrics": ["net_sales", "fantasma"]},
+    ]
+    _dump(ws, data)
+    issue = _issue(validate.validate(ws), "view_metric_unknown", "/views/0/metrics")
+    assert "fantasma" in issue.message
+
+    data["views"] = [
+        {"id": "productos", "type": "ranking", "dimension": "product",
+         "metrics": ["net_sales", "net_sales"]},
+    ]
+    _dump(ws, data)
+    issue = _issue(validate.validate(ws), "view_metric_repeated", "/views/0")
+    assert "net_sales" in issue.message
+
+
+def test_ranking_secondary_equal_to_the_primary_is_refused(ws) -> None:
+    _with_view_ids(ws)
+    data = yaml.safe_load((ws / REPORT).read_text(encoding="utf-8"))
+    data["views"] = [
+        {"id": "productos", "type": "ranking", "dimension": "product", "metric": "net_sales",
+         "secondary": "net_sales"},
+    ]
+    _dump(ws, data)
+    issue = _issue(validate.validate(ws), "view_secondary_same", "/views/0")
+    assert "repite la métrica principal" in issue.message
 
 
 def test_line_over_unsorted_dimension_warns(ws) -> None:

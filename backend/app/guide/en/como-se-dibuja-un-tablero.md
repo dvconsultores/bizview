@@ -21,7 +21,8 @@ Anyone who reads the dashboard; the **Superuser** is the one who fixes it.
    becomes two inclusive dates in the installation's time zone, not the browser's.
 4. Queries. Each view becomes one aggregation per period. The comparison is a second run over the
    previous range, paired by key. `formula` metrics are computed afterwards, and a zero base gives
-   null, not an error.
+   null, not an error. The selection's total travels with the view, so every percentage divides by
+   it: a pie's "others" is the exact remainder, not the rows the limit left out.
 5. Cache. The selection and the last load of the integrations make the key: if nothing changed,
    the answer arrives without recomputing and the screen sees it through the `ETag`.
 6. Drawing. With `layout.web` each component binds to a view by its id; without a layout one card
@@ -30,6 +31,8 @@ Anyone who reads the dashboard; the **Superuser** is the one who fixes it.
 ## Options
 
 - Enlarge opens a card full screen and makes it shareable as `?ampliar=<id>`.
+- A card can show two metrics at once: amount and units in the legend, the value chip and the
+  card's table, each with its share of the total.
 - Auto-refresh asks for the data version and reloads when the integration brings something new.
 - A report with `materialize: daily` reads the day's rollup and says so on the card.
 

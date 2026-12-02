@@ -21,6 +21,7 @@ import {
   type ReportSelection,
 } from "../../lib/reportQuery";
 import { useT } from "../../i18n";
+import { comparisonLabel } from "../../lib/comparison";
 import { localized } from "../../lib/labels";
 import { Button } from "../Button";
 import { Input } from "../Input";
@@ -64,6 +65,8 @@ export function ParamsForm({
   const lastAppliedKeyRef = useRef(selectionQuery(applied, def));
   const fromInputRef = useRef<HTMLInputElement>(null);
   const toInputRef = useRef<HTMLInputElement>(null);
+  const compareFromInputRef = useRef<HTMLInputElement>(null);
+  const compareToInputRef = useRef<HTMLInputElement>(null);
   const filtersSectionId = useId();
 
   useEffect(() => {
@@ -139,7 +142,13 @@ export function ParamsForm({
   };
 
   const handleCompareChange = (nextCompare: CompareMode) => {
-    setDraft((prev) => ({ ...prev, compare: nextCompare }));
+    setDraft((prev) => ({
+      ...prev,
+      compare: nextCompare,
+      // Feature 065: the custom comparison keeps its dates while it is selected.
+      compareFrom: nextCompare === "custom" ? prev.compareFrom : "",
+      compareTo: nextCompare === "custom" ? prev.compareTo : "",
+    }));
   };
 
   const handleFilterChange = (filterId: string, values: string[]) => {
@@ -155,6 +164,10 @@ export function ParamsForm({
         fromInputRef.current?.focus();
       } else if (validationErrors.to) {
         toInputRef.current?.focus();
+      } else if (validationErrors.compareFrom) {
+        compareFromInputRef.current?.focus();
+      } else if (validationErrors.compareTo) {
+        compareToInputRef.current?.focus();
       }
       return;
     }
@@ -248,6 +261,33 @@ export function ParamsForm({
             </div>
           )}
 
+          {section !== "filters" && draft.compare === "custom" && (
+            <div className="mt-4 grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 max-sm:order-4 max-sm:col-span-full max-sm:mt-0">
+              <Input
+                ref={compareFromInputRef}
+                label={t.reportParams.compareFrom}
+                type="date"
+                required
+                value={draft.compareFrom ?? ""}
+                max={draft.compareTo || undefined}
+                error={errors.compareFrom}
+                className="min-w-0"
+                onChange={(e) => setDraft((prev) => ({ ...prev, compareFrom: e.target.value }))}
+              />
+              <Input
+                ref={compareToInputRef}
+                label={t.reportParams.compareTo}
+                type="date"
+                required
+                value={draft.compareTo ?? ""}
+                min={draft.compareFrom || undefined}
+                error={errors.compareTo}
+                className="min-w-0"
+                onChange={(e) => setDraft((prev) => ({ ...prev, compareTo: e.target.value }))}
+              />
+            </div>
+          )}
+
           {section !== "filters" && draft.period === "custom" && (
             <div className="mt-4 grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 max-sm:order-3 max-sm:col-span-full max-sm:mt-0">
               <Input
@@ -288,7 +328,10 @@ export function ParamsForm({
                   >
                     {compareOptions.map((compare) => (
                       <option key={compare} value={compare}>
-                        {compareLabels[compare] ?? compare}
+                        {comparisonLabel(compareLabels, compare, draft.period, {
+                          quarter: t.reportParams.compareSameQuarter,
+                          month: t.reportParams.compareSameMonth,
+                        })}
                       </option>
                     ))}
                   </Select>

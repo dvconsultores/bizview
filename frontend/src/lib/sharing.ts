@@ -16,6 +16,10 @@ export function selectionPayload(
     if (s.from) payload.from = s.from;
     if (s.to) payload.to = s.to;
   }
+  if (s.compare === "custom") {
+    if (s.compareFrom) payload.compare_from = s.compareFrom;
+    if (s.compareTo) payload.compare_to = s.compareTo;
+  }
   for (const [id, values] of Object.entries(s.filters)) {
     if (values.length > 0) payload[`filter.${id}`] = values;
   }

@@ -166,7 +166,8 @@ The browser asks for the definition (`GET /api/reports/{id}`) and the data, then
   draws the 12-column grid and each component binds to a view **by id** (`resolveView`), with
   `metric`, `x`/`series`, `category`/`value` choosing what that component reads from it. Span,
   minimum height and theme tokens are the layout contract (026); validation warnings travel in
-  `layout_problems` (`engine/report.py`) and are shown as a quiet note, never as a failure;
+  `layout_problems` (`engine/report.py`) only to a caller who can edit the project, and the
+  dashboard never prints them (063b);
 - **no layout**: one default card per view, in payload order, each type with its own card.
 
 Numbers are formatted **in the browser**: `format:` (`number`, `integer`, `currency`, `percent`) and
@@ -181,14 +182,20 @@ card, `ampliar=<component id>` ([reportQuery.ts](../frontend/src/lib/reportQuery
 ignores `ampliar`, so a shared link cannot leave a wall screen stuck in a dialog.
 
 
-## Cross-filter (feature 063)
+## Cross-filter (feature 063, convergence 063b)
 
 A click on a mark becomes an ordinary `filter.<dimension>=<value>` query parameter; the engine sees
-it in `selection` and every view is aggregated with it. For the view that owns the active dimension
-the payload also carries `source_views[dimension][view id]`, computed with every filter **except**
-that dimension, so the chart keeps all its marks and highlights the chosen one. A component with
-`cross_filter: ignore` reads `ignore_views[view id]` instead. A dimension may declare
-`key: <sql>`; the filter uses it and the view still shows `sql`.
+it in `selection` and every view is aggregated with it. A plain click **accumulates**: another value
+of the same dimension joins the selection (`IN`) and a value of another dimension opens a second
+filter (`AND`); `interactions.cross_filter_mode: replace` restores the single-selection click. A
+dimension may declare `key: <sql>`; the filter uses it and the view still shows `sql`.
+
+Only the card that was clicked keeps its unfiltered-by-own-dimension data. The data request names it
+as `source.<dimension>=<component id>`, so the payload carries `source_views[dimension][view id]`
+computed with every filter **except the dimensions that card owns**; every other card — including
+another card on the same dimension — receives the filtered view. The parameter is not part of the
+shared URL: a reload or a share link carries no `source.`, so all cards are filtered and the chips
+show the state. A component with `cross_filter: ignore` reads `ignore_views[view id]` instead.
 
 ## View as table (feature 064)
 
@@ -197,6 +204,71 @@ no request. `?tabla=<component id>` names it, alone or beside `ampliar`. **View 
 the same selection with `full=1`, which lifts the ranking/table `limit` to 1,000 and sets
 `truncated` on the views, under a cache key of its own (`<selection hash>:full`). The model lives in
 [dataTable.ts](../frontend/src/lib/dataTable.ts); the dialog reuses `CardDialog` and its focus trap.
+
+## Honest shares (feature 065)
+
+Every percentage a `ranking` or `table` card shows is a share of the **grand total of the filtered
+selection**, not of the rows that fit: the payload carries `total` — one value per metric — and
+`previous_total` when a comparison runs. A `limit` truncates the rows, never the denominator, and a
+cross-filter moves the total with the filter.
+
+A `pie` or `donut` with `top_n` groups the rest into «Otros» by subtraction, never by adding
+truncated rows: `Otros = total − sum(top_n)`. There is no «Otros» when that remainder is ≤ 0, a
+negative category stays out of the ring and is listed under the legend, and the slices and the
+legend divide by the same `total`. `top_n` therefore no longer needs a view `limit` big enough, and
+the old `layout_chart_unsuitable` warning for `top_n < limit` is gone. A `total` of zero or null
+gives a `null` share, never `Infinity` or `NaN`.
+
+## Dual metrics on a card (feature 065)
+
+A `ranking` view declares its second metric as `metrics: [primary, secondary]` (or `metric:` plus
+`secondary:`); a `pie`, `donut`, `bar` or `asset` component — and a `chart` or `table` block of the
+PDF — declares `secondary:` and reads that pair from its view. The card keeps drawing the primary
+geometry: the secondary is a text companion, and the legend row, the value chip, «Ver como tabla»
+and the PDF legend read `<primary value> (<share> %) · <secondary value> (<share> %)`. The payload
+already carries both values and both shares for each row (`secondary_value`, `secondary_share`), so
+the second number costs no extra request, and the validator accepts `secondary` only on those four
+web component types and the PDF `chart`/`table` blocks.
+
+## Share columns in a table (feature 065)
+
+`shares: true` on a `table` component or PDF table block adds a `%` column after each additive
+metric — a `sql` aggregate, not a `formula` — and the totals row prints 100 % on those columns.
+Every header sorts on click (ascending, descending, then the declared order); `sort:` is only the
+initial order. The dialog and the PDF build the same table from the payload's `total` and
+`columns[].additive`, with no new query.
+
+## Drawing fixes (feature 065)
+
+The drawing fixes read one set of tokens (`frontend/src/index.css`, exposed by
+`frontend/tailwind.config.js`): `--text-card-title` is `1.125rem` and `1.25rem` from 1024 px
+(`text-lg` → `text-xl`), `--text-kpi-value` is `clamp(32px, 3vw, 56px)`, and the KPI label and
+comparison row read `--text-kpi-label` and `--text-kpi-compare` (18 px at `grande`, `600` from
+`--weight-kpi-label`). A horizontal bar chart uses a `clamp(12px, …, 28px)` band and a
+plot of `rows × band + gaps`, capped by the card, so few categories never stretch it; the value chip
+renders through a portal on `document.body` (or into the maximized dialog) at `--z-overlay: 60`, so
+an `overflow: hidden` card cannot clip it.
+
+## Dashboard text size (feature 065)
+
+The report area carries one `data-text-size` attribute — `normal`, `grande` or `muy_grande` — and the
+tokens below hang off it (`frontend/src/index.css`), so cards, charts, tables and the maximized
+dialog all follow the same step. `grande` is the product's default and the scale the base feature
+drew; `normal` is the pre-feature scale; `muy_grande` is one step above.
+
+| Step | KPI label and comparison row | Card and chart title | Chart axis / legend |
+|---|---|---|---|
+| `normal` | 13 px, medium | `1.125rem` (`text-lg`) | 11 px / `0.875rem` |
+| `grande` | 18 px, semibold | `1.125rem`, `1.25rem` from 1024 px (`text-lg` → `text-xl`) | 11 px / `0.875rem` |
+| `muy_grande` | 22 px, semibold | `1.5rem` (`text-2xl`) | 13 px / `1rem` |
+
+The KPI value is `clamp(32px, 3vw, 56px)` at every step, and the comparison row's «antes …» figure
+is ink and tabular, so it aligns with the delta badge. On phones below 480 px a step clamps one
+level down — `grande` draws the `normal` sizes and `muy_grande` the `grande` ones — so a 360 px card
+never overflows; `normal` is the floor. The report's `appearance.text_size` resolves over the
+installation's setting, and the viewer's own choice in Parámetros over both. The PDF is drawn
+server-side and is unaffected, and a share link or widget keeps the report's step because neither
+carries the viewer's choice.
 
 ## 6. Freshness — when the numbers change
 
@@ -232,7 +304,8 @@ the run is recorded, and the next request sees a new run id and recomputes. Noth
 - **A card shows an error with a reference** — that view failed and the others did not; the
   reference ties the card to its lines in the server log (`render_reference`).
 - **The dashboard looks different from the YAML** — validation downgraded part of the layout; the
-  notes above the grid say which component and why (`layout_problems`).
+  project editor's **Problems** panel says which component and why. The dashboard does not print
+  those warnings (063b).
 - **The numbers are old** — look at the integration's last run: its id is part of `data_version`.
 
 ## Related

@@ -173,7 +173,7 @@ El navegador pide la definición (`GET /api/reports/{id}`) y los datos, y despu�
   12 columnas y cada componente se ata a una vista **por id** (`resolveView`), con `metric`,
   `x`/`series`, `category`/`value` eligiendo qué lee de ella. El span, la altura mínima y los tokens
   del tema son el contrato del layout (026); los avisos de validación viajan en `layout_problems`
-  (`engine/report.py`) y se muestran como una nota discreta, nunca como un fallo;
+  (`engine/report.py`) solo a quien puede editar el proyecto, y el tablero nunca los imprime (063b);
 - **sin layout**: una tarjeta por defecto por vista, en el orden del payload, cada tipo con la suya.
 
 Los números se formatean **en el navegador**: `format:` (`number`, `integer`, `currency`, `percent`)
@@ -189,14 +189,21 @@ modo TV ignora `ampliar`, así que un enlace compartido no puede dejar un televi
 diálogo.
 
 
-## Cross-filter (feature 063)
+## Cross-filter (feature 063, convergencia 063b)
 
 Un clic en una marca se convierte en un parámetro normal `filter.<dimension>=<valor>`; el motor lo ve
-en `selection` y todas las vistas se agregan con él. Para la vista dueña de la dimensión activa el
-payload lleva además `source_views[dimension][view id]`, calculada con todos los filtros **menos** esa
-dimensión, para que el gráfico conserve todas sus marcas y resalte la elegida. Un componente con
-`cross_filter: ignore` lee `ignore_views[view id]`. Una dimensión puede declarar `key: <sql>`; el
-filtro lo usa y la vista sigue mostrando `sql`.
+en `selection` y todas las vistas se agregan con él. Un clic normal **acumula**: otro valor de la misma
+dimensión se suma a la selección (`IN`) y un valor de otra dimensión abre un segundo filtro (`AND`);
+`interactions.cross_filter_mode: replace` recupera el clic de selección única. Una dimensión puede
+declarar `key: <sql>`; el filtro lo usa y la vista sigue mostrando `sql`.
+
+Solo la tarjeta donde se pulsó conserva sus datos sin filtrar por su propia dimensión. La petición de
+datos la nombra con `source.<dimension>=<id del componente>`, así que el payload lleva
+`source_views[dimension][view id]`, calculada con todos los filtros **menos las dimensiones de esa
+tarjeta**; todas las demás tarjetas —incluida otra de la misma dimensión— reciben la vista filtrada. El
+parámetro no forma parte de la URL compartida: al recargar o abrir un enlace no hay `source.`, así que
+todas las tarjetas se filtran y los chips muestran el estado. Un componente con `cross_filter: ignore`
+lee `ignore_views[view id]`.
 
 ## Ver como tabla (feature 064)
 
@@ -206,6 +213,74 @@ las filas** pide la misma selección con `full=1`, que eleva el `limit` de ranki
 marca `truncated` en las vistas, bajo una clave de caché propia (`<hash de selección>:full`). El
 modelo vive en [dataTable.ts](../../frontend/src/lib/dataTable.ts); el diálogo reutiliza `CardDialog`
 y su trampa de foco.
+
+## Porcentajes honestos (feature 065)
+
+Cada porcentaje que muestra una tarjeta `ranking` o `table` es una participación sobre el **total
+general de la selección filtrada**, no sobre las filas que caben: el payload lleva `total` — un valor
+por métrica — y `previous_total` cuando corre una comparación. Un `limit` recorta las filas, nunca el
+denominador, y un cross-filter mueve el total con el filtro.
+
+Un `pie` o `donut` con `top_n` agrupa el resto en «Otros» por resta, nunca sumando filas truncadas:
+`Otros = total − sum(top_n)`. No hay «Otros» cuando ese resto es ≤ 0, una categoría negativa queda
+fuera del anillo y se lista bajo la leyenda, y las porciones y la leyenda dividen por el mismo
+`total`. Por eso `top_n` ya no necesita un `limit` de la vista lo bastante grande, y el viejo aviso
+`layout_chart_unsuitable` por `top_n < limit` desapareció. Un `total` de cero o nulo da una
+participación `null`, nunca `Infinity` ni `NaN`.
+
+## Dos métricas en una tarjeta (feature 065)
+
+Una vista `ranking` declara su segunda métrica como `metrics: [principal, secundaria]` (o `metric:`
+más `secondary:`); un componente `pie`, `donut`, `bar` o `asset` — y un bloque `chart` o `table` del
+PDF — declara `secondary:` y lee ese par de su vista. La tarjeta sigue dibujando la geometría
+principal: la secundaria es un acompañante de texto, y la fila de la leyenda, el chip de valor, «Ver
+como tabla» y la leyenda del PDF dicen `<valor principal> (<participación> %) · <valor secundario>
+(<participación> %)`. El payload ya lleva los dos valores y las dos participaciones de cada fila
+(`secondary_value`, `secondary_share`), así que la segunda cifra no cuesta otra petición, y el
+validador solo admite `secondary` en esos cuatro tipos de componente web y en los bloques
+`chart`/`table` del PDF.
+
+## Columnas de participación en una tabla (feature 065)
+
+`shares: true` en un componente `table` o en un bloque de tabla del PDF añade una columna `%` tras
+cada métrica aditiva — un agregado `sql`, no una `formula` — y la fila de totales imprime 100 % en
+esas columnas. Cada cabecera ordena al pulsarla (ascendente, descendente y luego el orden
+declarado); `sort:` es solo el orden inicial. El diálogo y el PDF construyen la misma tabla con el
+`total` y `columns[].additive` del payload, sin ninguna consulta nueva.
+
+## Ajustes de dibujo (feature 065)
+
+Los arreglos de dibujo leen un solo juego de tokens (`frontend/src/index.css`, expuestos por
+`frontend/tailwind.config.js`): `--text-card-title` vale `1.125rem` y `1.25rem` desde 1024 px
+(`text-lg` → `text-xl`), `--text-kpi-value` es `clamp(32px, 3vw, 56px)`, y la etiqueta del KPI y la
+fila de comparación leen `--text-kpi-label` y `--text-kpi-compare` (18 px en `grande`, `600` desde
+`--weight-kpi-label`). Un gráfico de barras horizontales usa una banda `clamp(12px, …, 28px)` y un
+área de `rows × band + gaps`, acotada por la tarjeta, así que pocas categorías nunca la estiran; el
+chip de valor se dibuja en un portal sobre `document.body` (o dentro del diálogo maximizado) con
+`--z-overlay: 60`, así que una tarjeta con `overflow: hidden` no puede recortarlo.
+
+## Tamaño de texto del tablero (feature 065)
+
+El área del reporte lleva un solo atributo `data-text-size` — `normal`, `grande` o `muy_grande` — y
+los tokens de abajo cuelgan de él (`frontend/src/index.css`), así que las tarjetas, los gráficos, las
+tablas y el diálogo maximizado siguen el mismo paso. `grande` es el valor por defecto del producto y
+la escala que dibujó la funcionalidad base; `normal` es la escala anterior; `muy_grande` es un paso
+por encima.
+
+| Paso | Etiqueta del KPI y fila de comparación | Título de tarjeta y de gráfico | Eje / leyenda del gráfico |
+|---|---|---|---|
+| `normal` | 13 px, medium | `1.125rem` (`text-lg`) | 11 px / `0.875rem` |
+| `grande` | 18 px, semibold | `1.125rem`, y `1.25rem` desde 1024 px (`text-lg` → `text-xl`) | 11 px / `0.875rem` |
+| `muy_grande` | 22 px, semibold | `1.5rem` (`text-2xl`) | 13 px / `1rem` |
+
+El valor del KPI es `clamp(32px, 3vw, 56px)` en todos los pasos, y la cifra «antes …» de la fila de
+comparación va en tinta y con cifras tabulares, así que se alinea con la píldora de variación. En
+teléfonos por debajo de 480 px el paso se recorta uno hacia abajo — `grande` dibuja los tamaños de
+`normal` y `muy_grande` los de `grande` — así que una tarjeta de 360 px nunca desborda; `normal` es
+el suelo. El `appearance.text_size` del reporte se resuelve sobre el valor de la instalación, y la
+elección del lector en Parámetros sobre ambos. El PDF se dibuja en el servidor y no cambia, y un
+enlace compartido o un widget conservan el paso del reporte porque ninguno lleva la elección del
+lector.
 
 ## 6. Frescura — cuándo cambian los números
 
@@ -241,8 +316,9 @@ corrida nuevo y recalcula. Nada más caduca.
   conjuntos vacíos cuando lo está el conjunto entero (`_empty_refs`).
 - **Una tarjeta muestra un error con una referencia** — esa vista falló y las demás no; la
   referencia ata la tarjeta con sus líneas en el registro del servidor (`render_reference`).
-- **El tablero se ve distinto del YAML** — la validación rebajó parte del layout; las notas sobre la
-  rejilla dicen qué componente y por qué (`layout_problems`).
+- **El tablero se ve distinto del YAML** — la validación rebajó parte del layout; el panel
+  **Problemas** del editor de proyecto dice qué componente y por qué. El tablero no imprime esos
+  avisos (063b).
 - **Los números están viejos** — mira la última corrida de la integración: su id es parte de
   `data_version`.
 

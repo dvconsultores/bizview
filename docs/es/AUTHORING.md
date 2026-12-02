@@ -260,18 +260,28 @@ images:
   del lector nunca llama al tercero.
 - Sin archivo, o con `fallback: none`, la tarjeta dibuja la inicial y un color de la paleta.
 
-## Filtrar haciendo clic (feature 063)
+## Filtrar haciendo clic (feature 063, convergencia 063b)
 
 Cualquier marca que represente **un valor de una dimensión** filtra el tablero al pulsarla: barra,
 porción, fila de ranking, celda de una columna de dimensión o tarjeta de `asset`. El filtro es el
 mismo de la hoja Filtros (`filter.<dimension>=<valor>`), así que la URL, el PDF/CSV y el correo lo
-conservan. Pulsar el mismo valor lo quita; un valor de otra dimensión reemplaza el filtro anterior;
-Ctrl/Cmd-clic añade otro valor de la misma dimensión (`IN`) o combina dimensiones (AND). «Otros», los totales y la tendencia
-no se pulsan.
+conservan.
+
+Un clic normal **acumula** (el comportamiento por defecto desde 063b): otro valor de la misma
+dimensión se suma a la selección (`IN`), un valor de otra dimensión abre un segundo filtro (`AND`) y
+pulsar un valor ya elegido quita solo ese valor. Ctrl/Cmd-clic y la pulsación larga son el mismo
+gesto. `cross_filter_mode: replace` recupera el clic de selección única de 063, en el que un valor de
+otra dimensión reemplazaba el anterior.
+
+Solo la tarjeta donde se pulsó conserva sus datos sin filtrar por su propia dimensión (resalta las
+marcas elegidas y atenúa el resto); **todas las demás tarjetas se filtran**, incluida otra tarjeta de
+la misma dimensión. La fila de chips muestra el estado y **Limpiar** quita todos los filtros. «Otros»,
+los totales y la tendencia no se pulsan.
 
 ```yaml
 interactions:
   cross_filter: true          # por defecto; false apaga el clic en todo el reporte
+  cross_filter_mode: add      # por defecto; replace = un clic normal sustituye la selección
 
 layout:
   web:
@@ -290,6 +300,8 @@ dimensions:
 - `cross_filter: false` deja ese componente inerte.
 - `cross_filter: ignore` lo mantiene fuera del cross-filter: sigue mostrando el total de la compañía.
 - Una dimensión es filtrable aunque no esté en `filters:`; esa lista solo decide qué ofrece la hoja.
+- La tarjeta de origen es por dimensión: sigue al último clic en esa dimensión. Al recargar o abrir un
+  enlace compartido no hay tarjeta de origen, así que todas se filtran y los chips muestran el estado.
 - Un id que no es una dimensión del reporte se rechaza con 422.
 
 ## Ver los datos como tabla (feature 064)
@@ -314,6 +326,86 @@ layout:
 - `data_table: false` oculta el elemento del menú, el icono, el doble clic y `T` en ese componente.
 - Los enlaces compartidos conservan la tabla; Copiar y CSV se ocultan cuando el reporte desactiva la
   exportación.
+
+## Una segunda métrica en la misma tarjeta (feature 065)
+
+Una vista `ranking` dibuja una métrica por defecto. `metric:` sigue siendo válido y sigue nombrando
+la métrica principal — la que ordena las filas y la única geometría que dibuja la tarjeta. La vista
+también acepta `metrics: [<principal>, <secundaria>]` (como máximo dos). `secondary: <id de métrica>`
+es esa misma segunda métrica para una vista escrita con `metric:`. Un `secondary` igual a la
+principal se rechaza.
+
+```yaml
+views:
+  - {id: ranking, type: ranking, dimension: symbol, metrics: [market_cap, volume_24h], limit: 10}
+layout:
+  web:
+    components:
+      - {id: cartera, type: donut, view: ranking, category: symbol, value: market_cap, secondary: volume_24h}
+```
+
+Un componente `pie`, `donut`, `bar` o `asset` — y un bloque `chart` o `table` del PDF — acepta el
+mismo `secondary: <id de métrica>`. La tarjeta sigue dibujando la métrica principal; la secundaria es
+un acompañante de texto en la leyenda, el chip de valor, «Ver como tabla» y la leyenda del PDF,
+escrito como `<valor principal> (<participación> %) · <valor secundario> (<participación> %)`. El
+payload lleva las dos métricas y las dos participaciones por fila (`secondary_value`,
+`secondary_share`), más `total` por métrica — y `previous_total` cuando corre una comparación. El
+`total` es la selección filtrada, así que un `limit` o un cross-filter cambian las filas, nunca el
+denominador.
+
+## Columnas de participación en una tabla (feature 065)
+
+Un componente `table` o un bloque de tabla del PDF acepta `shares: true`: una columna `%` sigue a
+cada métrica aditiva (`sql`), su cabecera ordena al pulsarla y la fila de totales imprime 100 %. Una
+métrica `formula` no lleva columna de participación. Cada cabecera ordena ascendente, descendente y
+luego el orden declarado; `sort:` solo fija el inicial.
+
+```yaml
+views:
+  - {id: detalle, type: table, dimensions: [symbol], metrics: [market_cap, volume_24h]}
+layout:
+  web:
+    components:
+      - {id: detalle, type: table, view: detalle, shares: true, totals: true}
+```
+
+## Comparar con otro periodo (feature 065)
+
+`compare.allowed` y `compare.default` aceptan `none`, `previous_period`, `previous_year`,
+`same_period_previous_year` y `custom`. `same_period_previous_year` es la redacción explícita de
+`previous_year` — el camino del motor es el mismo — y Parámetros la etiqueta «Mismo trimestre del
+año anterior» o «Mismo mes del año anterior» cuando el periodo es un trimestre o un mes.
+
+`custom` añade **Comparar con → Rango personalizado**: el lector elige dos fechas y la URL lleva
+`compare_from` y `compare_to`. Las cifras, los rankings y las tablas muestran `Anterior` de ese
+rango; cuando no tiene datos, la cifra dice «Sin datos en el período de comparación» en lugar de una
+variación.
+
+```yaml
+periods: {default: qtd, allowed: [qtd, mtd, ytd]}
+compare:
+  default: same_period_previous_year
+  allowed: [previous_period, same_period_previous_year, custom]
+```
+
+## Tamaño de texto del tablero (feature 065)
+
+La escala de texto del tablero son tres pasos con nombre, nunca un tamaño libre: `normal` (la escala
+que el producto tenía antes de esta funcionalidad), `grande` (la de por defecto) y `muy_grande` (un
+paso por encima). Un reporte fija el suyo con `appearance.text_size`; el esquema valida el enum.
+
+```yaml
+appearance:
+  text_size: grande        # normal | grande | muy_grande
+```
+
+La instalación fija el valor por defecto en **Administración → Apariencia**, «Tamaño de texto de los
+tableros»; el `appearance.text_size` de un reporte lo sustituye, y el lector puede sustituir ambos
+en **Parámetros → «Tamaño de texto»** (Predeterminado / Normal / Grande / Muy grande). La elección
+del lector se guarda en su cuenta para todos los tableros, sobrevive entre sesiones y
+«Predeterminado» vuelve al paso del reporte — o al de la instalación cuando el reporte no declara
+ninguno. No es un parámetro de la URL: un enlace compartido, un widget y el PDF se resuelven sin el
+lector, así que conservan el paso que definen el reporte y la instalación.
 
 ## 6. Validar
 

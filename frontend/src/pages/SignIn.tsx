@@ -9,6 +9,7 @@ import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Input } from "../components/Input";
 import { LanguageSwitcher } from "../components/LanguageSwitcher";
+import { BrandText } from "../components/BrandText";
 import { Logo } from "../components/Logo";
 import { PasswordField } from "../components/PasswordField";
 import { useBranding } from "../config/BrandingContext";
@@ -29,7 +30,7 @@ function googleErrorMessage(code: string, t: Catalogue): string {
 export function SignIn() {
   const t = useT();
   const { user, loading, login, completeMfa, refresh, setUser } = useAuth();
-  const { product_name, organization_name, telegram_sign_in, google_auth } = useBranding();
+  const { telegram_sign_in, google_auth } = useBranding();
   const [searchParams] = useSearchParams();
   const next = searchParams.get("next");
   const googleErrorCode = searchParams.get("google_error");
@@ -106,12 +107,10 @@ export function SignIn() {
         <div className="relative mx-auto w-full max-w-md lg:mx-0">
           <div className="flex items-center gap-3 pt-3 lg:pt-0">
             <Logo inverted className="h-10 w-10 shrink-0 lg:h-12 lg:w-12" />
-            <div className="min-w-0">
-              <p className="truncate text-lg font-bold leading-tight lg:text-3xl">{product_name}</p>
-              {organization_name ? (
-                <p className="truncate text-xs text-on-primary lg:text-base">{organization_name}</p>
-              ) : null}
-            </div>
+            <BrandText
+              primaryClassName="text-lg font-bold leading-tight lg:text-3xl"
+              secondaryClassName="text-xs text-on-primary lg:text-base"
+            />
           </div>
           <p className="mt-2 hidden text-sm font-medium text-on-chrome [@media(min-height:600px)]:block lg:mt-10 lg:text-3xl lg:leading-tight">
             {t.signIn.heroTagline}

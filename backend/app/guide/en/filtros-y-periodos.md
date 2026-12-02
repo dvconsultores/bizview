@@ -15,7 +15,9 @@ Anyone with access to the dashboard.
    and the numbers stay visible while you change values.
 2. In **Period** choose, for example, **Today**, **Last 7 days**, **Month to date** or **Custom**
    with its **From** and **To** dates.
-3. In **Compare with** choose **No comparison**, **Previous period** or **Previous year**.
+3. In **Compare with** choose **No comparison**, **Previous period**, **Previous year** (with a
+   quarter or a month it reads **Same quarter last year** or **Same month last year**) or
+   **Custom range** with its **From (comparison)** and **To (comparison)** dates.
 4. In **Filters** choose one or more values; the list shows up to 200 matches and you can type
    to narrow it down.
 5. Changes apply by themselves, after a quarter-second pause; press **Done** to close the panel.
@@ -24,7 +26,10 @@ Anyone with access to the dashboard.
 
 - Each applied value appears as a chip under the title; its ✕ removes it. **Clear all** goes back
   to the start.
-- Filters and the period stay in the page address: sharing or reloading it keeps them.
+- Filters, the period and the comparison range stay in the page address: sharing or reloading it
+  keeps them.
+- When the compared range has no data, the indicator card says **No data in the comparison period**
+  instead of an empty change.
 - Period, comparison, frequency, palette and theme have their own tab in the same panel (see
   Parameters and filters of the report).
 

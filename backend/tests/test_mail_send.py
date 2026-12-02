@@ -566,6 +566,32 @@ def test_email_html_includes_logo(applied, smtp, monkeypatch):
     assert "<img" not in html
 
 
+def test_email_uses_the_uploaded_installation_logo(applied, smtp, monkeypatch):
+    """066: without an upload the mail keeps `LOGO_URL`; with one it embeds the hashed address."""
+    import base64
+    import io
+
+    from PIL import Image as Pillow
+
+    monkeypatch.setattr(get_settings(), "logo_url", "")
+    enable_mail(sharing=True)
+    c = signed_in("root@example.com")
+    buffer = io.BytesIO()
+    Pillow.new("RGB", (256, 256), (30, 120, 90)).save(buffer, format="PNG")
+    r = c.post("/api/admin/branding/logo", json={
+        "slot": "light", "filename": "logo.png",
+        "data": base64.b64encode(buffer.getvalue()).decode()})
+    assert r.status_code == 201, r.text
+
+    r = send(c, emails=["gerente@cliente.com"], link_days=3)
+    assert r.status_code == 201
+    assert sends.process_due() == 1
+    html = smtp.sent[0].get_body(preferencelist=("html",)).get_content()
+    assert re.search(r'<img src="http://testserver/api/branding/logo\?[^"]+" '
+                     r'alt="Cliente Demo"', html)
+    assert "/branding/logo.svg" not in html
+
+
 def test_two_sends_at_once_both_succeed(applied, user):
     """058 FR-004: no hourly ceiling, so two senders' requests no longer wait on a lock to be
     refused — both are accepted, and the queue is what serialises the delivery."""

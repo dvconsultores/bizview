@@ -68,13 +68,33 @@ e `incremental:` (`window_days`, `full_rebuild_cron`, `mode`). Un dataset con ve
 - Una métrica usa `sum`, `count`, `count(distinct …)`, `avg`, `min`, `max`, `coalesce`, `round`,
   `date_trunc`, siempre como `alias.columna`. Una `formula` solo combina métricas que tienen `sql`.
 - Vistas: `kpis`, `trend`, `ranking`, `table`, `gauge`, `index`, `share`, `asset`.
-  **En un ranking, `dimension` y `metric` van en singular**, nunca `dimensions`/`metrics`.
+  **En un ranking, `dimension` va en singular** y la métrica principal es `metric:` o la primera de
+  `metrics:`; nunca uses `dimensions:`.
+- **Métricas duales (065)**: un `ranking` acepta `metrics: [principal, secundaria]` (máximo 2) o el
+  `secondary: <id de métrica>` opcional junto a `metric:`, y un componente `pie`, `donut`, `bar` o
+  `asset` o un bloque `chart`/`table` del PDF acepta `secondary: <id de métrica>`. La tarjeta muestra
+  los dos valores y las dos participaciones en su leyenda, su chip, «Ver como tabla» y el PDF; un
+  `secondary` igual a la principal se rechaza.
+- **Participaciones (065)**: un componente `table` o un bloque de tabla del PDF acepta
+  `shares: true`: una columna `%` tras cada métrica aditiva (`sql`), cabeceras que ordenan al
+  pulsarlas y una fila de totales al 100 %. Un payload `ranking` o `table` lleva `total` por métrica
+  y `previous_total` cuando compara.
+- **Comparación (065)**: `compare.allowed`/`compare.default` aceptan `same_period_previous_year`
+  (el alias de redacción de `previous_year`) y `custom`; una comparación personalizada usa
+  `compare_from` y `compare_to` de la URL.
+- **Tamaño de texto (065)**: `appearance: {text_size: normal|grande|muy_grande}` fija el tamaño de
+  texto del tablero para este reporte, y `grande` es el valor por defecto. La instalación fija el
+  suyo en Apariencia y cada lector puede sustituirlo en Parámetros; un enlace compartido o el PDF
+  conservan el paso del reporte.
 - En el layout, **un componente `bar` usa `x` y `series`**; `line` usa `x` y `series`; `kpi` usa
   `metric`; `table` usa `columns`. `span` va de 1 a 12.
-- **Cross-filter (063)**: pulsar una barra, porción, fila o celda filtra el tablero. Está activo por
-  defecto; `interactions: {cross_filter: false}` lo apaga. En un componente, `cross_filter: false` lo
-  deja inerte e `ignore` lo mantiene con los totales. Si la etiqueta visible no es única, declara la
-  dimensión con `{label, sql, key}`: se filtra por `key` y se muestra `sql`.
+- **Cross-filter (063, convergencia 063b)**: pulsar una barra, porción, fila o celda filtra el
+  tablero. Está activo por defecto; `interactions: {cross_filter: false}` lo apaga. Un clic normal
+  suma el valor a su dimensión (`IN`) o abre un segundo filtro (`AND`), y solo la tarjeta pulsada
+  conserva sus valores; `interactions: {cross_filter_mode: replace}` recupera el clic de selección
+  única. En un componente, `cross_filter: false` lo deja inerte e `ignore` lo mantiene con los
+  totales. Si la etiqueta visible no es única, declara la dimensión con `{label, sql, key}`: se filtra
+  por `key` y se muestra `sql`.
 - **Ver como tabla (064)**: cada tarjeta ofrece sus filas con búsqueda, orden, copia y CSV, y
   `?tabla=<id>` abre esa tabla. Está activo por defecto; `interactions: {data_table: false}` lo
   apaga y `data_table: false` lo oculta en un componente.

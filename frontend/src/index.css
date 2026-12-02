@@ -131,8 +131,87 @@
   --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 4px 16px -4px rgb(15 23 42 / 0.08);
   --shadow-raised: 0 10px 30px -10px rgb(40 67 84 / 0.30);
   --hero-color: #2b4f63;
+  /* Feature 065: the report's text scale and its overlay stacking. The scale is three named steps
+   * (`data-text-size` on the report area): `normal` is the pre-065 scale, `grande` the product's
+   * own, `muy_grande` one step above. One attribute moves every card, chart, table and dialog. */
+  --z-overlay: 60;
+  --text-kpi-value: clamp(32px, 3vw, 56px);
+  --text-kpi-label: 18px;
+  --text-kpi-compare: 18px;
+  --weight-kpi-label: 600;
+  --text-card-title: 1.125rem;
+  --text-chart-axis: 11px;
+  --text-chart-legend: 0.875rem;
+  --text-chart-legend-sm: 0.75rem;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+[data-text-size="normal"] {
+  --text-kpi-label: 13px;
+  --text-kpi-compare: 13px;
+  --weight-kpi-label: 500;
+  --text-card-title: 1.125rem;
+  --text-chart-axis: 11px;
+  --text-chart-legend: 0.875rem;
+  --text-chart-legend-sm: 0.75rem;
+}
+
+[data-text-size="grande"] {
+  --text-kpi-label: 18px;
+  --text-kpi-compare: 18px;
+  --weight-kpi-label: 600;
+  --text-card-title: 1.125rem;
+  --text-chart-axis: 11px;
+  --text-chart-legend: 0.875rem;
+  --text-chart-legend-sm: 0.75rem;
+}
+
+[data-text-size="muy_grande"] {
+  --text-kpi-label: 22px;
+  --text-kpi-compare: 22px;
+  --weight-kpi-label: 600;
+  --text-card-title: 1.5rem;
+  --text-chart-axis: 13px;
+  --text-chart-legend: 1rem;
+  --text-chart-legend-sm: 0.875rem;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --text-card-title: 1.25rem;
+  }
+  [data-text-size="normal"] {
+    --text-card-title: 1.125rem;
+  }
+  [data-text-size="grande"] {
+    --text-card-title: 1.25rem;
+  }
+  [data-text-size="muy_grande"] {
+    --text-card-title: 1.5rem;
+  }
+}
+
+/* Feature 065: a step clamps one level down on a phone, so nothing overflows its card at 360 px. */
+@media (max-width: 479px) {
+  [data-text-size="grande"] {
+    --text-kpi-label: 13px;
+    --text-kpi-compare: 13px;
+    --weight-kpi-label: 500;
+    --text-card-title: 1.125rem;
+    --text-chart-axis: 11px;
+    --text-chart-legend: 0.875rem;
+    --text-chart-legend-sm: 0.75rem;
+  }
+  [data-text-size="muy_grande"] {
+    --text-kpi-label: 18px;
+    --text-kpi-compare: 18px;
+    --weight-kpi-label: 600;
+    --text-card-title: 1.125rem;
+    --text-chart-axis: 11px;
+    --text-chart-legend: 0.875rem;
+    --text-chart-legend-sm: 0.75rem;
+  }
 }
 
 /* Dark theme: set on <html data-theme="dark"> by /theme-init.js before first paint and by the
@@ -248,6 +327,16 @@
 
 
 @layer components {
+  /* Feature 065: the KPI's own scale and its comparison row, read from the step tokens. */
+  .kpi-label {
+    font-size: var(--text-kpi-label);
+    font-weight: var(--weight-kpi-label);
+  }
+
+  .kpi-compare {
+    font-size: var(--text-kpi-compare);
+  }
+
   /* Feature 051: a theme's navigation treatment. The theme declares one of four (data-nav, written
    * by `src/theme/derive.ts`); these are the only rules that turn it into styling. */
   .nav-active {
@@ -436,3 +525,17 @@
 .bizview-cm .cm-tooltip, .bizview-cm .cm-panels { background: rgb(var(--c-surface)); color: rgb(var(--c-ink)); border: 1px solid rgb(var(--c-line)); }
 .bizview-cm .cm-searchMatch { background: rgb(var(--c-warning-soft)); }
 .bizview-cm .cm-panels input, .bizview-cm .cm-panels button { color: rgb(var(--c-ink)); background: rgb(var(--c-field)); }
+
+/* Feature 065: only `muy_grande` changes legend and axis text; the rules are unlayered so they
+ * beat the components' own `text-xs`/`text-sm` utilities (a layer always wins over specificity). */
+[data-text-size="muy_grande"] .chart-axis-text {
+  font-size: var(--text-chart-axis);
+}
+
+[data-text-size="muy_grande"] .chart-legend-text {
+  font-size: var(--text-chart-legend);
+}
+
+[data-text-size="muy_grande"] .chart-legend-text-sm {
+  font-size: var(--text-chart-legend-sm);
+}

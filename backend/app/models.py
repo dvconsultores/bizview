@@ -86,6 +86,8 @@ AUDIT_KINDS = (
     # feature 065 — widgets embedded in other sites
     "widget_created", "widget_updated", "widget_key_replaced", "widget_revoked",
     "widget_deleted",
+    # 066 — the installation logo the super user set or removed
+    "branding_logo_set", "branding_logo_removed",
 )
 #: Audit kinds a database may already contain that the product no longer emits (feature 045
 #: removed the in-app authoring agent). They exist so historical rows stay readable and so the
@@ -150,6 +152,20 @@ SHARE_THEMES = ("light", "dark")
 # neither replaced nor deleted; an upload is the super user's; a project row arrives with a zip.
 THEME_ORIGINS = ("builtin", "upload", "project")
 THEME_MODES = ("light", "dark")
+# Feature 065: the three text sizes a report may use; one more step than the product's own scale.
+TEXT_SIZES = ("normal", "grande", "muy_grande")
+DEFAULT_TEXT_SIZE = "grande"
+# 066: the installation's logo. `light` is the active one; `dark` is the optional variant for dark
+# surfaces. The variants are what is actually served: a raster keeps 64/256 px renditions, a vector
+# keeps its sanitised file, and the favicon renditions exist only for a square-ish light logo.
+BRANDING_SLOTS = ("light", "dark")
+BRANDING_KINDS = ("raster", "svg")
+BRANDING_VARIANTS = ("64", "256", "svg", "favicon32", "favicon180", "favicon192")
+FAVICON_VARIANTS = ("favicon32", "favicon180", "favicon192")
+FAVICON_SIZES = (32, 180, 192)
+# 066: what text travels beside the logo (and what the built-in tile is labelled with).
+BRANDING_TEXT_MODES = ("organization", "product", "logo")
+DEFAULT_LOGO_TEXT_MODE = "organization"
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -179,6 +195,8 @@ class AppUser(Base):
         CheckConstraint("NOT is_superuser OR role = 'admin'", name="superuser_is_admin"),
         CheckConstraint(_in("theme", THEMES), name="theme"),
         CheckConstraint("locale IS NULL OR " + _in("locale", LOCALES), name="locale"),
+        CheckConstraint("text_size IS NULL OR " + _in("text_size", TEXT_SIZES),
+                        name="text_size"),
         CheckConstraint("is_active OR NOT is_superuser", name="superuser_active"),
         CheckConstraint(_in("auth_provider", AUTH_PROVIDERS), name="auth_provider"),
         Index("uq_app_user_single_superuser", text("(true)"), unique=True,
@@ -213,6 +231,8 @@ class AppUser(Base):
     # Dark mode (feature 006): "system" follows the device appearance.
     theme: Mapped[str] = mapped_column(Text, server_default=text("'system'"))
     locale: Mapped[str | None] = mapped_column(Text)
+    # Feature 065: the viewer's text size for every dashboard; NULL follows the report/installation.
+    text_size: Mapped[str | None] = mapped_column(Text)
     # Feature 024: when this person accepted the one-time notice that an attached image
     # leaves the installation to the configured AI provider (null = not accepted yet).
     attachments_notice_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -643,15 +663,68 @@ class AppearanceSettings(Base):
     __table_args__ = (
         CheckConstraint("id = 1", name="singleton"),
         CheckConstraint(_in("palette_preset", PALETTE_PRESET_IDS), name="appearance_palette"),
+        CheckConstraint(_in("text_size", TEXT_SIZES), name="appearance_text_size"),
+        CheckConstraint(_in("logo_text_mode", BRANDING_TEXT_MODES), name="appearance_logo_text"),
     )
 
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
     palette_preset: Mapped[str] = mapped_column(
         String(32), server_default=text(f"'{DEFAULT_PALETTE_PRESET}'"))
     theme_id: Mapped[str | None] = mapped_column(Text, ForeignKey("theme.id"))
+    text_size: Mapped[str] = mapped_column(Text, server_default=text("'grande'"))
+    # 066: organisation name (default), product name, or the logo alone.
+    logo_text_mode: Mapped[str] = mapped_column(Text, server_default=text("'organization'"))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+
+
+class BrandingLogo(Base):
+    """The installation's logo (066): one active logo, plus an optional dark variant.
+
+    The row says what the super user chose; the bytes each surface is served live in
+    `BrandingLogoAsset`. A raster is re-encoded and stored at two sizes; a vector keeps its
+    sanitised file (feature 044's allow-list) and may bring a raster companion for the PDF.
+    """
+
+    __tablename__ = "branding_logo"
+    __table_args__ = (
+        CheckConstraint(_in("slot", BRANDING_SLOTS), name="branding_logo_slot"),
+        CheckConstraint(_in("kind", BRANDING_KINDS), name="branding_logo_kind"),
+        CheckConstraint("uploaded_bytes >= 1", name="branding_logo_bytes"),
+        CheckConstraint("width >= 0 AND height >= 0", name="branding_logo_size"),
+    )
+
+    slot: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    content_type: Mapped[str] = mapped_column(Text)
+    width: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    height: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    uploaded_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class BrandingLogoAsset(Base):
+    """One served rendition of an installation logo (066): a size, the vector, or a favicon."""
+
+    __tablename__ = "branding_logo_asset"
+    __table_args__ = (
+        CheckConstraint(_in("variant", BRANDING_VARIANTS), name="branding_asset_variant"),
+    )
+
+    slot: Mapped[str] = mapped_column(
+        Text, ForeignKey("branding_logo.slot", ondelete="CASCADE"), primary_key=True)
+    variant: Mapped[str] = mapped_column(Text, primary_key=True)
+    content_type: Mapped[str] = mapped_column(Text)
+    width: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    height: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    bytes: Mapped[bytes] = mapped_column(LargeBinary)
+    sha256: Mapped[str] = mapped_column(Text)
 
 
 class GoogleSettings(Base):

@@ -4,8 +4,9 @@ import { formatValue } from "../../../lib/numbers";
 import { useReducedMotion } from "../../../lib/useReducedMotion";
 import { usePointerChip } from "../../../lib/usePointerChip";
 import { ChartCard } from "./ChartCard";
+import { ValueChip } from "./ValueChip";
 import { fillClass, roleAt, surfaceClass } from "../layoutRoles";
-import { chartSummary, type ChartCategory, type ChartFrame } from "./series";
+import { chartSummary, type ChartCategory, type ChartFrame, type ChartSecondary } from "./series";
 import { markState, type CrossFilterState } from "../crossFilter";
 import { useT } from "../../../i18n";
 
@@ -36,6 +37,14 @@ interface Slice {
   role: ColorRole;
   /** Feature 063: the dimension value to filter by; absent on the grouped "otros" slice. */
   filter: string | null;
+  /** Feature 065: the secondary metric of the same category (or of the grouped remainder). */
+  secondaryValue?: number | null;
+}
+
+interface Negative {
+  key: string;
+  label: string;
+  value: number;
 }
 
 const SIZE = 240;
@@ -72,47 +81,87 @@ function SliceLabel({ labels, x, y, slice, total, format, currency }: {
   format: MetricFormat;
   currency: string;
 }) {
-  if (!labels) return null;
+  if (!labels || total <= 0) return null;
   const percent = formatValue((slice.value / total) * 100, "percent");
   const value = formatValue(slice.value, format, currency);
   const text = labels === "percent" ? percent : labels === "both" ? `${value} · ${percent}` : value;
   return (
-    <text x={x} y={y} textAnchor="middle" fontSize="10" className="fill-chart-label tabular-nums">
+    <text x={x} y={y} textAnchor="middle" fontSize="10" className="fill-chart-label chart-axis-text tabular-nums">
       {text}
     </text>
   );
 }
 
-/** Top-N slices: the remainder is grouped under the localised label with its summed value. */
+/** Feature 065: one legend row's figures: `<value> (<share> %) · <secondary value> (<share> %)`. */
+function figures(value: number | null | undefined, format: MetricFormat, total: number | null | undefined,
+                 currency: string, secondary?: { value: number | null | undefined; format: MetricFormat;
+                   total: number | null | undefined }): string {
+  const primary = value === null || value === undefined ? "—" : formatValue(value, format, currency);
+  const share = value !== null && value !== undefined && total
+    ? ` (${formatValue((value / total) * 100, "percent")})` : "";
+  const parts = [`${primary}${share}`];
+  if (secondary) {
+    const sv = secondary.value === null || secondary.value === undefined
+      ? "—"
+      : formatValue(secondary.value, secondary.format, currency);
+    const ss = secondary.value !== null && secondary.value !== undefined && secondary.total
+      ? ` (${formatValue((secondary.value / secondary.total) * 100, "percent")})` : "";
+    parts.push(`${sv}${ss}`);
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * Top-N slices plus the exact remainder of the selection (feature 065).
+ *
+ * «Otros» is `total − Σ(top_n)`: never the rows the view's `limit` happens to have returned. When
+ * that remainder is not positive there is no «Otros» slice at all. Negative categories stay out of
+ * the ring and are returned separately so the legend can still list them.
+ */
 export function topSlices(
   categories: ChartCategory[],
   values: (number | null)[],
   topN: number,
   otherLabel: string,
   roles: ColorRole[],
-): Slice[] {
-  const usable = categories
-    .map((category, i) => ({
-      key: category.key,
-      label: category.label,
-      value: values[i] ?? null,
-      filter: category.value ?? null,
-    }))
-    .filter((entry): entry is { key: string; label: string; value: number; filter: string | null } =>
-      entry.value !== null && entry.value > 0);
+  options: { total?: number | null; secondary?: ChartSecondary } = {},
+): { slices: Slice[]; negatives: Negative[] } {
+  const entries = categories.map((category, i) => ({
+    key: category.key,
+    label: category.label,
+    value: values[i] ?? null,
+    filter: category.value ?? null,
+    secondaryValue: options.secondary?.values[i] ?? null,
+  }));
+  const negatives = entries
+    .filter((entry): entry is typeof entry & { value: number } =>
+      entry.value !== null && entry.value < 0)
+    .map((entry) => ({ key: entry.key, label: entry.label, value: entry.value }));
+  const usable = entries.filter((entry): entry is typeof entry & { value: number } =>
+    entry.value !== null && entry.value > 0);
   const kept = usable.slice(0, Math.max(1, topN));
-  const slices = kept.map((entry, i) => ({ ...entry, role: roleAt(roles, i) }));
-  const rest = usable.slice(kept.length);
-  if (rest.length > 0) {
+  const slices: Slice[] = kept.map((entry, i) => ({ ...entry, role: roleAt(roles, i) }));
+  const keptSum = kept.reduce((sum, entry) => sum + entry.value, 0);
+  const grand = options.total ?? (keptSum + usable.slice(kept.length)
+    .reduce((sum, entry) => sum + entry.value, 0));
+  const remainder = grand - keptSum;
+  if (remainder > 1e-9) {
+    const keptSecondary = options.secondary
+      ? kept.reduce((sum, entry) => sum + (entry.secondaryValue ?? 0), 0)
+      : null;
+    const secondaryRemainder = options.secondary && options.secondary.total !== null
+      ? options.secondary.total - (keptSecondary ?? 0)
+      : null;
     slices.push({
       key: "__other__",
       label: otherLabel,
-      value: rest.reduce((sum, entry) => sum + entry.value, 0),
+      value: remainder,
       role: roleAt(roles, kept.length),
       filter: null,
+      secondaryValue: secondaryRemainder,
     });
   }
-  return slices;
+  return { slices, negatives };
 }
 
 /** Pie and donut as SVG, with a real legend so every slice is readable as text. */
@@ -136,20 +185,46 @@ export function PieChart({
   const reduced = useReducedMotion();
   const pointer = usePointerChip();
   const [hover, setHover] = useState<string | null>(null);
-  const slices = topSlices(categories, values, topN, otherLabel, roles);
-  const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  const { slices, negatives } = topSlices(categories, values, topN, otherLabel, roles, {
+    total: frame.total ?? null,
+    secondary: frame.secondary,
+  });
+  const drawn = slices.reduce((sum, slice) => sum + slice.value, 0);
+  // Feature 065: the denominator is the selection's grand total, not the drawn slices.
+  const total = frame.total ?? drawn;
   const selected = dimension ? crossFilter?.filters[dimension] ?? [] : [];
   const selectMark = (additive: boolean, mark: ReturnType<typeof markState>) => {
     if (mark && dimension) crossFilter?.toggle(dimension, mark.value, additive);
   };
   const dims = (value: string | null | undefined) =>
     selected.length > 0 && value !== null && value !== undefined && !selected.includes(value);
+  const secondary = frame.secondary;
 
   return (
     <ChartCard title={frame.title} caption={label} signature={JSON.stringify(values)}
                maximized={maximized} minHeight={maximized ? undefined : RING_FLOOR} align="center">
       {(width, height) => {
-        if (total <= 0) return <p className="text-sm text-ink-muted">{emptyText}</p>;
+        if (drawn <= 0) {
+          // Every category is negative or missing: no ring, but the legend still lists them.
+          return (
+            <div className="w-full">
+              <p className="text-sm text-ink-muted">{emptyText}</p>
+              {negatives.length > 0 ? (
+                <ul className="mt-2 space-y-1 text-xs text-ink-muted">
+                  {negatives.map((entry) => (
+                    <li key={entry.key} className="flex items-center gap-2 px-1">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-surface-2 ring-1 ring-inset ring-line" aria-hidden />
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{entry.label}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {figures(entry.value, format, total, frame.currency)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          );
+        }
         // Feature 062: the ring is the container's, never a constant and never `window`. In a card it
         // is 240 px at most; maximized it grows with the dialog's body but stops at 60 vh and
         // 520 px so a tall tablet does not get a ring taller than the legend can sit beside. A card
@@ -188,7 +263,7 @@ export function PieChart({
                 </>
               ) : null}
               {(slices.length === 1 ? [] : slices).map((slice) => {
-                const sweep = (slice.value / total) * 360;
+                const sweep = (slice.value / drawn) * 360;
                 const from = angle;
                 const to = Math.max(angle + GAP_DEG, angle + sweep);
                 angle += sweep;
@@ -211,7 +286,9 @@ export function PieChart({
                        event.preventDefault();
                        selectMark(event.ctrlKey || event.metaKey, mark);
                      }}>
-                    <title>{`${slice.label}: ${formatValue(slice.value, format, frame.currency)} · ${formatValue((slice.value / total) * 100, "percent")}`}</title>
+                    <title>{`${slice.label}: ${figures(slice.value, format, total, frame.currency,
+                      secondary ? { value: slice.secondaryValue, format: secondary.format,
+                        total: secondary.total } : undefined)}`}</title>
                     <path
                       d={arcPath(size / 2, size / 2, radius, inner, from, to)}
                       className={fillClass(slice.role)}
@@ -233,28 +310,19 @@ export function PieChart({
             </svg>
             {(() => {
               const slice = slices.find((entry) => entry.key === hover);
-              if (!slice) return null;
-              const mid = slices.slice(0, slices.indexOf(slice))
-                .reduce((sum, entry) => sum + (entry.value / total) * 360, 0)
-                + (slice.value / total) * 180;
-              const [ax, ay] = point(size / 2, size / 2, radius * 0.6, mid);
-              const spot = pointer.place(size, size);
+              if (!slice || !pointer.at) return null;
+              const hint = markState(crossFilter, dimension, slice.filter)?.selected
+                ? t.reportParams.clickToRemoveFilter : t.reportParams.clickToFilter;
               return (
-                <div data-value-chip="" role="status"
-                     className="pointer-events-none absolute z-10 w-max max-w-[190px] rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs shadow-raised"
-                     style={{ left: Math.max(4, Math.min(spot?.left ?? ax - 80, size - 150)),
-                              top: Math.max(0, spot?.top ?? ay - 20) }}>
-                  <span className="block text-ink [overflow-wrap:anywhere]">
-                    {slice.label} · {formatValue(slice.value, format, frame.currency)} ·{" "}
-                    {formatValue((slice.value / total) * 100, "percent")} ·{" "}
-                    {markState(crossFilter, dimension, slice.filter)?.selected
-                      ? t.reportParams.clickToRemoveFilter : t.reportParams.clickToFilter}
-                  </span>
-                </div>
+                <ValueChip x={pointer.at.x} y={pointer.at.y} anchor={pointer.ref}>
+                  {slice.label} · {figures(slice.value, format, total, frame.currency,
+                    secondary ? { value: slice.secondaryValue, format: secondary.format,
+                      total: secondary.total } : undefined)} · {hint}
+                </ValueChip>
               );
             })()}
             </div>
-            <ul className="w-full min-w-0 space-y-1.5 text-sm">
+            <ul className="chart-legend-text w-full min-w-0 space-y-1.5 text-sm">
               {slices.map((slice) => {
                 const mark = markState(crossFilter, dimension, slice.filter);
                 return (
@@ -271,16 +339,25 @@ export function PieChart({
                     >
                       <span className={`${surfaceClass(slice.role)} h-2.5 w-2.5 shrink-0 rounded-sm`} aria-hidden />
                       <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ink-2">{slice.label}</span>
-                      <span className="shrink-0 tabular-nums text-ink-muted">
-                        {formatValue(slice.value, format, frame.currency)}
-                      </span>
-                      <span className="w-14 shrink-0 text-right tabular-nums text-ink">
-                        {formatValue((slice.value / total) * 100, "percent")}
+                      <span className="shrink-0 text-right tabular-nums text-ink-muted">
+                        {figures(slice.value, format, total, frame.currency,
+                          secondary ? { value: slice.secondaryValue, format: secondary.format,
+                            total: secondary.total } : undefined)}
                       </span>
                     </button>
                   </li>
                 );
               })}
+              {/* Feature 065: a negative category is out of the ring, never out of the report. */}
+              {negatives.map((entry) => (
+                <li key={entry.key} className="flex items-center gap-2 px-1 text-xs text-ink-muted">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-surface-2 ring-1 ring-inset ring-line" aria-hidden />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{entry.label}</span>
+                  <span className="shrink-0 tabular-nums">
+                    {figures(entry.value, format, total, frame.currency)}
+                  </span>
+                </li>
+              ))}
             </ul>
           </div>
         );

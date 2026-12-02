@@ -66,7 +66,7 @@ export function TextBlock({ component }: { component: WebComponent }) {
 
   if (style === "heading") {
     return (
-      <h2 className={`text-lg font-semibold text-ink [overflow-wrap:anywhere] ${font}`}>
+      <h2 className={`text-card-title font-semibold text-ink [overflow-wrap:anywhere] ${font}`}>
         {markdownNodes(text)}
       </h2>
     );
@@ -121,7 +121,7 @@ export function FiltersBlock({
 
   return (
     <Card className="p-5 sm:p-6">
-      <h2 className="text-lg font-semibold text-ink">{t.reportParams.filtersSection}</h2>
+      <h2 className="text-card-title font-semibold text-ink">{t.reportParams.filtersSection}</h2>
       {applied.length === 0 ? (
         <p className="mt-2 text-sm text-ink-muted">{t.layout.filtersNone}</p>
       ) : (

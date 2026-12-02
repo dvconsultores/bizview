@@ -19,6 +19,7 @@ import { ReportViews } from "../components/report/ReportViews";
 import { LegalLinks } from "../components/LegalLinks";
 import { Spinner } from "../components/Spinner";
 import { useBranding } from "../config/BrandingContext";
+import { resolveTextSize } from "../lib/textSize";
 import { LocaleProvider, useT } from "../i18n";
 import { downloadPdf } from "../lib/download";
 import { isStale, staleText } from "../lib/freshness";
@@ -93,6 +94,9 @@ function WidgetDocument({
   const report = definition?.report ?? null;
   const options = definition?.widget ?? null;
   const branding = useBranding();
+  // Feature 065: a share link or a widget has no viewer preference — the report, then the
+  // installation, exactly as the PDF resolves it.
+  const textSize = resolveTextSize(null, report?.appearance?.text_size, branding.text_size);
   const { resolved, tokens } = useTheme();
 
   const [data, setData] = useState<ReportData | null>(null);
@@ -332,6 +336,13 @@ function WidgetDocument({
                     // these callbacks never render a control (FR-024).
                     onRemoveFilter={(filterId, value) =>
                       showFilters ? apply(withoutFilterValue(applied, filterId, value)) : undefined}
+                    onRemoveAllFilters={(filterId) => {
+                      if (!showFilters) return;
+                      const filters = { ...applied.filters };
+                      delete filters[filterId];
+                      apply({ ...applied, filters });
+                    }}
+                    onClearAllFilters={showFilters ? () => apply({ ...applied, filters: {} }) : undefined}
                     onOpenFilters={() => showFilters && setPanel("filters")}
                   />
                 </div>
@@ -380,6 +391,7 @@ function WidgetDocument({
         <ReportArea
           theme={tokens}
           mode={areaMode}
+          textSize={textSize}
           className={`space-y-4 transition-opacity motion-reduce:transition-none ${
             dataLoading || !fresh ? "opacity-60" : ""
           }`}
@@ -410,6 +422,7 @@ function WidgetDocument({
         <CardDialog
           open
           title={t.reportParams.dataTable.title(tableCard.title)}
+          textSize={textSize}
           onClose={closeTable}
           period={t.reportParams.periodLabels[data.selection.period] ?? data.selection.period}
           comparison={

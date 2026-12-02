@@ -14,9 +14,10 @@ Anyone with access to the dashboard.
 1. On the report, the actions row has **Filters** and **Parameters**. Both open the same panel — on
    the right on a computer, full screen on a phone — and select their tab.
 2. In the **Parameters** tab each control carries a single name above it, in this order: **Period**
-   (with **From** and **To** when you choose **Custom**), **Compare with**, **Refresh frequency**,
-   **Palette** and **Report theme**. On a phone **Period** and **Compare with** share one row, and
-   **Palette** and **Report theme** are chip rows that scroll sideways.
+   (with **From** and **To** when you choose **Custom**), **Compare with** (with its dates when you
+   choose **Custom range**), **Refresh frequency**, **Palette**, **Report theme** and **Text size**
+   (Default / Normal / Large / Extra large). On a phone **Period** and **Compare with** share one
+   row, and **Palette**, **Report theme** and **Text size** are chip rows that scroll sideways.
 3. In the **Filters** tab pick one or more values; the list shows up to 200 matches and you can type
    to narrow it.
 4. Changes apply by themselves, after a quarter-second pause, while the dashboard stays visible
@@ -34,8 +35,15 @@ Anyone with access to the dashboard.
   project, not from here.
 - **Report theme** chooses **Automatic**, **Light** or **Dark** for your view; it does not change the
   report for others.
+- **Text size** changes the size for your view only: **Default**, **Normal**, **Large** or
+  **Extra large**. It is saved in your account for every dashboard and survives sessions;
+  **Default** returns to the report's size — or the installation's. It is not kept in the address,
+  so shared links, widgets and the PDF are unchanged.
 - **Refresh frequency** is stored per report on this device.
-- What you applied stays in the address: reloading or sharing the link keeps it.
+- What you applied stays in the address: reloading or sharing the link keeps it, comparison range
+  included.
+- A quarter or a month compared with last year reads **Same quarter last year** or
+  **Same month last year**, with its date range under the title.
 - Downloads live in **More actions** (⋯): **Download PDF** and **Download CSV** export the applied
   selection.
 

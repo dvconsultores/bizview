@@ -4,6 +4,7 @@ import { formatCompact, formatValue } from "../../../lib/numbers";
 import { LABEL_ABOVE, fitLabel, labelColumn, measureText, trimLabel } from "../../../lib/chartLabel";
 import { useReducedMotion } from "../../../lib/useReducedMotion";
 import { usePointerChip } from "../../../lib/usePointerChip";
+import { ValueChip } from "./ValueChip";
 import { BottomLabels } from "./ChartAxes";
 import { ChartCard, ChartLegend } from "./ChartCard";
 import {
@@ -35,10 +36,14 @@ export interface BarChartProps {
   dimension?: string;
 }
 
-const HORIZONTAL_ROW = 26;
-/** Phone layout: one label line over its bar, 12 px bar and 8 px gap (feature 056, FR-005). */
-const ROW_ABOVE = 34;
-const CHIP_W = 190;
+/** Feature 065: a horizontal bar never stretches. The band is clamped; the row adds its gap. */
+const BAR_BAND_MIN = 12;
+const BAR_BAND_MAX = 28;
+const ROW_GAP = 8;
+/** Phone layout: the label line over its bar needs its own room (feature 056, FR-005). */
+const ROW_ABOVE_GAP = 22;
+/** Feature 065: the same guard for vertical bars, in pixels of width. */
+const VERTICAL_BAR_MAX = 72;
 
 /** Bars as SVG: vertical or horizontal, grouped or stacked (feature 026, research R5). */
 export function BarChart({ frame, categories, series, orientation, stacked, labels,
@@ -70,30 +75,29 @@ export function BarChart({ frame, categories, series, orientation, stacked, labe
   );
 }
 
-/** The hovered element's value: full name, formatted value and share of the series total. */
-function ValueChip({ x, y, width, text }: { x: number; y: number; width: number; text: string }) {
-  const left = Math.max(4, Math.min(x, Math.max(4, width - CHIP_W - 4)));
-  return (
-    <div
-      data-value-chip=""
-      role="status"
-      className="pointer-events-none absolute z-10 w-max max-w-[190px] rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs shadow-raised"
-      style={{ left, top: Math.max(0, y) }}
-    >
-      <span className="block [overflow-wrap:anywhere] text-ink">{text}</span>
-    </div>
-  );
-}
-
+/** Feature 065: the hovered element's figures, with every share over the selection's total. */
 function parts(category: ChartCategory, entry: ChartSeries, index: number, frame: ChartFrame) {
   const value = entry.values[index];
   if (value === null || value === undefined) return null;
-  const total = entry.values.reduce<number>((sum, v) => sum + (v ?? 0), 0);
-  const share = total === 0 ? null : (value / total) * 100;
+  // A payload cached before feature 065 has no `total`; the series sum is then the best base.
+  const total = frame.total ?? entry.values.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+  const share = total ? (value / total) * 100 : null;
+  const secondary = frame.secondary;
+  const secondaryValue = secondary ? secondary.values[index] : null;
+  const secondaryShare = secondary && secondary.total && secondaryValue !== null
+    && secondaryValue !== undefined
+    ? (secondaryValue / secondary.total) * 100
+    : null;
+  const primary = `${formatValue(value, entry.format, frame.currency)}`
+    + (share === null ? "" : ` (${formatValue(share, "percent")})`);
+  const second = secondary
+    ? `${secondary.label} ${secondaryValue === null || secondaryValue === undefined
+      ? "—" : formatValue(secondaryValue, secondary.format, frame.currency)}`
+      + (secondaryShare === null ? "" : ` (${formatValue(secondaryShare, "percent")})`)
+    : null;
   return {
     name: trimLabel(category.label),
-    value: formatValue(value, entry.format, frame.currency),
-    share: share === null ? null : `${share.toFixed(1).replace(".", ",")} %`,
+    text: [primary, second].filter(Boolean).join(" · "),
   };
 }
 
@@ -117,13 +121,13 @@ function VerticalBars({
   const scale = chartScale(series.flatMap((entry) => entry.values), categories.length, width);
   const count = Math.max(1, categories.length);
   const step = scale.innerW / count;
-  const group = step * (count > 6 ? 0.8 : 0.62);
+  // Feature 065: a vertical bar has a ceiling too, so a card with one category does not draw a block.
+  const group = Math.min(step * (count > 6 ? 0.8 : 0.62), VERTICAL_BAR_MAX);
   const bar = stacked ? group : Math.max(1, group / Math.max(1, series.length));
   const base = scale.y(0);
   const center = (i: number) => PAD.left + i * step + step / 2;
   const hovered = hover === null ? null : parts(categories[hover], series[0], hover, frame);
 
-  const spot = pointer.place(width, CHART_HEIGHT);
   const selected = dimension ? crossFilter?.filters[dimension] ?? [] : [];
   const selectMark = (additive: boolean, mark: ReturnType<typeof markState>) => {
     if (mark && dimension) crossFilter?.toggle(dimension, mark.value, additive);
@@ -204,13 +208,13 @@ function VerticalBars({
           labelAt={(i) => fitLabel(trimLabel(categories[i]?.label ?? ""), step - 6)}
         />
       </svg>
-      {hovered ? (
-        <ValueChip x={spot?.left ?? center(hover!) - CHIP_W / 2} y={spot?.top ?? PAD.top - 6}
-                   width={width}
-                   text={[hovered.name, hovered.value, hovered.share,
-                          markState(crossFilter, dimension, categories[hover ?? 0]?.value)
-                            ?.selected ? t.reportParams.clickToRemoveFilter : t.reportParams.clickToFilter]
-                     .filter(Boolean).join(" · ")} />
+      {hovered && pointer.at ? (
+        <ValueChip x={pointer.at.x} y={pointer.at.y} anchor={pointer.ref}>
+          {[hovered.name, hovered.text,
+            markState(crossFilter, dimension, categories[hover ?? 0]?.value)?.selected
+              ? t.reportParams.clickToRemoveFilter : t.reportParams.clickToFilter]
+            .filter(Boolean).join(" · ")}
+        </ValueChip>
       ) : null}
     </div>
   );
@@ -220,7 +224,7 @@ function VerticalBars({
 function BarValue({ x, y, text, barPx }: { x: number; y: number; text: string; barPx: number }) {
   if (barPx < 18 || measureText(text) > 60) return null;
   return (
-    <text x={x} y={y} textAnchor="middle" fontSize="10" className="fill-chart-label tabular-nums">
+    <text x={x} y={y} textAnchor="middle" fontSize="10" className="fill-chart-label chart-axis-text tabular-nums">
       {text}
     </text>
   );
@@ -248,10 +252,16 @@ function HorizontalBars({
   const [hover, setHover] = useState<number | null>(null);
   const above = width < LABEL_ABOVE;
   const count = Math.max(1, categories.length);
-  // Feature 056: the card's own height wins, so a chart with few categories gets taller bars
-  // instead of a shorter card.
-  const natural = PAD.top + PAD.bottom + count * (above ? ROW_ABOVE : HORIZONTAL_ROW) + 6;
-  const chartHeight = Math.max(natural, height);
+  // Feature 065: rows × band + gaps, with the band clamped and the plot capped by the card. The
+  // Firefox defect was a percentage height inside an auto-height flex item: with the card taller
+  // than its content the rows ate the measured height and the bars became blocks.
+  const gap = above ? ROW_ABOVE_GAP : ROW_GAP;
+  const available = height > 0 ? height : PAD.top + PAD.bottom + count * (BAR_BAND_MIN + gap);
+  const ideal = Math.max(1, (available - PAD.top - PAD.bottom) / count);
+  const band = Math.min(BAR_BAND_MAX, Math.max(BAR_BAND_MIN, ideal - gap));
+  const row = band + gap;
+  const natural = PAD.top + PAD.bottom + count * row;
+  const chartHeight = natural;
   // Feature 056: the column is measured from the real font, up to 220 px and 40 % of the chart.
   const left = above ? 8 : labelColumn(width, categories.map((c) => c.label), { maximized });
   const innerW = Math.max(1, width - left - PAD.right - (labels ? 56 : 8));
@@ -260,8 +270,7 @@ function HorizontalBars({
   const span = (ticks[ticks.length - 1] - ticks[0]) || 1;
   const xOf = (value: number) => left + ((value - ticks[0]) / span) * innerW;
   const zero = xOf(0);
-  const row = (height - PAD.top - PAD.bottom) / count;
-  const bar = stacked ? row * 0.62 : Math.max(1, (row * 0.62) / Math.max(1, series.length));
+  const bar = stacked ? band : Math.max(1, band / Math.max(1, series.length));
   const axisLine = chartHeight - PAD.bottom + 14;
   const hovered = hover === null ? null : parts(categories[hover], series[0], hover, frame);
   const selected = dimension ? crossFilter?.filters[dimension] ?? [] : [];
@@ -271,9 +280,9 @@ function HorizontalBars({
   const dims = (value: string | null | undefined) =>
     selected.length > 0 && value !== null && value !== undefined && !selected.includes(value);
 
-  const spot = pointer.place(width, chartHeight);
   return (
-    <div className="relative" ref={pointer.ref} onPointerMove={pointer.onPointerMove}
+    <div className="relative max-h-full w-full overflow-y-auto" ref={pointer.ref}
+         onPointerMove={pointer.onPointerMove}
          onPointerLeave={() => { pointer.onPointerLeave(); setHover(null); }}>
       <svg width={width} height={chartHeight}
              role={crossFilter?.enabled && dimension ? "group" : label ? "img" : undefined}
@@ -284,7 +293,7 @@ function HorizontalBars({
               <g key={tick}>
                 <line x1={xOf(tick)} x2={xOf(tick)} y1={PAD.top} y2={chartHeight - PAD.bottom}
                       className={tick === 0 ? "stroke-chart-axis" : "stroke-chart-grid"} />
-                <text x={xOf(tick)} y={axisLine} textAnchor="middle" fontSize="11" className="fill-chart-label">
+                <text x={xOf(tick)} y={axisLine} textAnchor="middle" fontSize="11" className="fill-chart-label chart-axis-text">
                   {formatCompact(tick)}
                 </text>
               </g>
@@ -314,11 +323,11 @@ function HorizontalBars({
                }}>
               <title>{`${trimLabel(category.label)}: ${formatValue(series[0]?.values[i], series[0]?.format, frame.currency)}`}</title>
               {above ? (
-                <text x={4} y={center - row / 2 + 11} fontSize="11" textAnchor="start" className="fill-chart-label">
+                <text x={4} y={center - row / 2 + 11} fontSize="11" textAnchor="start" className="fill-chart-label chart-axis-text">
                   {category.label}
                 </text>
               ) : (
-                <text x={left - 8} y={center + 4} textAnchor="end" fontSize="11" className="fill-chart-label">
+                <text x={left - 8} y={center + 4} textAnchor="end" fontSize="11" className="fill-chart-label chart-axis-text">
                   {fitLabel(trimLabel(category.label), left - 14)}
                 </text>
               )}
@@ -362,13 +371,13 @@ function HorizontalBars({
           );
         })}
       </svg>
-      {hovered ? (
-        <ValueChip x={spot?.left ?? left} y={spot?.top ?? PAD.top + (hover ?? 0) * row - 4}
-                   width={width}
-                   text={[hovered.name, hovered.value, hovered.share,
-                          markState(crossFilter, dimension, categories[hover ?? 0]?.value)
-                            ?.selected ? t.reportParams.clickToRemoveFilter : t.reportParams.clickToFilter]
-                     .filter(Boolean).join(" · ")} />
+      {hovered && pointer.at ? (
+        <ValueChip x={pointer.at.x} y={pointer.at.y} anchor={pointer.ref}>
+          {[hovered.name, hovered.text,
+            markState(crossFilter, dimension, categories[hover ?? 0]?.value)?.selected
+              ? t.reportParams.clickToRemoveFilter : t.reportParams.clickToFilter]
+            .filter(Boolean).join(" · ")}
+        </ValueChip>
       ) : null}
     </div>
   );
@@ -387,7 +396,7 @@ function ValueGrid({ scale, width }: { scale: ReturnType<typeof chartScale>; wid
             y2={scale.y(tick)}
             className={tick === 0 ? "stroke-chart-axis" : "stroke-chart-grid"}
           />
-          <text x={PAD.left - 6} y={scale.y(tick) + 4} textAnchor="end" fontSize="11" className="fill-chart-label">
+          <text x={PAD.left - 6} y={scale.y(tick) + 4} textAnchor="end" fontSize="11" className="fill-chart-label chart-axis-text">
             {formatCompact(tick)}
           </text>
         </g>

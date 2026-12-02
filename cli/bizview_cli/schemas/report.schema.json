@@ -385,18 +385,22 @@
           "enum": [
             "none",
             "previous_period",
-            "previous_year"
+            "previous_year",
+            "same_period_previous_year",
+            "custom"
           ]
         },
         "allowed": {
-          "description": "Comparaciones disponibles: none, previous_period o previous_year.",
+          "description": "Comparaciones disponibles: none, previous_period, previous_year, same_period_previous_year (mismo período del año anterior) o custom (rango elegido por el lector).",
           "type": "array",
           "items": {
             "description": "Uno de los modos de comparación permitidos.",
             "enum": [
               "none",
               "previous_period",
-              "previous_year"
+              "previous_year",
+              "same_period_previous_year",
+              "custom"
             ]
           }
         }
@@ -475,13 +479,12 @@
             }
           },
           {
-            "description": "Vista de ranking de una dimensión según una métrica.",
+            "description": "Vista de ranking de una dimensión según una métrica (o dos: métrica y métrica secundaria).",
             "type": "object",
             "additionalProperties": false,
             "required": [
               "type",
-              "dimension",
-              "metric"
+              "dimension"
             ],
             "properties": {
               "type": {
@@ -499,7 +502,7 @@
                 "pattern": "^[a-z][a-z0-9_]{0,40}$"
               },
               "metric": {
-                "description": "Id de la métrica que ordena el ranking.",
+                "description": "Id de la métrica que ordena el ranking (métrica principal).",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_]{0,40}$"
               },
@@ -516,8 +519,36 @@
               "title_en": {
                 "type": "string",
                 "description": "Título de la vista en inglés (opcional): se muestra cuando la interfaz está en inglés; si falta se usa view.title."
+              },
+              "metrics": {
+                "description": "Feature 065: métricas del ranking, [principal, secundaria] (máximo 2); alternativa a metric + secondary.",
+                "type": "array",
+                "items": {
+                  "description": "Id de una métrica.",
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,40}$"
+                },
+                "minItems": 1,
+                "maxItems": 2
+              },
+              "secondary": {
+                "description": "Feature 065: id de la métrica secundaria que se muestra junto a la principal (valor y porcentaje).",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,40}$"
               }
-            }
+            },
+            "anyOf": [
+              {
+                "required": [
+                  "metric"
+                ]
+              },
+              {
+                "required": [
+                  "metrics"
+                ]
+              }
+            ]
           },
           {
             "description": "Vista de tabla con dimensiones y métricas.",
@@ -724,6 +755,29 @@
         "data_table": {
           "description": "Ofrecer «Ver como tabla» en las tarjetas (por defecto true).",
           "type": "boolean"
+        },
+        "cross_filter_mode": {
+          "description": "Qué hace un clic normal: add (por defecto) suma el valor a la dimensión o abre otra; replace sustituye la selección anterior.",
+          "enum": [
+            "add",
+            "replace"
+          ],
+          "default": "add"
+        }
+      }
+    },
+    "appearance": {
+      "description": "Feature 065: la escala de texto con la que se dibuja el reporte. El lector puede sustituirla en Parámetros.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text_size": {
+          "description": "Tamaño de texto de los tableros: normal, grande (por defecto) o muy_grande.",
+          "enum": [
+            "normal",
+            "grande",
+            "muy_grande"
+          ]
         }
       }
     }
@@ -1138,6 +1192,15 @@
         },
         "data_table": {
           "description": "false oculta «Ver como tabla» en este componente (por defecto true).",
+          "type": "boolean"
+        },
+        "secondary": {
+          "description": "Feature 065: id de la métrica secundaria que acompaña a la principal en la leyenda, el chip, «Ver como tabla» y el PDF (pie, donut, bar, asset).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,40}$"
+        },
+        "shares": {
+          "description": "Feature 065: añadir una columna de porcentaje tras cada métrica aditiva de una tabla; por defecto false.",
           "type": "boolean"
         }
       },
@@ -1620,6 +1683,15 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 24
+        },
+        "secondary": {
+          "description": "Feature 065: id de la métrica secundaria que acompaña a la principal en la leyenda y las tablas del PDF.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,40}$"
+        },
+        "shares": {
+          "description": "Feature 065: añadir una columna de porcentaje tras cada métrica aditiva de una tabla del PDF; por defecto false.",
+          "type": "boolean"
         }
       },
       "allOf": [

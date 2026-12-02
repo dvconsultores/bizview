@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { ReportData, ReportDefinition } from "../../api/types";
 import { useT } from "../../i18n";
+import { comparisonLabel } from "../../lib/comparison";
 import { freshnessText } from "../../lib/freshness";
 import { formatRange } from "../../lib/numbers";
 import type { ReportSelection } from "../../lib/reportQuery";
@@ -14,6 +15,8 @@ interface ReportMetaLineProps {
   data: ReportData | null;
   onRemoveFilter: (filterId: string, value: string) => void;
   onRemoveAllFilters?: (filterId: string) => void;
+  /** Feature 063b: «Limpiar» in the chip row removes every applied filter. */
+  onClearAllFilters?: () => void;
   onOpenFilters: () => void;
   /** Feature 053: the reader's palette preview and light/dark, shown as removable chips. */
   view?: {
@@ -36,18 +39,34 @@ export function ReportMetaLine({
   data,
   onRemoveFilter,
   onRemoveAllFilters,
+  onClearAllFilters,
   onOpenFilters,
   view,
 }: ReportMetaLineProps) {
   const t = useT();
   const periodText = t.reportParams.periodLabels[applied.period] ?? applied.period;
   const rangeText = data ? formatRange(data.selection.current) : null;
+  // Feature 065: a custom comparison is its own range; a quarter/month compared with last year
+  // says «Mismo trimestre/mes del año anterior» instead of the generic "vs <range>".
+  const comparisonWord = comparisonLabel(
+    t.reportParams.compareLabels,
+    applied.compare,
+    applied.period,
+    { quarter: t.reportParams.compareSameQuarter, month: t.reportParams.compareSameMonth },
+  );
+  const samePeriod = applied.compare === "same_period_previous_year"
+    || (applied.compare === "previous_year"
+      && (applied.period === "qtd" || applied.period === "mtd" || applied.period === "last_month"));
   const comparedText =
     applied.compare === "none"
       ? null
       : data?.selection.previous
-        ? `${t.reportParams.metaCompared} ${formatRange(data.selection.previous)}`
-        : (t.reportParams.compareLabels[applied.compare] ?? applied.compare);
+        ? samePeriod
+          ? `${comparisonWord} · ${formatRange(data.selection.previous)}`
+          : applied.compare === "custom"
+            ? `${comparisonWord} · ${formatRange(data.selection.previous)}`
+            : `${t.reportParams.metaCompared} ${formatRange(data.selection.previous)}`
+        : comparisonWord;
   const updatedText = freshnessText(data, def);
 
   const parts = [
@@ -89,6 +108,7 @@ export function ReportMetaLine({
         ) : null}
         <FilterChips def={def} applied={applied} onRemove={onRemoveFilter}
                      onRemoveAll={onRemoveAllFilters ?? (() => undefined)}
+                     onClearAll={onClearAllFilters}
                      onMore={onOpenFilters} />
       </div>
     </div>

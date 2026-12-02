@@ -305,7 +305,7 @@ describe("LayoutRenderer accessibility summary", () => {
     expect(container.querySelector("figcaption")).toBeNull();
   });
 
-  it("shows validation warnings as a quiet note, not as an error state", () => {
+  it("never prints the layout warnings on the dashboard (063b)", () => {
     const problems: LayoutProblem[] = [
       {
         level: "warning",
@@ -317,13 +317,13 @@ describe("LayoutRenderer accessibility summary", () => {
     render(
       <LayoutRenderer
         layout={{ components: [component({ id: "diaria", type: "line", view: "diaria" })] }}
-        data={data}
-        def={def}
-        problems={problems}
+        data={{ ...data, layout_problems: problems }}
+        def={{ ...def, layout_problems: problems }}
       />,
     );
-    expect(container.textContent).toContain(t.layout.problemsTitle);
-    expect(container.textContent).toContain("el eje no es una dimensión ordenada");
+    // The warnings belong to the editor's «Problemas» panel: the dashboard never draws them.
+    expect(container.textContent).not.toContain(t.layout.problemsTitle);
+    expect(container.textContent).not.toContain("el eje no es una dimensión ordenada");
     expect(container.querySelector("[role='alert']")).toBeNull();
   });
 });

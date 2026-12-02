@@ -7,7 +7,6 @@ import type {
   TrendPoint,
   WebComponent,
   WebLayout,
-  LayoutProblem,
 } from "../../api/types";
 import { Maximize2, Table2 } from "lucide-react";
 import { formatBucket } from "../../lib/numbers";
@@ -30,8 +29,8 @@ import { AreaChart } from "./charts/AreaChart";
 import { BarChart } from "./charts/BarChart";
 import { LineChart } from "./charts/LineChart";
 import { PieChart } from "./charts/PieChart";
-import { toNumber, type ChartCategory, type ChartFrame, type ChartSeries } from "./charts/series";
-import type { CrossFilterState } from "./crossFilter";
+import { toNumber, type ChartCategory, type ChartFrame, type ChartSecondary, type ChartSeries } from "./charts/series";
+import { cardCrossFilter, type CrossFilterState } from "./crossFilter";
 
 /** Feature 026: renders a `layout.web` (contracts/layout-web.md). One column on phones, `span`
  * columns of 12 from the md breakpoint, declared order as the DOM order (constitution 2.1).
@@ -74,7 +73,6 @@ export interface LayoutRendererProps {
   def: ReportDefinition;
   size?: "normal" | "tv";
   csvBase?: string;
-  problems?: LayoutProblem[];
   /** The report screen's own filter wiring, so a `filters` component reuses the same controls. */
   params?: LayoutParamsWiring;
   /** Feature 063: click-to-filter state, shared by every data card. */
@@ -95,7 +93,6 @@ export function LayoutRenderer({
   def,
   size = "normal",
   csvBase,
-  problems,
   params,
   crossFilter,
   onMaximize,
@@ -104,9 +101,8 @@ export function LayoutRenderer({
   maximized = false,
 }: LayoutRendererProps) {
   const t = useT();
-  const notes = problems ?? data.layout_problems ?? def.layout_problems ?? [];
   const components = layout.components ?? [];
-  if (components.length === 0 && notes.length === 0) return null;
+  if (components.length === 0) return null;
 
   return (
     <div className={`grid grid-cols-1 md:grid-cols-12 ${GUTTER[layout.gutter ?? "md"] ?? GUTTER.md}${fill ? " h-full min-h-0" : ""}`} data-testid="layout-grid">
@@ -183,7 +179,6 @@ export function LayoutRenderer({
         </div>
         );
       })}
-      {notes.length > 0 ? <Notes notes={notes} /> : null}
     </div>
   );
 }
@@ -220,23 +215,8 @@ function ErrorCard({ message, component, code = "dataset_missing", type, referen
   );
 }
 
-/** Validation warnings travel with the payload; they are a quiet note, never a failure. */
-function Notes({ notes }: { notes: LayoutProblem[] }) {
-  const t = useT();
-  return (
-    <div className="md:col-span-12">
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">{t.layout.problemsTitle}</p>
-      <ul className="mt-1 space-y-0.5 text-xs text-ink-muted">
-        {notes.map((note, index) => (
-          <li key={`${note.code}-${index}`} className="[overflow-wrap:anywhere]">
-            {note.path ? `${note.message} · ${note.path}` : note.message}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
+/** Feature 063b: the layout's validation warnings are not drawn here — they belong to the project
+ * editor's «Problemas» panel and never reach a viewer or a share link. */
 function Component({
   component,
   data,
@@ -283,7 +263,10 @@ function Component({
     );
   }
   const view = componentView(component, resolved, data, crossFilter);
-  const interactive = component.cross_filter === false ? undefined : crossFilter;
+  // Feature 063b: the marks credit this component as the source of the dimension they filter.
+  const interactive = component.cross_filter === false
+    ? undefined
+    : cardCrossFilter(crossFilter, component.id);
   // Feature 038: the engine names what failed; the component shows that card, not a blank cell.
   if (view.error) return <RenderErrorCard error={view.error} />;
   if (view.empty) return <NoDataCard error={view.empty} />;
@@ -314,6 +297,7 @@ function Component({
       const titleColumn = Array.isArray(component.columns) ? component.columns[1] : undefined;
       return <AssetGrid component={component} view={view} image={imageSet(def, component)}
                         dimension={titleColumn && def.dimensions[titleColumn] ? titleColumn : undefined}
+                        secondary={secondaryMetric(component, view)}
                         crossFilter={interactive} />;
     }
     case "kpi":
@@ -457,12 +441,54 @@ function viewTitle(view: ReportView): string | undefined {
   return undefined;
 }
 
+/** Feature 065: the primary metric a component draws, for the share denominator. */
+function primaryMetric(component: WebComponent, view: ReportView): string | undefined {
+  if (component.value) return component.value;
+  if (component.series && component.series.length > 0) return component.series[0];
+  if (view.type === "ranking" || view.type === "trend") return view.metric;
+  return undefined;
+}
+
+/** Feature 065: the second metric, read from the bound view the payload already carries. */
+function secondaryMetric(component: WebComponent, view: ReportView): ChartSecondary | undefined {
+  const id = component.secondary;
+  if (!id) return undefined;
+  if (view.type === "ranking") {
+    if (view.secondary !== id) return undefined;
+    return {
+      id,
+      label: localized(view, "secondary_label") ?? id,
+      format: view.secondary_format ?? "number",
+      values: view.items.map((item) => item.secondary_value ?? null),
+      total: view.total?.[id] ?? null,
+    };
+  }
+  if (view.type === "table") {
+    const column = view.columns.find((entry) => entry.id === id && entry.kind === "metric");
+    if (!column) return undefined;
+    return {
+      id,
+      label: localized(column, "label"),
+      format: column.format ?? "number",
+      values: view.rows.map((row) => toNumber(row[id])),
+      total: view.total?.[id] ?? null,
+    };
+  }
+  return undefined;
+}
+
 function chartFrame(component: WebComponent, view: ReportView, def: ReportDefinition, fallbackTitle: string): ChartFrame {
+  const primary = primaryMetric(component, view);
+  const total = (view.type === "ranking" || view.type === "table") && primary
+    ? view.total?.[primary] ?? null
+    : null;
   return {
     title: localized(component, "title") ?? viewTitle(view) ?? fallbackTitle,
     summary: localized(view, "summary") ?? "",
     showSummary: component.summary !== false,
     currency: def.currency,
+    total,
+    secondary: secondaryMetric(component, view),
   };
 }
 
@@ -603,6 +629,11 @@ function ChartComponent({
   }
 
   const frame = chartFrame(component, view, def, component.id);
+  // A secondary the bound view does not carry is the same class of defect as a missing metric.
+  if (component.secondary && !frame.secondary) {
+    return <ErrorCard component={component.id}
+                      message={t.layout.missingMetric(component.id, component.secondary)} />;
+  }
 
   if (component.type === "pie" || component.type === "donut") {
     const first = built.series[0];
@@ -632,9 +663,13 @@ function ChartComponent({
     const series = cut
       ? built.series.map((entry) => ({ ...entry, values: entry.values.slice(0, top) }))
       : built.series;
+    // Feature 065: the secondary figures follow the same cut as the categories.
+    const frameCut = cut && frame.secondary
+      ? { ...frame, secondary: { ...frame.secondary, values: frame.secondary.values.slice(0, top) } }
+      : frame;
     return (
       <BarChart
-        frame={frame}
+        frame={frameCut}
         categories={categories}
         series={series}
         orientation={component.orientation ?? "vertical"}
@@ -721,6 +756,7 @@ function TableComponent({
       title={localized(component, "title")}
       columns={requested}
       totals={component.totals === true}
+      shares={component.shares === true}
       sort={component.sort}
       pageSize={clampNumber(component.page_size, 5, 200, DEFAULT_PAGE_SIZE)}
       image={tableImage(def, component)}

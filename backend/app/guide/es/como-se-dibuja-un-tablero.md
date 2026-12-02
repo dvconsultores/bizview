@@ -20,7 +20,9 @@ Cualquiera que lea el tablero; el **Superusuario** es quien lo corrige.
    convierte en dos fechas inclusivas de la zona horaria de la instalación, no del navegador.
 4. Consultas. Cada vista se vuelve una agregación por período. La comparación es una segunda
    corrida sobre el rango anterior, emparejada por clave. Las `formula` se calculan después, y una
-   base cero da nulo, no un error.
+   base cero da nulo, no un error. El total de la selección viaja con la vista, así que cada
+   porcentaje divide entre ese total: «Otros» en una torta es el resto exacto, no las filas que
+   quedaron cortadas por el límite.
 5. Caché. La selección y la última carga de las integraciones forman la clave: si nada cambió, la
    respuesta llega sin recalcular y la pantalla lo nota por el `ETag`.
 6. Dibujo. Con `layout.web` cada componente se ata a una vista por su id; sin layout se dibuja una
@@ -29,6 +31,8 @@ Cualquiera que lea el tablero; el **Superusuario** es quien lo corrige.
 ## Opciones
 
 - Ampliar abre una tarjeta a pantalla completa y la deja compartible como `?ampliar=<id>`.
+- Una tarjeta puede mostrar dos métricas a la vez: el monto y las unidades en la leyenda, el globo
+  del valor y la tabla de la tarjeta, cada uno con su porcentaje del total.
 - Auto-actualizar consulta la versión de datos y recarga cuando la integración trae algo nuevo.
 - Un reporte con `materialize: daily` lee el resumen del día y lo dice en la tarjeta.
 

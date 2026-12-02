@@ -1,6 +1,7 @@
 """Reports of the active workspace version (feature 005, contracts/api.md). Access follows the
 dashboard catalogue (feature 002): administrators always, users by grant, or every user when the
 report spec declares `access.roles: [user]`."""
+import json
 import logging
 from collections.abc import Iterable
 from datetime import datetime
@@ -24,7 +25,7 @@ from app.models import AppUser, Dashboard, ReportCache
 from app.projects import fs
 from app.reports import images as report_images
 from app.reports import palette, pdf
-from app.services import dashboards
+from app.services import branding, dashboards
 from app.workspace import service as workspace
 
 router = APIRouter(prefix="/api/reports")
@@ -101,7 +102,11 @@ def _data(db: Session, ctx: engine.Context, params: Iterable[tuple[str, str]]) -
     # different payload, so it gets a different cache key and never reuses the stored snapshot.
     full = any(key == "full" and value in ("1", "true") for key, value in pairs)
     sel, filters = engine.selection(ctx, pairs, _today())
-    key = engine.selection_hash(sel, filters) + (":full" if full else "")
+    # Feature 063b: which card keeps its unfiltered-by-own-dimension data is part of the payload,
+    # so it is part of the cache key; without a source the key is the one 063 always used.
+    sources = engine.source_components(pairs)
+    key = engine.selection_hash(sel, filters, json.dumps(sources, sort_keys=True) if sources else "")
+    key += ":full" if full else ""
     if ctx.direct is not None:
         # 048: a `materialize: daily` report reads the figures the worker stored, and says so.
         if not full and snapshot.is_daily(ctx.definition):
@@ -126,7 +131,7 @@ def _data(db: Session, ctx: engine.Context, params: Iterable[tuple[str, str]]) -
             "render_reference": reference,
             "freshness": {"updated_at": updated, "data_version": version},
             "views": engine.run_views(routed, sel, filters, tz, reference=reference, full=full),
-            **engine.cross_views(routed, sel, filters, tz, reference=reference),
+            **engine.cross_views(routed, sel, filters, tz, reference=reference, sources=sources),
         }
 
     payload = _cached(db, ctx, key, version, "data", build, looked_up=True, hit=hit)
@@ -146,9 +151,12 @@ def filter_values(ctx: engine.Context, dimension: str, sel,
 
 @router.get("/{report_id}")
 def get_report(report_id: str, user: AppUser = Depends(current_user), db: Session = DB):
+    # Feature 063b: the layout warnings are an author's note; only whoever can edit the project
+    # receives them (the editor's «Problemas» panel), never a viewer or a share link.
     return engine.definition_json(_context(db, user, report_id),
                                   assets_base=f"/api/reports/{report_id}/assets",
-                                  images_base=f"/api/reports/{report_id}/images")
+                                  images_base=f"/api/reports/{report_id}/images",
+                                  include_layout_problems=user.is_superuser)
 
 
 def cached_image_response(name: str, request: Request) -> Response:
@@ -253,7 +261,7 @@ def report_pdf(report_id: str, request: Request, user: AppUser = Depends(current
     content = pdf.render(definition, payload, organization=settings.organization_name,
                          product=settings.product_name, viewer=user.full_name,
                          palette=palette.resolve(definition, palette.installation_preset(db), db),
-                         images=report_images.reader(ctx))
+                         images=report_images.reader(ctx), logo=branding.pdf_logo(db))
     period = payload["selection"]["current"]
     name = f"{report_id}-{period['from']}-{period['to']}.pdf"
     return Response(content, media_type="application/pdf",

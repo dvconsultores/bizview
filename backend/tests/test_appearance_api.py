@@ -3,6 +3,7 @@
 from tests.conftest import client, signed_in, sql
 
 PRESETS = ["impacto", "clasico", "elegante", "monocromo", "contraste", "daltonico"]
+TEXT_SIZES = ["normal", "grande", "muy_grande"]
 
 
 def test_only_the_super_user_reaches_the_settings(admin, user):
@@ -22,7 +23,8 @@ def test_get_defaults_to_impacto_without_a_row(superuser):
     c = signed_in(superuser.email)
     r = c.get("/api/admin/appearance")
     assert r.status_code == 200, r.text
-    assert r.json() == {"palette_preset": "impacto", "presets": PRESETS}
+    assert r.json() == {"palette_preset": "impacto", "presets": PRESETS,
+                        "text_size": "grande", "text_sizes": TEXT_SIZES}
     assert sql("SELECT count(*) FROM appearance_settings") == [(0,)]
 
 
@@ -30,7 +32,7 @@ def test_put_saves_the_singleton_and_audits(superuser):
     c = signed_in(superuser.email)
     r = c.put("/api/admin/appearance", json={"palette_preset": "contraste"})
     assert r.status_code == 200, r.text
-    assert r.json() == {"palette_preset": "contraste"}
+    assert r.json() == {"palette_preset": "contraste", "text_size": "grande"}
     assert sql("SELECT id, palette_preset, updated_by FROM appearance_settings") == [
         (1, "contraste", superuser.id)]
     assert c.get("/api/admin/appearance").json()["palette_preset"] == "contraste"
@@ -90,3 +92,31 @@ def test_config_exposes_the_installation_preset(superuser):
     body = client().get("/api/config").json()
     assert body["palette_preset"] == "daltonico"
     assert body["palette_presets"] == PRESETS
+
+
+def test_text_size_setting_is_the_installation_default(superuser):
+    c = signed_in(superuser.email)
+    r = c.get("/api/admin/settings/text-size")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"text_size": "grande", "text_sizes": TEXT_SIZES}
+    assert client().get("/api/config").json()["text_size"] == "grande"
+
+    r = c.put("/api/admin/settings/text-size", json={"text_size": "muy_grande"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"text_size": "muy_grande"}
+    assert client().get("/api/config").json()["text_size"] == "muy_grande"
+    assert sql("SELECT text_size FROM appearance_settings") == [("muy_grande",)]
+    assert sql("SELECT detail FROM audit_event WHERE kind = 'appearance_updated' "
+               "ORDER BY id DESC LIMIT 1") == [
+        ({"text_size": {"from": "grande", "to": "muy_grande"}},)]
+
+    r = c.put("/api/admin/settings/text-size", json={"text_size": "gigante"})
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["fields"] == {"text_size": "invalid"}
+
+
+def test_only_the_super_user_reaches_the_text_size_setting(admin, user):
+    for c in (signed_in(admin.email), signed_in(user.email)):
+        assert c.get("/api/admin/settings/text-size").status_code == 403
+        assert c.put("/api/admin/settings/text-size",
+                     json={"text_size": "normal"}).status_code == 403

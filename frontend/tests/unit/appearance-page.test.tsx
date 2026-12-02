@@ -30,7 +30,7 @@ import { Appearance } from "../../src/pages/admin/Appearance";
 import { ViewHost } from "../../src/components/ViewHost";
 import { t } from "../../src/i18n/es";
 import { BUILTIN_THEMES, type Theme } from "../../src/theme/themes";
-import type { ThemeLibrary } from "../../src/api/types";
+import type { AdminBranding, ThemeLibrary } from "../../src/api/types";
 
 let container: HTMLDivElement;
 let root: Root | null = null;
@@ -294,5 +294,128 @@ describe("Appearance library", () => {
     vi.mocked(api.get).mockRejectedValue(new ApiError(500, "internal", "Sin conexión"));
     await render();
     expect(document.body.textContent).toContain("Sin conexión");
+  });
+});
+
+// --- Feature 066: the installation logo card ------------------------------------------------
+
+const ADMIN_LOGO = {
+  kind: "raster" as const,
+  width: 512,
+  height: 128,
+  content_type: "image/png",
+  bytes: 4211,
+  created_at: null,
+  updated_at: null,
+  urls: {
+    "64": "/api/branding/logo?theme=light&size=64&v=aaa",
+    "256": "/api/branding/logo?theme=light&size=256&v=aaa",
+  },
+};
+
+const ADMIN: AdminBranding = {
+  product_name: "Bizview",
+  organization_name: "MedicalVet",
+  text_mode: "organization",
+  text_modes: ["organization", "product", "logo"],
+  source: "upload",
+  server_url: null,
+  logo: { source: "upload", server_url: null, light: ADMIN_LOGO, dark: null },
+  light: ADMIN_LOGO,
+  dark: null,
+  favicon: {
+    "32": { url: "/api/branding/favicon?size=32&v=aaa", type: "image/png" },
+    "180": { url: "/api/branding/favicon?size=180&v=aaa", type: "image/png" },
+    "192": { url: "/api/branding/favicon?size=192&v=aaa", type: "image/png" },
+  },
+};
+
+function mockAdmin(brand: AdminBranding = ADMIN) {
+  vi.mocked(api.get).mockImplementation(((path: string) => {
+    if (path === "/api/admin/branding") return Promise.resolve(brand);
+    if (path === "/api/admin/settings/text-size") return Promise.resolve({ text_size: "grande" });
+    return Promise.resolve(LIBRARY);
+  }) as never);
+}
+
+const radio = (label: string) =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="radio"]')).find(
+    (el) => el.textContent === label,
+  );
+
+describe("the company logo card (066)", () => {
+  it("shows the logo on both backgrounds and the three actions", async () => {
+    mockAdmin();
+    await render();
+    expect(container.querySelector("[data-branding-card]")).not.toBeNull();
+    expect(container.querySelectorAll("[data-logo-preview]")).toHaveLength(2);
+    expect(button("Subir logo")).toBeTruthy();
+    expect(button("Subir versión para tema oscuro")).toBeTruthy();
+    expect(button("Quitar")).toBeTruthy();
+  });
+
+  it("refuses an oversized file before it leaves the browser", async () => {
+    mockAdmin();
+    await render();
+    const input = container.querySelector('[data-logo-input="light"]') as HTMLInputElement;
+    const file = new File([new Uint8Array(513 * 1024)], "grande.png", { type: "image/png" });
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-logo-problem="too_large"]')).not.toBeNull();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it("sends a valid file and refreshes the card", async () => {
+    mockAdmin();
+    vi.mocked(api.post).mockResolvedValue(ADMIN);
+    await render();
+    const input = container.querySelector('[data-logo-input="light"]') as HTMLInputElement;
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "logo.png", { type: "image/png" });
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.post).toHaveBeenCalledWith(
+      "/api/admin/branding/logo",
+      expect.objectContaining({ slot: "light", filename: "logo.png" }),
+    );
+  });
+
+  it("saves the text beside the logo", async () => {
+    mockAdmin();
+    vi.mocked(api.put).mockResolvedValue(ADMIN);
+    await render();
+    await act(async () => radio("Solo logo")?.click());
+    expect(api.put).toHaveBeenCalledWith("/api/admin/branding/text-mode", { mode: "logo" });
+  });
+
+  it("says when the logo is defined by the server", async () => {
+    mockAdmin({
+      ...ADMIN,
+      source: "url",
+      server_url: "/branding/logo.svg",
+      light: null,
+      dark: null,
+      logo: {
+        source: "url",
+        server_url: "/branding/logo.svg",
+        light: { kind: "svg", width: 0, height: 0, urls: {
+          "64": "/branding/logo.svg", "256": "/branding/logo.svg" } },
+        dark: null,
+      },
+      favicon: null,
+    });
+    await render();
+    expect(document.body.textContent).toContain(t.branding.serverDefined);
+    expect(button("Quitar")).toBeUndefined();
   });
 });

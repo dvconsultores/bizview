@@ -32,7 +32,7 @@ export function ChangeChip({ item }: { item: Pick<KpiItem, "change" | "better"> 
   const tone = changeTone(item.change, item.better);
   const Icon = item.change.pct === null || tone === "flat" ? Minus : item.change.pct > 0 ? ArrowUpRight : ArrowDownRight;
   return (
-    <span className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${TONE[tone]}`}>
+    <span className={`inline-flex shrink-0 items-center gap-0.5 rounded-full px-2.5 py-0.5 font-semibold tabular-nums ring-1 ring-inset ${TONE[tone]}`}>
       <Icon className="h-3.5 w-3.5" aria-hidden />
       {formatChange(item.change)}
     </span>
@@ -52,7 +52,6 @@ export function KpiCard({
   item,
   currency,
   compared,
-  size = "normal",
   points,
   sparklineRole,
   image,
@@ -71,7 +70,6 @@ export function KpiCard({
   maximized?: boolean;
 }) {
   const t = useT();
-  const isTv = size === "tv";
   const Icon = ICONS[item.format] ?? Hash;
   const display = formatValueCompact(item.value, item.format, currency);
   const full = formatValue(item.value, item.format, currency);
@@ -92,18 +90,15 @@ export function KpiCard({
             <Icon className="h-5 w-5" aria-hidden />
           )}
         </span>
-        <span className={`${isTv ? "text-sm sm:text-base xl:text-lg" : "text-xs"} font-medium text-ink-muted [overflow-wrap:anywhere]`}>
+        <span className="kpi-label min-w-0 text-ink [overflow-wrap:anywhere]">
           {localized(item, "label")}
         </span>
       </div>
 
+      {/* Feature 065: the numeral is a design-system token, not a per-card size. */}
       <div
-        className="mt-3 font-bold leading-tight tracking-tight text-ink"
-        style={{
-          fontSize: maximized
-            ? "clamp(44px, 6vw, 96px)"
-            : isTv ? "clamp(32px, 3.2vw, 56px)" : "clamp(28px, 2.6vw, 44px)",
-        }}
+        className={`mt-3 font-bold leading-tight tracking-tight text-ink ${maximized ? "" : "text-kpi-value"}`}
+        style={maximized ? { fontSize: "clamp(44px, 6vw, 96px)" } : undefined}
         title={full !== display ? full : undefined}
         data-kpi-value=""
       >
@@ -115,15 +110,22 @@ export function KpiCard({
       ) : null}
 
       {/* The row exists with and without a comparison: the cards in a row keep the same rhythm. */}
-      <div className={`mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 ${maximized ? "pt-4 text-sm" : "pt-3 text-xs"}`}
+      <div className={`kpi-compare mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 ${maximized ? "pt-4" : "pt-3"}`}
            style={{ minHeight: `calc(12px + ${DELTA_ROW})` }} data-kpi-delta-row="">
         {compared ? (
-          <>
-            <ChangeChip item={item} />
-            <span className="min-w-0 text-ink-muted [overflow-wrap:anywhere]">
-              {t.reportParams.display.before(formatValue(item.previous, item.format, currency))}
+          item.previous === null || item.previous === undefined ? (
+            // Feature 065: the comparison range exists but has no rows — say so, never an empty delta.
+            <span className="min-w-0 text-ink-muted [overflow-wrap:anywhere]" data-comparison-empty="">
+              {t.reportParams.noComparisonData}
             </span>
-          </>
+          ) : (
+            <>
+              <ChangeChip item={item} />
+              <span className="min-w-0 text-ink tabular-nums [overflow-wrap:anywhere]">
+                {t.reportParams.display.before(formatValue(item.previous, item.format, currency))}
+              </span>
+            </>
+          )
         ) : null}
       </div>
     </Card>

@@ -43,13 +43,17 @@ export function ChartCard({
           data-maximized={maximized ? "" : undefined}>
       {maximized ? null : (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="min-w-0 text-lg font-semibold text-ink [overflow-wrap:anywhere]">{title}</h2>
-          {legend ? <p className="text-xs text-ink-muted">{legend}</p> : null}
+          <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{title}</h2>
+          {legend ? <p className="chart-legend-text-sm text-xs text-ink-muted">{legend}</p> : null}
         </div>
       )}
       <figure className={`flex min-h-0 flex-1 flex-col ${maximized ? "" : "mt-3"}`}>
-        <div ref={ref} className={`flex w-full flex-1 ${align === "center" ? "items-center" : "items-end"}`}
-             style={{ minHeight }}>
+        {/* Feature 065: an explicit cap so the drawing never grows on a flex item that has no
+            height of its own; the chart's own height is clamped below this ceiling. */}
+        <div ref={ref}
+             className={`flex w-full min-h-0 flex-1 ${align === "center" ? "items-center" : "items-end"}`}
+             style={{ flex: "1 1 auto", minHeight,
+                      maxHeight: maximized ? undefined : "min(70vh, 640px)" }}>
           {width > 0 ? (
             <div key={signature} className="chart-data-in w-full">
               {children(width, height)}
@@ -66,7 +70,7 @@ export function ChartCard({
 export function ChartLegend({ series }: { series: ChartSeries[] }) {
   if (series.length < 2) return null;
   return (
-    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <ul className="chart-legend-text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
       {series.map((item) => (
         <li key={item.id} className="flex min-w-0 items-center gap-1.5">
           <span className={`${surfaceClass(item.role)} h-2.5 w-2.5 shrink-0 rounded-sm`} aria-hidden />

@@ -15,6 +15,7 @@ from app.errors import not_found
 from app.i18n import M
 from app.reports import images, palette, pdf
 from app.security import throttle
+from app.services import branding
 from app.sharing import links
 
 router = APIRouter(prefix="/api/shared")
@@ -140,6 +141,7 @@ def shared_pdf(
         viewer=None,
         palette=palette.resolve(definition, palette.installation_preset(db), db),
         images=images.reader(ctx),
+        logo=branding.pdf_logo(db),
     )
     period = payload["selection"]["current"]
     name = f"{ctx.report_id}-{period['from']}-{period['to']}.pdf"

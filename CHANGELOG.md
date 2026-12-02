@@ -6,7 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Each installation shows its own company logo, set from the app (066)**. The left navigation,
+  the phone top bar, the sign-in header, shared dashboards, the PDF header, emails and the browser
+  favicon now draw the company logo the super user uploads in **Administración → Apariencia → «Logo
+  de la empresa»** — a PNG, WebP, JPEG or SVG up to 512 KB (rasters at least 128 × 128 px; SVG
+  sanitised with feature 044's rules), with an optional dark-theme version, a preview on light and
+  dark, and one choice for the text beside it (organisation name, product name, or logo alone).
+  Rasters are re-encoded and stored at 64 and 256 px in the BI database; the public
+  `GET /api/branding` publishes hashed addresses (with `ETag`), so a change shows immediately and
+  needs no restart. The old `LOGO_URL` keeps working as the fallback — the card shows it as
+  «definido por el servidor» — and the built-in «BI» tile is the floor. Each change is audited
+  (`branding_logo_set`, `branding_logo_removed`). The product attribution and the AGPL source link
+  stay in every footer, and the shared dashboard, which had none, now carries them too. No
+  constitution amendment: this is installation-level configuration (principle VII).
+
 ### Fixed
+
+- **Click-to-filter now narrows the whole dashboard (convergence 063b)**. A plain click used to
+  *replace* the cross-filter, so selecting a brand and then one of its products lost the brand; and
+  only the chart that was clicked kept its own dimension's values, while every other chart on that
+  dimension also kept them — «Marcas por monto» still listed every brand after «Marcas por unidades»
+  was filtered. Now a plain click **adds**: another value of the same dimension joins the selection
+  (`IN`), a value of another dimension opens a second filter (`AND`), clicking a selected value
+  removes only that value, and Ctrl/Cmd-click or long-press is the same gesture. **Only the card that
+  was clicked** keeps its unfiltered-by-own-dimension data; every other card — including another one
+  on the same dimension, and the KPIs — is filtered. The data request names that card with
+  `source.<dimension>=<component id>`, so the engine computes the source view only for it; a reload
+  or a shared link carries no source, so all cards are filtered and the chips show the state. In the
+  chip row each chip removes its dimension, a multi-value chip opens the list of its values to remove
+  one, and **Limpiar** clears every filter. `interactions.cross_filter_mode: add | replace` lets an
+  author keep 063's single-selection click (`replace`); the default is `add`. The definition payload
+  now carries `interactions` with its defaults resolved, so a report's `cross_filter: false` or
+  `data_table: false` finally reaches the page. The dashboard no longer prints the **Avisos del
+  layout** block: layout validation warnings travel only to a caller who can edit the project (the
+  editor's **Problemas** panel) and never to a viewer or a share link.
 
 - **The worker's daily snapshot and BI-ready re-check never ran**. Housekeeping passed the
   `get_sessionmaker` getter where the jobs expected the session factory, so both failed at startup
@@ -66,7 +101,43 @@ All notable changes to this project are documented here. The format follows
   336 px, so the three controls hugged the left edge and left a third of the row empty; they now share
   it as three equal targets.
 
+- **Charts keep their size and their tooltip (feature 065)**. A horizontal bar chart with one, two
+  or ten categories now keeps a 12–28 px band and the card's height instead of growing without
+  bound in Firefox; the value chip renders through a portal above every card, flips at the viewport
+  edge and is never clipped by an `overflow: hidden` ancestor. Report titles use `text-xl` from
+  1024 px, the KPI value `clamp(32px, 3vw, 56px)`, the KPI label 18 px semibold and the comparison
+  row 18 px with its previous value in ink and tabular figures, all from design-system tokens.
+
 ### Added
+
+- **Honest shares and dual metrics (feature 065)**. A `ranking` or `table` card's percentages are
+  now shares of the filtered selection's grand total, which travels in the payload as `total` (and
+  `previous_total` when comparing); a pie/donut «Otros» is the exact remainder
+  `total − sum(top_n)`, disappears when it is ≤ 0, keeps negative categories out of the ring, and
+  no longer needs a view `limit` big enough (the old `layout_chart_unsuitable` warning is gone). A
+  ranking accepts `metrics: [primary, secondary]` (or `metric:` plus `secondary:`), and pie, donut,
+  bar, asset and PDF chart/table cards accept `secondary:` to show
+  `<primary value> (<share> %) · <secondary value> (<share> %)` in the legend, value chip, «Ver
+  como tabla» and PDF legend. A table component or PDF table accepts `shares: true`: a `%` column
+  after each additive metric, headers sort on click and the totals row prints 100 %.
+
+- **Compare with the same period last year, or any range (feature 065)**.
+  `compare.allowed`/`compare.default` accept `same_period_previous_year`, the wording alias of
+  `previous_year` («Mismo trimestre/mes del año anterior»), and `custom`, which adds **Comparar
+  con → Rango personalizado** with `compare_from`/`compare_to` in the URL; KPIs, rankings and
+  tables show `Anterior` from that range, and a range with no data shows «Sin datos en el período
+  de comparación» instead of a delta.
+
+- **Three-step dashboard text size (feature 065)**. A dashboard's text size is now one of three
+  named steps — `normal` (the pre-feature scale), `grande` (the default) and `muy_grande` — never a
+  free-form size. The installation sets its default in **Administración → Apariencia**, «Tamaño de
+  texto de los tableros»; a report pins its own with `appearance.text_size` in `report.yaml`
+  (schema-validated enum); and each person overrides both in **Parámetros → «Tamaño de texto»**
+  (Predeterminado / Normal / Grande / Muy grande), an account preference saved for every dashboard
+  that survives sessions. The viewer's choice is not a URL parameter, so share links, widgets and
+  PDFs keep the report or installation step. One `data-text-size` attribute on the report area
+  moves cards, charts, tables and the maximized dialog together, and below 480 px a step clamps one
+  level down so nothing overflows.
 
 - **Embed a dashboard as a widget in another web page (feature 065)**. From a dashboard's sharing
   screen an administrator creates a **widget**: a name, up to ten allowed sites (`https://www.cliente.com`)

@@ -200,8 +200,15 @@ def meta_lines(definition: dict, payload: dict, viewer: str | None) -> list[str]
     else:
         meta = [t("pdf.period", dates=period_dates)]
     if sel.get("previous"):
-        meta.append(t("pdf.compared", dates=f"{fmt_date(sel['previous']['from'])} {DASH} "
-                                            f"{fmt_date(sel['previous']['to'])}"))
+        dates = (f"{fmt_date(sel['previous']['from'])} {DASH} "
+                 f"{fmt_date(sel['previous']['to'])}")
+        # Feature 065: the engine normalizes `same_period_previous_year` to `previous_year`, so the
+        # quarter/month presets name the comparison instead of showing a bare pair of dates.
+        named = {"qtd": "pdf.compared_same_quarter",
+                 "mtd": "pdf.compared_same_month",
+                 "last_month": "pdf.compared_same_month"}
+        key = named.get(sel.get("period")) if sel.get("compare") == "previous_year" else None
+        meta.append(t(key, dates=dates) if key else t("pdf.compared", dates=dates))
     else:
         meta.append(t("pdf.no_compare"))
     for dim, value in sorted((payload.get("filters") or {}).items()):
@@ -221,13 +228,15 @@ def meta_lines(definition: dict, payload: dict, viewer: str | None) -> list[str]
 def render(definition: dict, payload: dict, *, organization: str, product: str,
            viewer: str | None = None, layout: dict | None = None,
            locale: str | None = None, palette: ReportPalette | None = None,
-           images: dict | None = None) -> bytes:
+           images: dict | None = None, logo: bytes | None = None) -> bytes:
     """`definition` = report definition JSON; `payload` = the data response (selection, views).
 
     `palette` is the resolved preset (030): callers pass the installation's one; without it the
     report's own `layout.theme.palette` resolves, falling back to `impacto`.
     `images` (044) is what `app.reports.images.reader` hands back: per declared set, the column its
-    key comes from and the lookup that reads the project file."""
+    key comes from and the lookup that reads the project file.
+    `logo` (066) is the installation's uploaded logo as bytes, so the `header` block embeds it
+    instead of the product · organisation line; without it the environment's local file is read."""
     loc = locale or current()
     with use_locale(loc):
         pal = palette if palette is not None else resolve(definition)
@@ -255,7 +264,7 @@ def render(definition: dict, payload: dict, *, organization: str, product: str,
         if declarative is not None:
             story = render_layout(definition=definition, payload=payload, styles=st,
                                   organization=organization, product=product, viewer=viewer,
-                                  locale=loc, palette=pal, images=images)
+                                  locale=loc, palette=pal, images=images, logo=logo)
             doc.build(story)
             return buf.getvalue()
         meta = meta_lines(definition, payload, viewer)
@@ -297,17 +306,44 @@ def render(definition: dict, payload: dict, *, organization: str, product: str,
                 view_label = localized(view, "label") or view["label"]
                 view_title = localized(view, "title") or view["title"]
                 dim_label = localized(view, "dimension_label") or view["dimension_label"]
-                head = ["#", dim_label, view_label, t("pdf.share")] + (
-                    [t("pdf.change")] if compare else [])
-                rows = [head] + [[str(i + 1), Paragraph(
-                    escape(str(it["key"] if it["key"] is not None else "—")), st["cell"]),
-                                  fmt(it["value"], view["format"], cur),
-                                  fmt(it["share"], "percent")]
-                                 + ([fmt_change(it["change"])] if compare else [])
-                                 for i, it in enumerate(view["items"])]
+                # Feature 065: a ranking with a secondary metric prints both metrics and both
+                # shares, the same reading the screen legend gives.
+                secondary = view.get("secondary")
+                secondary_label = None
+                if isinstance(secondary, str):
+                    secondary_label = (localized(view, "secondary_label")
+                                       or view.get("secondary_label") or secondary)
+                head = ["#", dim_label, view_label]
+                if secondary_label:
+                    head.append(secondary_label)
+                head.append(t("pdf.share"))
+                if secondary_label:
+                    head.append(t("pdf.share"))
+                if compare:
+                    head.append(t("pdf.change"))
+                rows = []
+                for i, it in enumerate(view["items"]):
+                    row = [str(i + 1), Paragraph(
+                        escape(str(it["key"] if it["key"] is not None else "—")), st["cell"]),
+                        fmt(it["value"], view["format"], cur)]
+                    if secondary_label:
+                        row.append(fmt(it.get("secondary_value"),
+                                       view.get("secondary_format", "number"), cur))
+                    row.append(fmt(it["share"], "percent"))
+                    if secondary_label:
+                        row.append(fmt(it.get("secondary_share"), "percent"))
+                    if compare:
+                        row.append(fmt_change(it["change"]))
+                    rows.append(row)
+                widths = [8 * mm, 82 * mm, 36 * mm, 26 * mm]
+                if secondary_label:
+                    widths = [8 * mm, 55 * mm, 29 * mm, 29 * mm, 22 * mm, 22 * mm]
+                    if compare:
+                        widths.append(20 * mm)
+                elif compare:
+                    widths.append(26 * mm)
                 story += [Paragraph(escape(view_title), st["h2"]),
-                          _table(rows, [8 * mm, 82 * mm, 36 * mm, 26 * mm]
-                                 + ([26 * mm] if compare else []), pal, numeric_from=2)]
+                          _table([head, *rows], widths, pal, numeric_from=2)]
             elif view["type"] == "table":
                 cols = view["columns"]
                 dims = sum(1 for c in cols if c["kind"] == "dimension")

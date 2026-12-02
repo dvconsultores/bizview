@@ -35,6 +35,16 @@ Geometry is a token too (feature 051): `rounded-card`, `rounded-btn`, `rounded-f
 `shape` block, so the same component answers Clásico, Impacto, Elegante and Contraste correctly with
 no per-theme branch. A new surface uses these names, never a pixel value of its own.
 
+The report's type scale and overlay stacking are tokens too (feature 065): `text-card-title`
+(`--text-card-title`: 1.125 rem, 1.25 rem from 1024 px), `text-kpi-value` (`--text-kpi-value`:
+`clamp(32px, 3vw, 56px)`), `text-kpi-label` and `text-kpi-compare` (18 px, weight 600 through
+`--weight-kpi-label`), `text-chart-axis` (`--text-chart-axis`: 11 px), `text-chart-legend`
+(`--text-chart-legend`: 0.875 rem) and `z-overlay` (60). The scale is three named steps on one
+`data-text-size` attribute: `normal`, the pre-feature scale; `grande`, the product's default; and
+`muy_grande`, one step above (22 px labels, `text-2xl` titles, axis and legend +2 px). Below 480 px
+the chosen step clamps one level down, and `normal` is the floor. A chart title, a KPI amount or a
+value chip reads these names, never a size or a stacking number of its own.
+
 ## The rules
 
 ### A page

@@ -148,7 +148,7 @@ def mail_test(db: Session, address: str) -> tuple[bool, str]:
         raise ConfigError(
             f"email is not configured: set {', '.join(missing)} in the installation .env"
         )
-    code = mail_settings.deliver_test(addr, base_url=sends.site_base())
+    code = mail_settings.deliver_test(addr, base_url=sends.site_base(), db=db)
     ok = code is None
     detail = {"ok": ok, "via": "cli"}
     if not ok:

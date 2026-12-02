@@ -15,10 +15,12 @@ Cualquier persona con acceso al tablero.
 1. En el reporte, la fila de acciones tiene **Filtros** y **Parámetros**. Los dos abren el mismo
    panel —a la derecha en el computador, a pantalla completa en el teléfono— y eligen su pestaña.
 2. En la pestaña **Parámetros**, cada control lleva un solo nombre encima, en este orden:
-   **Período** (con **Desde** y **Hasta** si eliges **Personalizado**), **Comparar con**,
-   **Frecuencia de actualización**, **Paleta** y **Tema del reporte**. En el teléfono **Período** y
-   **Comparar con** comparten una fila, y **Paleta** y **Tema del reporte** son filas de fichas que
-   se desplazan de lado.
+   **Período** (con **Desde** y **Hasta** si eliges **Personalizado**), **Comparar con** (con sus
+   fechas si eliges **Rango personalizado**), **Frecuencia de actualización**, **Paleta**,
+   **Tema del reporte** y **Tamaño de texto** (Predeterminado / Normal / Grande / Muy grande). En el
+   teléfono **Período** y
+   **Comparar con** comparten una fila, y **Paleta**, **Tema del reporte** y **Tamaño de texto** son
+   filas de fichas que se desplazan de lado.
 3. En la pestaña **Filtros** elige uno o varios valores; la lista muestra hasta 200 coincidencias y
    puedes escribir para acotar.
 4. Los cambios se aplican solos, con una pausa de un cuarto de segundo, mientras el tablero sigue
@@ -37,8 +39,16 @@ Cualquier persona con acceso al tablero.
   el proyecto, no desde aquí.
 - **Tema del reporte** elige **Automático**, **Claro** u **Oscuro** para tu vista; no cambia el
   reporte para los demás.
+- **Tamaño de texto** cambia el tamaño solo en tu vista: **Predeterminado**, **Normal**, **Grande**
+  o **Muy grande**. Se guarda en tu cuenta para todos los tableros y sobrevive entre sesiones;
+  **Predeterminado** vuelve al tamaño del reporte — o al de la instalación. No queda en la
+  dirección, así que el enlace compartido, los widgets y el PDF no cambian.
 - **Frecuencia de actualización** se guarda por reporte en este dispositivo.
-- Lo aplicado queda en la dirección: al recargar o compartir el enlace se conserva.
+- Lo aplicado queda en la dirección: al recargar o compartir el enlace se conserva, incluido el
+  rango de comparación.
+- Un trimestre o un mes comparado con el año anterior se muestra como
+  **Mismo trimestre del año anterior** o **Mismo mes del año anterior**, y bajo el título con su
+  rango de fechas.
 - Las descargas están en **Más acciones** (⋯): **Descargar PDF** y **Descargar CSV** exportan la
   selección aplicada.
 

@@ -11,6 +11,7 @@ import {
   sameSelection,
   selectionQuery,
   serializeSelection,
+  sourceQuery,
   validateSelection,
   withFilterValues,
   withoutFilterValue,
@@ -294,6 +295,30 @@ describe("reportQuery", () => {
       expect(selectionQuery(selection, fixture)).toBe(
         "?period=mtd&compare=previous_period&filter.brand=Nike",
       );
+    });
+  });
+
+  describe("sourceQuery (063b)", () => {
+    it("names the clicked card for each filtered dimension, sorted and encoded", () => {
+      expect(sourceQuery({ store: "ventas_tienda", brand: "marcas-unidades" }, {
+        brand: ["REVEEX"],
+        store: ["Norte"],
+      })).toBe("&source.brand=marcas-unidades&source.store=ventas_tienda");
+    });
+
+    it("never names a dimension that no longer filters", () => {
+      expect(sourceQuery({ brand: "marcas" }, {})).toBe("");
+      expect(sourceQuery({ brand: "marcas" }, { brand: [] })).toBe("");
+    });
+
+    it("stays out of the shared URL", () => {
+      const selection: ReportSelection = {
+        ...baseSelection,
+        filters: { brand: ["REVEEX"] },
+      };
+      const query = selectionQuery(selection, fixture) + sourceQuery({ brand: "marcas" }, selection.filters);
+      expect(query).toBe("?period=mtd&compare=previous_period&filter.brand=REVEEX&source.brand=marcas");
+      expect(serializeSelection(selection, fixture).toString()).not.toContain("source.");
     });
   });
 

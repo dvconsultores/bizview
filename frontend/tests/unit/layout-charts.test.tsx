@@ -250,7 +250,7 @@ describe("cross-filter (feature 063)", () => {
     act(() => {
       marks[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
-    expect(toggle).toHaveBeenCalledWith("product", "Alimento premium", false);
+    expect(toggle).toHaveBeenCalledWith("product", "Alimento premium", false, "barras");
     expect(marks[0].getAttribute("aria-pressed")).toBe("false");
   });
 
@@ -268,7 +268,7 @@ describe("cross-filter (feature 063)", () => {
     act(() => {
       mark.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    expect(toggle).toHaveBeenCalledWith("product", "Alimento premium", false);
+    expect(toggle).toHaveBeenCalledWith("product", "Alimento premium", false, "barras");
   });
 
   it("keeps its unfiltered data with cross_filter: ignore", () => {
@@ -303,6 +303,39 @@ describe("cross-filter (feature 063)", () => {
       />,
     );
     expect(reacting.querySelectorAll('g[role="button"]')).toHaveLength(1);
+  });
+
+  it("keeps its own dimension only in the card that was clicked (063b)", () => {
+    const filtered: ReportData = {
+      ...data,
+      views: data.views.map((view) =>
+        view.id === "marcas"
+          ? { ...view, rows: (view as Extract<ReportView, { type: "table" }>).rows.slice(0, 1) }
+          : view,
+      ),
+      // The engine sends the source view only for the clicked card's view.
+      source_views: { product: { marcas } },
+    };
+    const node = mount(
+      <LayoutRenderer
+        layout={{
+          components: [
+            { id: "marcas_unidades", type: "table", view: "marcas", columns: ["product", "net_sales"] },
+            { id: "marcas_monto", type: "table", view: "una-marca", columns: ["product", "net_sales"] },
+          ],
+        }}
+        data={filtered}
+        def={def}
+        crossFilter={{ enabled: true, filters: { product: ["Alimento premium"] }, toggle: vi.fn() }}
+      />,
+    );
+    const clicked = node.querySelector("[data-layout-id='marcas_unidades']") as HTMLElement;
+    const other = node.querySelector("[data-layout-id='marcas_monto']") as HTMLElement;
+    // The clicked card keeps every brand; the other card on the same dimension is filtered.
+    expect(clicked.textContent).toContain("Alimento premium");
+    expect(clicked.textContent).toContain("Vacuna triple");
+    expect(other.textContent).toContain("Alimento premium");
+    expect(other.textContent).not.toContain("Vacuna triple");
   });
 
   it("honours cross_filter: false", () => {
