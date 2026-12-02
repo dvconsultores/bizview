@@ -583,9 +583,35 @@ def view_trend(ctx: Context, view: dict, sel: periods.Selection, filters: dict, 
             point["previous"] = prev.get(b)
             point["previous_bucket"] = b.isoformat()
     m = ctx.metrics[mid]
-    return {"type": "trend", **_view_id(view), "metric": mid, "label": m["label"],
-            **_en(m, "label"),
-            "format": m.get("format", "number"), "grain": grain, "points": points}
+    out = {"type": "trend", **_view_id(view), "metric": mid, "label": m["label"],
+           **_en(m, "label"),
+           "format": m.get("format", "number"), "grain": grain, "points": points}
+    # Feature 067: the trend dialog prints a totals row for an additive metric; the total is the
+    # selection's aggregate, never the sum of the drawn buckets. A formula metric has no row.
+    if "sql" in m:
+        total = aggregate(ctx, [mid], sel.current, filters, tz, session=session)[0]
+        out["total"] = {mid: total.get(mid)}
+    return out
+
+
+def count_rows(ctx: Context, r: periods.Range, filters: dict, tz: str,
+               group: list[tuple[str, sql.Composable]], *, session=None) -> int:
+    """Feature 067: how many rows the selection has for a view's grouping.
+
+    Only a truncated list asks: the caption says «Mostrando 25 de 143», and 143 is the selection, not
+    `limit + 1`. The aggregate runs in the same read-only session as the view's own query.
+    """
+    if not group:
+        return 0
+    stmt = sql.SQL("SELECT count(*) FROM (SELECT 1 FROM {} WHERE {} GROUP BY {}) AS selection") \
+        .format(_from(ctx), _where(ctx, r, filters),
+                sql.SQL(", ").join(expr for _, expr in group))
+    if session is not None:
+        rows = session.query(stmt, tz)
+    else:
+        with ctx.runner.session() as s:
+            rows = s.query(stmt, tz)
+    return int(rows[0][0]) if rows else 0
 
 
 def _en(src: dict, *fields: str) -> dict:
@@ -674,6 +700,9 @@ def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict
                     "secondary_format": sm.get("format", "number")})
     if sel.previous:
         out["previous_total"] = {x: (previous_total or {}).get(x) for x in mids}
+    # Feature 067: the truncation caption needs the selection's size, not the drawn rows.
+    if truncated and not full:
+        out["row_count"] = count_rows(ctx, sel.current, filters, tz, group, session=session)
     return out
 
 
@@ -714,6 +743,8 @@ def view_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, 
     if sel.previous:
         previous = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
         out["previous_total"] = {m: previous.get(m) for m in mids}
+    if truncated and not full:
+        out["row_count"] = count_rows(ctx, sel.current, filters, tz, group, session=session)
     return out
 
 
@@ -1085,8 +1116,11 @@ def definition_json(ctx: Context, *, assets_base: str | None = None,
         "id": ctx.report_id, "title": d["title"], "description": d.get("description", ""),
         **_en(d, "title", "description"),
         "icon": d.get("icon"), "currency": currency(ctx),
+        # Feature 067: `additive` lets the web put a share column after a metric the engine can
+        # total; a formula metric is recomputed over the totals and gets no share column.
         "metrics": {k: {"label": m["label"], "format": m.get("format", "number"),
                         "better": m.get("better", "higher"),
+                        "additive": "sql" in m,
                         "description": m.get("description"),
                         **_en(m, "label", "description")}
                     for k, m in d["metrics"].items()},
@@ -1103,6 +1137,7 @@ def definition_json(ctx: Context, *, assets_base: str | None = None,
             "cross_filter_mode": ("replace"
                                  if interactions.get("cross_filter_mode") == "replace" else "add"),
             "data_table": interactions.get("data_table") is not False,
+            "data_table_shares": interactions.get("data_table_shares") is not False,
         },
         "pdf": bool(pdf_cfg.get("enabled", True)),
         "pdf_layout": {"orientation": (

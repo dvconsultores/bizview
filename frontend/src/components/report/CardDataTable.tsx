@@ -3,8 +3,17 @@ import { ArrowDown, ArrowUp, Check, Copy, Download, Loader2 } from "lucide-react
 import type { ReportView } from "../../api/types";
 import { useT } from "../../i18n";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
-import { formatCell, type DataColumn, type DataTableModel, type DataTableOptions } from "../../lib/dataTable";
-import { viewDataTable } from "../../lib/dataTable";
+import {
+  csvColumn,
+  csvRow,
+  formatCell,
+  searchSubtotal,
+  type DataColumn,
+  type DataRow,
+  type DataTableModel,
+  type DataTableOptions,
+  viewDataTable,
+} from "../../lib/dataTable";
 import type { CrossFilterState } from "./crossFilter";
 
 const PAGE_SIZE = 50;
@@ -17,7 +26,7 @@ function sortValue(model: DataTableModel, rowIndex: number, columnIndex: number)
   return model.rows[rowIndex]?.values[columnIndex] ?? null;
 }
 
-/** Feature 064: the rows behind one card, with search, sort, copy and export. */
+/** Feature 067: the rows behind one card, with search, sort, copy, export, shares and totals. */
 export function CardDataTable({
   view,
   options,
@@ -54,6 +63,7 @@ export function CardDataTable({
     setSort(null);
     setPage(0);
     setCopied(false);
+    setFullView(null);
   }, [view]);
 
   const visible = useMemo(() => {
@@ -86,6 +96,10 @@ export function CardDataTable({
   const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const current = Math.min(page, pageCount - 1);
   const shown = visible.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
+  const matched = visible.map(({ row }) => row);
+  // Feature 067: a search adds its own subtotal above the pinned totals row.
+  const subtotal = query.trim() ? searchSubtotal(model, matched) : null;
+  const truncatedNow = model.truncated && fullView === null;
 
   const display = (value: string | number | null, column: DataColumn) =>
     formatCell(value, column, currency, grain ?? (view.type === "trend" ? view.grain : "day"));
@@ -98,9 +112,13 @@ export function CardDataTable({
 
   const filteredRows = visible.map(({ row }) => model.columns.map((column, index) => display(row.values[index], column)));
   const headers = model.columns.map((column) => column.label);
+  const totalsLine = model.totals
+    ? model.columns.map((column, index) => display(model.totals!.values[index], column))
+    : [];
 
   const copy = async () => {
-    const text = [headers, ...filteredRows].map((line) => line.join("\t")).join("\n");
+    const lines = [headers, ...filteredRows, ...(model.totals ? [totalsLine] : [])];
+    const text = lines.map((line) => line.join("\t")).join("\n");
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -111,13 +129,11 @@ export function CardDataTable({
   };
 
   const download = () => {
-    downloadCsv(
-      csvFileName(model.title),
-      toCsv(model.columns.map((column) => ({ id: column.id, label: column.label })),
-        visible.map(({ row }) => Object.fromEntries(
-          model.columns.map((column, index) => [column.id, row.values[index]]))),
-      ),
-    );
+    // Feature 067: shares leave as fractions under `pct_<metric>`, and the totals row is included.
+    const columns = model.columns.map(csvColumn);
+    const rows = visible.map(({ row }) => csvRow(model, row));
+    if (model.totals) rows.push(csvRow(model, model.totals));
+    downloadCsv(csvFileName(model.title), toCsv(columns, rows));
   };
 
   const loadFull = async () => {
@@ -129,6 +145,39 @@ export function CardDataTable({
     } finally {
       setLoadingFull(false);
     }
+  };
+
+  // The totals row is the pinned one; the search subtotal scrolls with the rows above it.
+  const cellClasses = (column: DataColumn, index: number, kind: "body" | "subtotal" | "totals") =>
+    `border-b border-line px-3 py-2 ${column.align === "right" ? "text-right tabular-nums" : "text-left"} ${index === 0 ? "sticky left-0 z-10 bg-surface" : ""} ${kind === "body" ? "" : "bg-subtle font-semibold text-ink"} ${kind === "totals" ? "sticky bottom-0 z-20" : ""}`;
+
+  const rowCells = (row: DataRow, kind: "body" | "subtotal" | "totals") => {
+    const clickable = kind === "body" && !!(row.dimension && row.value && crossFilter?.enabled);
+    const on = clickable && (crossFilter?.filters[row.dimension!] ?? []).includes(row.value!);
+    return (
+      <>
+        {model.columns.map((column, index) => (
+          <td key={column.id}
+              className={`${cellClasses(column, index, kind)} ${column.kind !== "dimension" && Number(row.values[index]) < 0 ? "text-negative" : ""}`}>
+            {index === 0 && clickable ? (
+              <button type="button" tabIndex={0}
+                      aria-pressed={on}
+                      aria-label={`${column.label}: ${display(row.values[index], column)}`}
+                      onClick={(event) => { event.stopPropagation(); crossFilter?.toggle(
+                        row.dimension!, row.value!, event.ctrlKey || event.metaKey); }}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter" && event.key !== " ") return;
+                        event.preventDefault();
+                        crossFilter?.toggle(row.dimension!, row.value!, event.ctrlKey || event.metaKey);
+                      }}
+                      className="min-h-tap w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                {display(row.values[index], column)}
+              </button>
+            ) : display(row.values[index], column)}
+          </td>
+        ))}
+      </>
+    );
   };
 
   return (
@@ -157,6 +206,13 @@ export function CardDataTable({
           {t.reportParams.downloadCsv}
         </button>}
       </div>
+
+      {/* Feature 067: a cut list says so, and says the totals are the whole selection's. */}
+      {truncatedNow ? (
+        <p className="text-sm text-ink-muted" data-card-data-caption="">
+          {t.reportParams.dataTable.truncatedRows(model.rows.length, model.selectionRows)}
+        </p>
+      ) : null}
 
       <div className="min-h-0 overflow-auto rounded-lg border border-line" data-card-data-scroll="">
         <table className="w-full border-collapse text-sm">
@@ -189,35 +245,31 @@ export function CardDataTable({
                     onClick={(event) => clickable && crossFilter?.toggle(
                       row.dimension!, row.value!, event.ctrlKey || event.metaKey)}
                     className={`odd:bg-subtle/40 ${clickable ? "cursor-pointer hover:bg-subtle" : ""} ${on ? "bg-accent-soft" : ""}`}>
-                  {model.columns.map((column, index) => (
-                    <td key={column.id}
-                        className={`border-b border-line px-3 py-2 ${column.align === "right" ? "text-right tabular-nums" : "text-left"} ${index === 0 ? "sticky left-0 z-10 bg-surface" : ""} ${column.kind !== "dimension" && Number(row.values[index]) < 0 ? "text-negative" : ""}`}>
-                      {index === 0 && clickable ? (
-                        <button type="button" tabIndex={0}
-                                aria-pressed={on}
-                                aria-label={`${column.label}: ${display(row.values[index], column)}`}
-                                onClick={(event) => { event.stopPropagation(); crossFilter?.toggle(
-                                  row.dimension!, row.value!, event.ctrlKey || event.metaKey); }}
-                                onKeyDown={(event) => {
-                                  if (event.key !== "Enter" && event.key !== " ") return;
-                                  event.preventDefault();
-                                  crossFilter?.toggle(row.dimension!, row.value!, event.ctrlKey || event.metaKey);
-                                }}
-                                className="min-h-tap w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-                          {display(row.values[index], column)}
-                        </button>
-                      ) : display(row.values[index], column)}
-                    </td>
-                  ))}
+                  {rowCells(row, "body")}
                 </tr>
               );
             })}
           </tbody>
+          {/* Feature 067: the running total never scrolls away; the totals row is the selection's. */}
+          {model.totals || subtotal ? (
+            <tfoot className="border-t-2 border-line">
+              {subtotal ? (
+                <tr data-card-data-subtotal="" className="bg-subtle">
+                  {rowCells(subtotal, "subtotal")}
+                </tr>
+              ) : null}
+              {model.totals ? (
+                <tr data-card-data-totals="" className="bg-subtle">
+                  {rowCells(model.totals, "totals")}
+                </tr>
+              ) : null}
+            </tfoot>
+          ) : null}
         </table>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {model.truncated && fetchFull ? (
+        {truncatedNow && fetchFull ? (
           <button type="button" onClick={() => void loadFull()} disabled={loadingFull}
                   className="inline-flex min-h-tap items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-accent hover:bg-subtle disabled:opacity-60">
             {loadingFull ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}

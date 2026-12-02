@@ -248,13 +248,33 @@ esas columnas. Cada cabecera ordena al pulsarla (ascendente, descendente y luego
 declarado); `sort:` es solo el orden inicial. El diálogo y el PDF construyen la misma tabla con el
 `total` y `columns[].additive` del payload, sin ninguna consulta nueva.
 
+## Diálogo de tabla: participaciones, totales y leyenda (feature 067)
+
+`viewDataTable` construye, para una vista `ranking` o `table`, una columna de valor y una de
+participación por métrica aditiva (el `additive` de la definición, una métrica `sql`) y, cuando el
+payload las trae, `Anterior` y `Variación`; las participaciones dividen por el `total` del payload,
+nunca por las filas listadas. La fila de totales es un `tfoot` fijo al pie del área con scroll del
+diálogo (`sticky bottom-0`) y nunca forma parte de las filas ordenadas; una búsqueda calcula encima
+la fila `Subtotal de la búsqueda`. Una vista truncada imprime
+`Mostrando 25 de 143 · los totales incluyen todas las filas` con el `row_count` (el tamaño de la
+selección, que el motor añade solo cuando la lista se recortó) y las filas dibujadas del payload; sin
+`row_count` imprime la leyenda sin denominador. `interactions.data_table_shares: false` quita las
+columnas de participación y mantiene la fila de totales. La exportación CSV mapea cada columna de
+participación a `pct_<métrica>` con una fracción (`0,073`) y añade la fila de totales.
+
+El ajuste de la cifra vive en [fitText.ts](../../frontend/src/lib/fitText.ts) (el cálculo puro) y
+[useFitText.tsx](../../frontend/src/lib/useFitText.tsx) (la medición con `ResizeObserver`); el
+indicador mide su texto SVG con `getComputedTextLength()` y cae a una estimación.
+
 ## Ajustes de dibujo (feature 065)
 
 Los arreglos de dibujo leen un solo juego de tokens (`frontend/src/index.css`, expuestos por
 `frontend/tailwind.config.js`): `--text-card-title` vale `1.125rem` y `1.25rem` desde 1024 px
-(`text-lg` → `text-xl`), `--text-kpi-value` es `clamp(32px, 3vw, 56px)`, y la etiqueta del KPI y la
-fila de comparación leen `--text-kpi-label` y `--text-kpi-compare` (18 px en `grande`, `600` desde
-`--weight-kpi-label`). Un gráfico de barras horizontales usa una banda `clamp(12px, …, 28px)` y un
+(`text-lg` → `text-xl`), `--text-kpi-value` es `clamp(28px, 2.6vw, 44px)` en todos los pasos
+(feature 067), y la etiqueta del KPI y la fila de comparación leen `--text-kpi-label` y
+`--text-kpi-compare` (18 px y 16 px en `grande`, `600` desde `--weight-kpi-label`). La cifra nunca
+se envuelve: se encoge hasta un suelo de 22 px y solo por debajo pierde un paso de precisión del
+formato compacto; después se recorta y el valor completo queda en el título. Un gráfico de barras horizontales usa una banda `clamp(12px, …, 28px)` y un
 área de `rows × band + gaps`, acotada por la tarjeta, así que pocas categorías nunca la estiran; el
 chip de valor se dibuja en un portal sobre `document.body` (o dentro del diálogo maximizado) con
 `--z-overlay: 60`, así que una tarjeta con `overflow: hidden` no puede recortarlo.
@@ -270,11 +290,11 @@ por encima.
 | Paso | Etiqueta del KPI y fila de comparación | Título de tarjeta y de gráfico | Eje / leyenda del gráfico |
 |---|---|---|---|
 | `normal` | 13 px, medium | `1.125rem` (`text-lg`) | 11 px / `0.875rem` |
-| `grande` | 18 px, semibold | `1.125rem`, y `1.25rem` desde 1024 px (`text-lg` → `text-xl`) | 11 px / `0.875rem` |
+| `grande` | etiqueta 18 px, fila de comparación 16 px, semibold | `1.125rem`, y `1.25rem` desde 1024 px (`text-lg` → `text-xl`) | 11 px / `0.875rem` |
 | `muy_grande` | 22 px, semibold | `1.5rem` (`text-2xl`) | 13 px / `1rem` |
 
-El valor del KPI es `clamp(32px, 3vw, 56px)` en todos los pasos, y la cifra «antes …» de la fila de
-comparación va en tinta y con cifras tabulares, así que se alinea con la píldora de variación. En
+El valor del KPI es `clamp(28px, 2.6vw, 44px)` en todos los pasos (feature 067), y la cifra
+«antes …» de la fila de comparación va en tinta y con cifras tabulares, así que se alinea con la píldora de variación. En
 teléfonos por debajo de 480 px el paso se recorta uno hacia abajo — `grande` dibuja los tamaños de
 `normal` y `muy_grande` los de `grande` — así que una tarjeta de 360 px nunca desborda; `normal` es
 el suelo. El `appearance.text_size` del reporte se resuelve sobre el valor de la instalación, y la

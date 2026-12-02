@@ -135,7 +135,10 @@
    * (`data-text-size` on the report area): `normal` is the pre-065 scale, `grande` the product's
    * own, `muy_grande` one step above. One attribute moves every card, chart, table and dialog. */
   --z-overlay: 60;
-  --text-kpi-value: clamp(32px, 3vw, 56px);
+  /* Feature 067: the numeral keeps one size rule in every text-size step — the steps move the
+   * label and the comparison row, never the number, and the fit hook shrinks it when the card is
+   * narrow (28 px at 1080 px, 44 px from 1692 px up). */
+  --text-kpi-value: clamp(28px, 2.6vw, 44px);
   --text-kpi-label: 18px;
   --text-kpi-compare: 18px;
   --weight-kpi-label: 600;
@@ -148,6 +151,8 @@
 }
 
 [data-text-size="normal"] {
+  /* Feature 067: see :root — the numeral does not move with the step. */
+  --text-kpi-value: clamp(28px, 2.6vw, 44px);
   --text-kpi-label: 13px;
   --text-kpi-compare: 13px;
   --weight-kpi-label: 500;
@@ -158,8 +163,10 @@
 }
 
 [data-text-size="grande"] {
+  /* Feature 067: the numeral keeps one rule in every step; the comparison row is 16 px, not 18. */
+  --text-kpi-value: clamp(28px, 2.6vw, 44px);
   --text-kpi-label: 18px;
-  --text-kpi-compare: 18px;
+  --text-kpi-compare: 16px;
   --weight-kpi-label: 600;
   --text-card-title: 1.125rem;
   --text-chart-axis: 11px;
@@ -168,6 +175,7 @@
 }
 
 [data-text-size="muy_grande"] {
+  --text-kpi-value: clamp(28px, 2.6vw, 44px);
   --text-kpi-label: 22px;
   --text-kpi-compare: 22px;
   --weight-kpi-label: 600;

@@ -1,6 +1,14 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import type { KpiItem, WebComponent } from "../../../api/types";
 import { localized } from "../../../lib/labels";
 import { formatValue } from "../../../lib/numbers";
+import { estimateTextWidth, fitPlan } from "../../../lib/fitText";
+
+/** The width the numeral may use inside the 200-unit viewBox. */
+const GAUGE_BOX = 180;
+/** Feature 067: the gauge's numeral base (viewBox units) and its floor (≈ 22 px at the tile cap). */
+const GAUGE_BASE = 28;
+const GAUGE_FLOOR = 16;
 
 const BAND_COLORS = [
   "var(--negative)",
@@ -38,10 +46,36 @@ export function GaugeTile({ component, items }: { component: WebComponent; items
   const angle = 180 - ratio * 180;
   const needle = polar(angle);
   const shown = hasValue ? formatValue(raw, item?.format ?? "number") : "—";
+  // Feature 067: the gauge's headline number follows the KPI fit rule — it shrinks to the floor and
+  // only then is cut short, with the full value kept in the SVG's title.
+  const textRef = useRef<SVGTextElement | null>(null);
+  const [size, setSize] = useState(GAUGE_BASE);
+  const [cut, setCut] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = textRef.current;
+    const measured = element && typeof element.getComputedTextLength === "function"
+      ? element.getComputedTextLength()
+      : 0;
+    const width = measured > 0 ? measured : estimateTextWidth(shown, GAUGE_BASE);
+    const plan = fitPlan({
+      texts: [shown],
+      widths: [width],
+      available: GAUGE_BOX,
+      base: GAUGE_BASE,
+      floor: GAUGE_FLOOR,
+    });
+    setSize(plan.size);
+    setCut(plan.truncated);
+  }, [shown]);
+
+  const keep = Math.max(3, Math.floor(shown.length * (GAUGE_BOX / (estimateTextWidth(shown, GAUGE_BASE) || 1))));
+  const visible = cut ? `${shown.slice(0, keep)}…` : shown;
 
   return (
     <div className="h-full rounded-card border border-line bg-surface p-4 shadow-card">
       <svg viewBox="0 0 200 110" role="img" aria-label={`${label}: ${shown}`} className="mx-auto block w-full max-w-[280px]">
+        <title>{`${label}: ${shown}`}</title>
         {BAND_COLORS.map((color, i) => {
           const from = 180 - (i * 180) / 5;
           const to = 180 - ((i + 1) * 180) / 5;
@@ -67,14 +101,16 @@ export function GaugeTile({ component, items }: { component: WebComponent; items
         />
         <circle cx={CX} cy={CY} r={5} style={{ fill: "var(--kpi-text-color)" }} />
         <text
+          ref={textRef}
           x={CX}
           y={92}
           textAnchor="middle"
-          fontSize={28}
+          fontSize={GAUGE_BASE}
           fontWeight={700}
           fill="currentColor"
+          style={{ fontSize: `${size}px` }}
         >
-          {shown}
+          {visible}
         </text>
       </svg>
       <div className="mt-2 text-center text-sm text-ink-muted">{label}</div>

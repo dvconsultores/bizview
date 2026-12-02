@@ -1007,6 +1007,14 @@ export const es = {
       valueColumn: "Valor",
       periodColumn: "Período",
       totalColumn: "% del total",
+      // Feature 067: la columna de participación de cada métrica aditiva y la fila fija de totales.
+      shareOfMetric: (label: string) => `% ${label}`,
+      total: "Total",
+      subtotalSearch: "Subtotal de la búsqueda",
+      truncatedRows: (shown: number, total?: number) =>
+        total === undefined || total === null
+          ? `Mostrando ${shown} filas · los totales incluyen todas las filas`
+          : `Mostrando ${shown} de ${total} · los totales incluyen todas las filas`,
     },
   },
   // Feature 038: the card of a tile or block that could not render names the failing piece.

@@ -1019,6 +1019,14 @@ export const en: Catalogue = {
       valueColumn: "Value",
       periodColumn: "Period",
       totalColumn: "% of total",
+      // Feature 067: one share column per additive metric and the pinned totals row.
+      shareOfMetric: (label: string) => `% ${label}`,
+      total: "Total",
+      subtotalSearch: "Search subtotal",
+      truncatedRows: (shown: number, total?: number) =>
+        total === undefined || total === null
+          ? `Showing ${shown} rows · the totals include every row`
+          : `Showing ${shown} of ${total} · the totals include every row`,
     },
   },
   // Feature 038: the card of a tile or block that could not render names the failing piece.

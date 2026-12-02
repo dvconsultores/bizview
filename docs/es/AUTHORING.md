@@ -369,6 +369,41 @@ layout:
       - {id: detalle, type: table, view: detalle, shares: true, totals: true}
 ```
 
+## Participaciones y totales en toda tabla (feature 067)
+
+**Ver como tabla** muestra, para una vista `ranking` o `table` dibujada por cualquier componente
+(donut, pie, bar, ranking, tabla, asset), la columna o columnas de dimensión, luego **cada métrica
+aditiva de la vista** con su columna de valor seguida de su columna de participación (`% Unidades`,
+`% Ventas netas`), y después `Anterior` y `Variación` de la métrica principal del componente cuando
+corre una comparación. Cada participación divide por el `total` de la vista — la selección filtrada,
+el mismo denominador que usa el gráfico — nunca por las filas listadas. La **fila de totales** está
+siempre, fija al pie: `Total`, el total general de cada métrica aditiva y `100 %` en cada columna de
+participación. Una métrica `formula` no lleva columna de participación y su celda de totales muestra
+el total recalculado sobre los totales (o `—` cuando no se puede derivar).
+
+Cuando un `limit`/`top_n` recorta la lista, la leyenda dice
+`Mostrando 25 de 143 · los totales incluyen todas las filas` y los totales siguen siendo los
+generales. Ordenar cualquier columna — también las de participación — nunca mueve la fila de totales,
+y una búsqueda añade encima la fila `Subtotal de la búsqueda`.
+
+Las columnas de participación del diálogo vienen activadas y no necesitan YAML. Para apagarlas en
+todo el reporte:
+
+```yaml
+interactions:
+  data_table_shares: false    # por defecto true; la fila de totales se mantiene
+```
+
+- `data_table_shares: false` quita todas las columnas de participación de los diálogos; la fila de
+  totales permanece.
+- Un componente `table` conserva su `shares: true` (feature 065) para la tarjeta; `shares: false` en
+  un componente table también apaga las columnas del diálogo de esa tarjeta.
+- Copiar y CSV llevan las columnas de participación y la fila de totales. En el CSV una participación
+  es una fracción bajo `pct_<métrica>` (`pct_unidades` = `0,073`), para que una hoja de cálculo pueda
+  promediarla.
+- Los diálogos de cifras (KPI) no cambian; el de una tendencia no lleva participación pero imprime
+  una fila de totales para una métrica aditiva.
+
 ## Comparar con otro periodo (feature 065)
 
 `compare.allowed` y `compare.default` aceptan `none`, `previous_period`, `previous_year`,

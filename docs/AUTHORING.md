@@ -360,6 +360,37 @@ layout:
       - {id: detalle, type: table, view: detalle, shares: true, totals: true}
 ```
 
+## Shares and totals in every table dialog (feature 067)
+
+**View as table** shows, for a `ranking` or a `table` view drawn by any component (donut, pie, bar,
+ranking, table, asset), the dimension column(s), then for **each additive metric of the view** its
+value column followed by its share column (`% Unidades`, `% Ventas netas`), and then `Anterior` and
+`Variación` for the component's primary metric when a comparison runs. Every share divides by the
+view's `total` — the filtered selection, the same denominator the chart uses — never by the listed
+rows. A **totals row** is always present, pinned at the bottom: `Total`, the grand total of each
+additive metric and `100 %` in each share column. A `formula` metric gets no share column and its
+totals cell shows the total recomputed over the totals (or `—` when it cannot be derived).
+
+When a list is cut by `limit`/`top_n`, the caption reads
+`Mostrando 25 de 143 · los totales incluyen todas las filas` (`Showing 25 of 143 · the totals include
+every row` in English) and the totals stay the grand totals. Sorting any column — shares included —
+never moves the totals row, and a search adds a `Subtotal de la búsqueda` row above it.
+
+The dialog's share columns are on by default and need no YAML. To turn them off for the whole report:
+
+```yaml
+interactions:
+  data_table_shares: false    # default true; the totals row stays
+```
+
+- `data_table_shares: false` removes every share column from the dialogs; the totals row remains.
+- A `table` component keeps its own `shares: true` (feature 065) for the card; `shares: false` on a
+  table component also turns the dialog's share columns off for that card.
+- Copy and CSV carry the share columns and the totals row. In the CSV a share is a fraction under
+  `pct_<metric>` (`pct_unidades` = `0.073`), so a spreadsheet can average it.
+- KPI dialogs are unchanged; a trend dialog has no share column but prints a totals row for an
+  additive metric.
+
 ## Compare with another period (feature 065)
 
 `compare.allowed` and `compare.default` accept `none`, `previous_period`, `previous_year`,

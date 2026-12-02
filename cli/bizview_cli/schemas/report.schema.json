@@ -756,6 +756,10 @@
           "description": "Ofrecer «Ver como tabla» en las tarjetas (por defecto true).",
           "type": "boolean"
         },
+        "data_table_shares": {
+          "description": "Feature 067: añadir a «Ver como tabla» una columna de porcentaje tras cada métrica aditiva y la fila de totales; false las oculta y deja la fila de totales (por defecto true).",
+          "type": "boolean"
+        },
         "cross_filter_mode": {
           "description": "Qué hace un clic normal: add (por defecto) suma el valor a la dimensión o abre otra; replace sustituye la selección anterior.",
           "enum": [

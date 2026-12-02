@@ -1,6 +1,7 @@
 import type { KpiItem, WebComponent } from "../../../api/types";
 import { localized } from "../../../lib/labels";
 import { formatValue } from "../../../lib/numbers";
+import { FitNumeral } from "../../../lib/useFitText";
 
 const SEGMENT_COLORS = [
   "var(--series-1)",
@@ -60,7 +61,12 @@ export function ShareTile({ component, items }: { component: WebComponent; items
               />
               <span className="text-xs text-ink-muted">{seg.label}</span>
             </div>
-            <span className="text-xl font-bold tabular-nums">{formatValue(seg.value, "percent")}</span>
+            {/* Feature 067: a segment's headline number shrinks like the KPI numeral. */}
+            <FitNumeral
+              texts={[formatValue(seg.value, "percent")]}
+              className="text-xl font-bold"
+              title={formatValue(seg.value, "percent")}
+            />
           </div>
         ))}
       </div>

@@ -1,3 +1,4 @@
+import type { CsvColumn, CsvValue } from "./csv";
 import type { MetricFormat, ReportDefinition, ReportView, WebComponent } from "../api/types";
 import { t } from "../i18n/live";
 import { localized } from "./labels";
@@ -10,6 +11,12 @@ export interface DataColumn {
   kind: "dimension" | "metric" | "derived";
   format?: MetricFormat | "bucket";
   align: "left" | "right";
+  /** Feature 067: the metric this column is a percentage of (a `% Unidades` column). */
+  shareOf?: string;
+  /** Feature 067: the metric a value column reads. */
+  metricId?: string;
+  /** Feature 067: the metric can be totalled, so it may carry a share column. */
+  additive?: boolean;
 }
 
 /** One row as the card draws it; `values` keep the raw value so sorting and CSV stay exact. */
@@ -30,6 +37,12 @@ export interface DataTableModel {
   series?: DataTableModel;
   /** The grain a `bucket` column formats with. */
   grain?: "day" | "week" | "month";
+  /** Feature 067: the pinned totals row — grand totals from the payload, never the listed rows. */
+  totals?: DataRow;
+  /** Feature 067: the denominator of every share (`value / totalsByMetric[metric]`). */
+  totalsByMetric?: Record<string, number | null>;
+  /** Feature 067: how many rows the selection has when the list was cut (`row_count`). */
+  selectionRows?: number;
 }
 
 export interface DataTableOptions {
@@ -38,6 +51,11 @@ export interface DataTableOptions {
   filters?: Record<string, string[]>;
   /** The report's trend views, for a KPI card's sparkline. */
   trend?: (metric: string) => Extract<ReportView, { type: "trend" }> | undefined;
+  /**
+   * Feature 067: draw a share column after each additive metric. Absent → the report's
+   * `interactions.data_table_shares` (default on) unless the component says `shares: false`.
+   */
+  shares?: boolean;
 }
 
 function title(view: ReportView, component: WebComponent | undefined): string {
@@ -54,6 +72,68 @@ function selected(filters: Record<string, string[]> | undefined, dimension: stri
                   value: string | null | undefined): boolean {
   if (!filters || !dimension || value === null || value === undefined) return false;
   return (filters[dimension] ?? []).includes(value);
+}
+
+/**
+ * Feature 067: whether a metric can be shared. The definition says it (`additive`, a `sql`
+ * metric); a hand-built payload without the flag falls back to "anything but a ratio", which is
+ * the rule the charts have always used.
+ */
+function isAdditive(def: ReportDefinition, metric: string | undefined, payloadFlag?: boolean): boolean {
+  if (payloadFlag !== undefined) return payloadFlag;
+  if (!metric) return false;
+  const declared = def.metrics?.[metric];
+  if (!declared) return false;
+  if (declared.additive !== undefined) return declared.additive;
+  return declared.format !== "percent";
+}
+
+/** Feature 067: the dialog's share columns — on unless the report or the component says no. */
+export function sharesEnabled(options: DataTableOptions): boolean {
+  if (options.shares !== undefined) return options.shares;
+  if (options.component?.shares === false) return false;
+  return options.def.interactions?.data_table_shares !== false;
+}
+
+/** Feature 067: the share column that follows an additive metric. */
+function shareColumn(metric: string, label: string, additive: boolean, on: boolean): DataColumn[] {
+  if (!on || !additive) return [];
+  return [{
+    id: `__share_${metric}`,
+    label: t.reportParams.dataTable.shareOfMetric(label),
+    kind: "derived",
+    format: "percent",
+    align: "right",
+    shareOf: metric,
+  }];
+}
+
+/** Feature 067: `value / grand total`, in percentage points, as the engine defines it. */
+function shareValue(value: number | null | undefined, total: number | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  if (total === null || total === undefined || total === 0) return null;
+  return (value / total) * 100;
+}
+
+/** Feature 067: the totals row of a model, built from the payload's grand totals. */
+function totalsRow(
+  columns: DataColumn[],
+  totalsByMetric: Record<string, number | null> | undefined,
+  label: string,
+): DataRow {
+  return {
+    id: "totals",
+    values: columns.map((column, index) => {
+      if (column.shareOf) {
+        return totalsByMetric?.[column.shareOf] ? 100 : null;
+      }
+      if (index === 0) return label;
+      if (column.kind === "dimension") return null;
+      if (column.id === "previous" || column.id === "change") return null;
+      const metric = column.metricId ?? column.id;
+      return totalsByMetric?.[metric] ?? null;
+    }),
+  };
 }
 
 function kpiModel(view: Extract<ReportView, { type: "kpis" }>, options: DataTableOptions): DataTableModel {
@@ -87,10 +167,10 @@ function trendModel(view: Extract<ReportView, { type: "trend" }>, options: DataT
   const hasPrevious = view.points.some((point) => point.previous !== undefined);
   const columns: DataColumn[] = [
     { id: "bucket", label: t.reportParams.dataTable.periodColumn, kind: "dimension", format: "bucket", align: "left" },
-    { id: view.metric, label: localized(view, "label"), kind: "metric", format: view.format, align: "right" },
+    { id: view.metric, label: localized(view, "label"), kind: "metric", format: view.format, align: "right", metricId: view.metric },
   ];
   if (hasPrevious) {
-    columns.push({ id: `${view.metric}:previous`, label: t.reportParams.display.previousPeriodColumn, kind: "derived", format: view.format, align: "right" });
+    columns.push({ id: "previous", label: t.reportParams.display.previousPeriodColumn, kind: "derived", format: view.format, align: "right" });
   }
   const rows = view.points.map((point, index) => ({
     id: `${point.bucket}-${index}`,
@@ -98,44 +178,67 @@ function trendModel(view: Extract<ReportView, { type: "trend" }>, options: DataT
       ? [point.bucket, point.value, point.previous ?? null]
       : [point.bucket, point.value],
   }));
-  return { title: title(view, options.component), columns, rows, truncated: false, grain: view.grain };
+  // Feature 067: a trend has no shares, but it prints its totals row for an additive metric.
+  const totals = isAdditive(options.def, view.metric)
+    && view.total?.[view.metric] !== null && view.total?.[view.metric] !== undefined
+    ? {
+        id: "totals",
+        values: columns.map((column, index) => (index === 0
+          ? t.reportParams.dataTable.total
+          : column.id === "previous"
+            ? view.previous_total?.[view.metric] ?? null
+            : view.total?.[view.metric] ?? null)),
+      }
+    : undefined;
+  return {
+    title: title(view, options.component),
+    columns,
+    rows,
+    truncated: false,
+    grain: view.grain,
+    totals,
+    totalsByMetric: view.total,
+  };
 }
 
 function rankingModel(view: Extract<ReportView, { type: "ranking" }>, options: DataTableOptions): DataTableModel {
   const hasPrevious = view.items.some((item) => item.previous !== null);
+  const shares = sharesEnabled(options);
+  const metrics = [view.metric, ...(view.secondary ? [view.secondary] : [])];
   const columns: DataColumn[] = [
     { id: "key", label: localized(view, "dimension_label"), kind: "dimension", align: "left" },
-    { id: "value", label: localized(view, "label"), kind: "metric", format: view.format, align: "right" },
   ];
+  // Feature 067: each additive metric is followed by its share, in the view's order.
+  for (const [index, metric] of metrics.entries()) {
+    const primary = index === 0;
+    const label = primary
+      ? localized(view, "label")
+      : localized(view, "secondary_label") ?? view.secondary ?? metric;
+    const format = primary ? view.format : view.secondary_format ?? "number";
+    const additive = isAdditive(options.def, metric);
+    columns.push({ id: metric, label, kind: "metric", format, align: "right", metricId: metric, additive });
+    columns.push(...shareColumn(metric, label, additive, shares));
+  }
   if (hasPrevious) {
     columns.push({ id: "previous", label: t.reportParams.display.previousPeriodColumn, kind: "derived", format: view.format, align: "right" });
     columns.push({ id: "change", label: t.reportParams.display.changeColumn, kind: "derived", format: "percent", align: "right" });
   }
-  // Feature 065: the secondary metric and its share travel beside the primary one.
-  if (view.secondary) {
-    columns.push({
-      id: `secondary:${view.secondary}`,
-      label: localized(view, "secondary_label") ?? view.secondary,
-      kind: "metric",
-      format: view.secondary_format ?? "number",
-      align: "right",
-    });
-  }
-  columns.push({ id: "share", label: t.reportParams.dataTable.totalColumn, kind: "derived", format: "percent", align: "right" });
-  if (view.secondary) {
-    columns.push({ id: "secondary_share", label: t.reportParams.dataTable.totalColumn, kind: "derived", format: "percent", align: "right" });
-  }
   const rows = view.items.map((item, index) => {
     const raw = item.filter ?? item.key;
     const value = raw === null || raw === undefined ? null : String(raw);
-    // The values follow the header order: key, value, (previous, change), secondary, share.
-    const values = [item.key, item.value];
+    const values: (string | number | null)[] = [item.key];
+    for (const [metricIndex, metric] of metrics.entries()) {
+      const primary = metricIndex === 0;
+      const cell = primary ? item.value : item.secondary_value ?? null;
+      const share = primary ? item.share : item.secondary_share ?? null;
+      values.push(cell);
+      if (shares && isAdditive(options.def, metric)) {
+        values.push(share ?? shareValue(cell, view.total?.[metric]));
+      }
+    }
     if (hasPrevious) {
       values.push(item.previous, item.change?.pct ?? (item.change?.new ? t.common.new : null));
     }
-    if (view.secondary) values.push(item.secondary_value ?? null);
-    values.push(item.share);
-    if (view.secondary) values.push(item.secondary_share ?? null);
     return {
       id: `${value ?? ""}-${index}`,
       values,
@@ -148,6 +251,9 @@ function rankingModel(view: Extract<ReportView, { type: "ranking" }>, options: D
     columns,
     rows,
     truncated: view.truncated === true,
+    totals: totalsRow(columns, view.total, t.reportParams.dataTable.total),
+    totalsByMetric: view.total,
+    selectionRows: view.row_count,
   };
 }
 
@@ -156,36 +262,32 @@ function tableModel(view: Extract<ReportView, { type: "table" }>, options: DataT
   const chosen = wanted?.length
     ? wanted.flatMap((id) => view.columns.filter((column) => column.id === id))
     : view.columns;
-  // Feature 065: `shares: true` adds a `%` column after each additive metric.
-  const shares = options.component?.shares === true;
+  const shares = sharesEnabled(options);
   const columns: DataColumn[] = [];
   for (const column of chosen) {
+    const additive = column.kind === "metric"
+      ? isAdditive(options.def, column.id, column.additive)
+      : false;
     columns.push({
       id: column.id,
       label: localized(column, "label"),
       kind: column.kind,
       format: column.kind === "metric" ? column.format ?? "number" : undefined,
       align: column.kind === "metric" ? "right" : "left",
+      metricId: column.kind === "metric" ? column.id : undefined,
+      additive,
     });
-    if (shares && column.kind === "metric" && column.additive) {
-      columns.push({
-        id: `__share_${column.id}`,
-        label: `${localized(column, "label")} · ${t.reportParams.dataTable.totalColumn}`,
-        kind: "derived",
-        format: "percent",
-        align: "right",
-      });
+    if (column.kind === "metric") {
+      columns.push(...shareColumn(column.id, localized(column, "label"), additive, shares));
     }
   }
-  const shareOf = (column: DataColumn): string | undefined =>
-    column.id.startsWith("__share_") ? column.id.slice("__share_".length) : undefined;
+  const shareOf = (column: DataColumn): string | undefined => column.shareOf;
   const dimension = chosen.find((column) => column.kind === "dimension");
   const cell = (row: Record<string, string | number | null>, column: DataColumn) => {
     const source = shareOf(column);
     if (source === undefined) return row[column.id] ?? null;
     const value = row[source];
-    const total = view.total?.[source];
-    return typeof value === "number" && total ? (value / total) * 100 : null;
+    return shareValue(typeof value === "number" ? value : null, view.total?.[source]);
   };
   const rows: DataRow[] = view.rows.map((row, index) => {
     const raw = dimension ? row[dimension.id] : null;
@@ -197,17 +299,15 @@ function tableModel(view: Extract<ReportView, { type: "table" }>, options: DataT
       value: key === null || key === undefined ? undefined : String(key),
     };
   });
-  if (options.component?.totals === true && view.totals) {
-    rows.push({
-      id: "totals",
-      values: columns.map((column, index) => {
-        const source = shareOf(column);
-        if (source !== undefined) return view.total?.[source] ? 100 : null;
-        return index === 0 ? t.layout.totals : view.totals?.[column.id] ?? null;
-      }),
-    });
-  }
-  return { title: title(view, options.component), columns, rows, truncated: view.truncated === true };
+  return {
+    title: title(view, options.component),
+    columns,
+    rows,
+    truncated: view.truncated === true,
+    totals: totalsRow(columns, view.total, t.reportParams.dataTable.total),
+    totalsByMetric: view.total,
+    selectionRows: view.row_count,
+  };
 }
 
 /** The rows a card draws, as columns and rows; `null` when the view has nothing to show. */
@@ -217,6 +317,54 @@ export function viewDataTable(view: ReportView, options: DataTableOptions): Data
   if (view.type === "trend") return trendModel(view, options);
   if (view.type === "ranking") return rankingModel(view, options);
   return tableModel(view, options);
+}
+
+/**
+ * Feature 067: the `Subtotal de la búsqueda` row — the sum of the rows a search matched, with each
+ * share divided by the same grand total, so subtotal and total are comparable. Only additive
+ * metrics are summed; a formula recomputed from totals cannot be summed from rows.
+ */
+export function searchSubtotal(model: DataTableModel, matched: DataRow[]): DataRow | null {
+  if (!model.totals || matched.length === 0) return null;
+  const sums = new Map<string, number>();
+  for (const row of matched) {
+    model.columns.forEach((column, index) => {
+      const metric = column.metricId ?? column.id;
+      if (column.kind !== "metric" || column.additive === false) return;
+      const value = row.values[index];
+      if (typeof value === "number") sums.set(metric, (sums.get(metric) ?? 0) + value);
+    });
+  }
+  return {
+    id: "subtotal",
+    values: model.columns.map((column, index) => {
+      if (index === 0) return t.reportParams.dataTable.subtotalSearch;
+      if (column.shareOf) {
+        const sum = sums.get(column.shareOf);
+        if (sum === undefined) return null;
+        return shareValue(sum, model.totalsByMetric?.[column.shareOf]);
+      }
+      if (column.kind !== "metric" || column.additive === false) return null;
+      return sums.get(column.metricId ?? column.id) ?? null;
+    }),
+  };
+}
+
+/** Feature 067: the CSV id of a column — a share is `pct_<metric>` so a spreadsheet can average. */
+export function csvColumn(column: DataColumn): CsvColumn {
+  if (column.shareOf) return { id: `pct_${column.shareOf}`, label: `pct_${column.shareOf}` };
+  return { id: column.id, label: column.label };
+}
+
+/** Feature 067: one CSV row; a share leaves as a fraction (`0.073`), the display shows `7,3 %`. */
+export function csvRow(model: DataTableModel, row: DataRow): Record<string, CsvValue> {
+  return Object.fromEntries(model.columns.map((column, index) => {
+    const value = row.values[index];
+    if (column.shareOf) {
+      return [`pct_${column.shareOf}`, typeof value === "number" ? value / 100 : null];
+    }
+    return [column.id, value];
+  }));
 }
 
 /** The display string of one cell, in the report's formats. */

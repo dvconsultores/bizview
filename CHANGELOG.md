@@ -8,6 +8,31 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Every table shows its shares and its totals, and the KPI numeral fits (067)**. «Ver como tabla»
+  of a `ranking` or `table` view — drawn by a donut, pie, bar, ranking, table or asset — now lists,
+  for each additive (`sql`) metric of the view, its value followed by its share (`% Unidades`,
+  `% Ventas netas`) divided by the payload's grand total for the current filters — the same
+  denominator the chart uses, never the sum of the listed rows — and then `Anterior`/`Variación` of
+  the component's primary metric when a comparison runs. A **totals row** is always present, pinned
+  at the bottom of the dialog (`Total`, the grand total of each additive metric and `100 %` in each
+  share column); a cut list says `Mostrando 25 de 143 · los totales incluyen todas las filas`, a
+  search adds `Subtotal de la búsqueda` above it, every column (shares included) sorts without
+  moving the totals, and copy/CSV carry the shares and the totals row — the CSV as fractions under
+  `pct_<metric>` (`pct_unidades` = `0.073`) so a spreadsheet can average them. A `formula` metric
+  gets no share column and its totals cell shows the total recomputed over the totals, or `—`. The
+  columns are on by default; `interactions: {data_table_shares: false}` turns them off for the
+  report while keeping the totals row, and a `table` component keeps its `shares: true` card.
+  Schema, CLI validator, `docs/AUTHORING.md` and `docs/es/`, `docs/RENDERING.md` and `docs/es/`, the
+  help topic «Ver los datos de un gráfico», the starter `PROMPT.md` and the regenerated
+  `bizview-starter-template.zip` document the switch. On the card, the **KPI numeral keeps one size
+  rule in every text size** — `clamp(28px, 2.6vw, 44px)`, the steps move only the label and the
+  comparison row (16 px at «grande») — never wraps or splits the currency code, is measured against
+  its card's content box and shrinks to a 22 px floor; under the floor the compact amount loses one
+  precision step (`242,75 mil USD` → `242,8 mil USD`) before it is cut short, with the full value in
+  the tooltip. The `gauge`, `index` and `share` headline numbers follow the same rule. The engine
+  now also sends `metrics.<id>.additive`, `interactions.data_table_shares`, a trend's `total` and,
+  only for a truncated list, the selection's `row_count`. No migration; no constitution change.
+
 - **Each installation shows its own company logo, set from the app (066)**. The left navigation,
   the phone top bar, the sign-in header, shared dashboards, the PDF header, emails and the browser
   favicon now draw the company logo the super user uploads in **Administración → Apariencia → «Logo

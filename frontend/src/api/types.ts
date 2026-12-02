@@ -338,6 +338,8 @@ export interface ReportDefinition {
       better: "higher" | "lower";
       description?: string | null;
       description_en?: string;
+      /** Feature 067: a `sql` metric can be totalled and shared; a formula cannot. */
+      additive?: boolean;
     }
   >;
   dimensions: Record<string, { label: string; label_en?: string }>;
@@ -350,6 +352,8 @@ export interface ReportDefinition {
     cross_filter?: boolean;
     cross_filter_mode?: "add" | "replace";
     data_table?: boolean;
+    /** Feature 067: the share columns of «Ver como tabla» (default true). */
+    data_table_shares?: boolean;
   };
   pdf: boolean;
   /** Deprecated and ignored since 0.2.0: the narrative generator is gone. The key stays so
@@ -488,6 +492,8 @@ export type ReportView =
       }[];
       /** Feature 064: the view's `limit` cut the rows; «Ver todas las filas» can ask for the rest. */
       truncated?: boolean;
+      /** Feature 067: how many rows the selection has when `truncated`; absent otherwise. */
+      row_count?: number;
     } & DerivedViewFacts)
   | ({
       type: "table";
@@ -505,6 +511,8 @@ export type ReportView =
       rows: Record<string, string | number | null>[];
       /** Feature 064: the view's `limit` cut the rows. */
       truncated?: boolean;
+      /** Feature 067: how many rows the selection has when `truncated`; absent otherwise. */
+      row_count?: number;
     } & DerivedViewFacts);
 
 export interface Range {

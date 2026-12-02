@@ -24,11 +24,15 @@ export function formatCompact(value: number): string {
 }
 
 /** Feature 042: KPI tiles never wrap — big magnitudes compact (es «2,66 B», en "2.66T"), full
- * value in the tooltip. Currency keeps its code via Intl compact. */
+ * value in the tooltip. Currency keeps its code via Intl compact.
+ *
+ * Feature 067: `precision` lets the fit hook drop one decimal step (`242,75 mil USD` →
+ * `242,8 mil USD`) before it has to cut the value short. */
 export function formatValueCompact(
   value: number | string | null | undefined,
   format: MetricFormat = "number",
   currency = "USD",
+  precision: 2 | 1 = 2,
 ): string {
   if (value === null || value === undefined || value === "" || typeof value === "string") {
     return formatValue(value, format, currency);
@@ -42,10 +46,25 @@ export function formatValueCompact(
       currency,
       currencyDisplay: "code",
       notation: "compact",
-      maximumFractionDigits: 2,
+      maximumFractionDigits: precision,
     }).format(value);
   }
-  return numberFormat({ notation: "compact", maximumFractionDigits: 2 }).format(value);
+  return numberFormat({ notation: "compact", maximumFractionDigits: precision }).format(value);
+}
+
+/**
+ * Feature 067: the fit candidates of a numeral, widest first. A value that is not compacted (under
+ * 100 000, or a percent/text) has one candidate: dropping a decimal there would change the figure
+ * the chart drew.
+ */
+export function compactPrecisionSteps(
+  value: number | string | null | undefined,
+  format: MetricFormat = "number",
+  currency = "USD",
+): string[] {
+  const wide = formatValueCompact(value, format, currency, 2);
+  const narrow = formatValueCompact(value, format, currency, 1);
+  return wide === narrow ? [wide] : [wide, narrow];
 }
 
 export function formatChange(change: Change | null | undefined): string {

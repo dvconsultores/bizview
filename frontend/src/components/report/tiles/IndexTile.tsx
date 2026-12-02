@@ -1,6 +1,7 @@
 import type { KpiItem, WebComponent } from "../../../api/types";
 import { localized } from "../../../lib/labels";
 import { formatValue } from "../../../lib/numbers";
+import { FitNumeral } from "../../../lib/useFitText";
 
 export function IndexTile({ component, items }: { component: WebComponent; items: KpiItem[] }) {
   const item = component.metric ? items.find((i) => i.metric === component.metric) : undefined;
@@ -23,7 +24,8 @@ export function IndexTile({ component, items }: { component: WebComponent; items
 
   return (
     <div className="h-full rounded-card border border-line bg-surface p-4 shadow-card">
-      <div className="text-3xl font-bold tabular-nums">{shown}</div>
+      {/* Feature 067: the headline follows the same fit rule as the KPI numeral. */}
+      <FitNumeral texts={[shown]} className="text-3xl font-bold" title={shown} label={shown} />
       {item ? <div className="mt-0.5 text-xs text-ink-muted">{localized(item, "label")}</div> : null}
       <div className="relative mt-4 h-3 rounded-full">
         <div

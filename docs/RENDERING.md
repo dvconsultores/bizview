@@ -238,13 +238,32 @@ Every header sorts on click (ascending, descending, then the declared order); `s
 initial order. The dialog and the PDF build the same table from the payload's `total` and
 `columns[].additive`, with no new query.
 
+## Table dialog: shares, totals and the caption (feature 067)
+
+`viewDataTable` builds, for a `ranking` or `table` view, one value and one share column per additive
+metric (the definition's `additive`, a `sql` metric) plus, where the payload carries them, `Anterior`
+and `Variación`; the shares divide by the payload's `total`, never by the listed rows. The totals row
+is a `tfoot` pinned to the bottom of the dialog's scroll box (`sticky bottom-0`) and is never part of
+the sorted rows; a search computes a `Subtotal de la búsqueda` row on top of it. A truncated view
+prints `Mostrando 25 de 143 · los totales incluyen todas las filas` from `row_count` (the selection's
+size, added by the engine only when the list was cut) and the payload's drawn rows; without
+`row_count` it prints the caption without a denominator. `interactions.data_table_shares: false`
+removes the share columns and keeps the totals row. The CSV export maps each share column to
+`pct_<metric>` with a fraction value (`0.073`) and appends the totals row.
+
+The numeral fit lives in [fitText.ts](../frontend/src/lib/fitText.ts) (the pure plan) and
+[useFitText.tsx](../frontend/src/lib/useFitText.tsx) (the `ResizeObserver` measurement); the gauge
+measures its SVG text with `getComputedTextLength()` and falls back to an estimate.
+
 ## Drawing fixes (feature 065)
 
 The drawing fixes read one set of tokens (`frontend/src/index.css`, exposed by
 `frontend/tailwind.config.js`): `--text-card-title` is `1.125rem` and `1.25rem` from 1024 px
-(`text-lg` → `text-xl`), `--text-kpi-value` is `clamp(32px, 3vw, 56px)`, and the KPI label and
-comparison row read `--text-kpi-label` and `--text-kpi-compare` (18 px at `grande`, `600` from
-`--weight-kpi-label`). A horizontal bar chart uses a `clamp(12px, …, 28px)` band and a
+(`text-lg` → `text-xl`), `--text-kpi-value` is `clamp(28px, 2.6vw, 44px)` in every step
+(feature 067), and the KPI label and comparison row read `--text-kpi-label` and `--text-kpi-compare`
+(18 px and 16 px at `grande`, `600` from `--weight-kpi-label`). The numeral never wraps: it shrinks to
+a 22 px floor and only under it drops a compact precision step, then truncates with the full value in
+the tooltip. A horizontal bar chart uses a `clamp(12px, …, 28px)` band and a
 plot of `rows × band + gaps`, capped by the card, so few categories never stretch it; the value chip
 renders through a portal on `document.body` (or into the maximized dialog) at `--z-overlay: 60`, so
 an `overflow: hidden` card cannot clip it.
@@ -259,11 +278,11 @@ drew; `normal` is the pre-feature scale; `muy_grande` is one step above.
 | Step | KPI label and comparison row | Card and chart title | Chart axis / legend |
 |---|---|---|---|
 | `normal` | 13 px, medium | `1.125rem` (`text-lg`) | 11 px / `0.875rem` |
-| `grande` | 18 px, semibold | `1.125rem`, `1.25rem` from 1024 px (`text-lg` → `text-xl`) | 11 px / `0.875rem` |
+| `grande` | label 18 px, comparison row 16 px, semibold | `1.125rem`, `1.25rem` from 1024 px (`text-lg` → `text-xl`) | 11 px / `0.875rem` |
 | `muy_grande` | 22 px, semibold | `1.5rem` (`text-2xl`) | 13 px / `1rem` |
 
-The KPI value is `clamp(32px, 3vw, 56px)` at every step, and the comparison row's «antes …» figure
-is ink and tabular, so it aligns with the delta badge. On phones below 480 px a step clamps one
+The KPI value is `clamp(28px, 2.6vw, 44px)` at every step (feature 067), and the comparison row's
+«antes …» figure is ink and tabular, so it aligns with the delta badge. On phones below 480 px a step clamps one
 level down — `grande` draws the `normal` sizes and `muy_grande` the `grande` ones — so a 360 px card
 never overflows; `normal` is the floor. The report's `appearance.text_size` resolves over the
 installation's setting, and the viewer's own choice in Parámetros over both. The PDF is drawn

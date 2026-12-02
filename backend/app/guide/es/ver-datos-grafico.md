@@ -16,9 +16,17 @@ tarjeta; no abre permisos nuevos.
 2. Pulsa **Ver como tabla** en el menú **⋯** o el icono de tabla junto a **Ampliar**. También puedes
    hacer doble clic en la tarjeta o pulsar `T` con la tarjeta enfocada.
 3. La tabla muestra las filas que dibuja el gráfico, con sus mismas etiquetas y formatos.
-4. Busca un valor, pulsa una cabecera para ordenar, **Copiar** para llevarte la tabla o **Descargar
-   CSV** para guardarla.
-5. Con la tarjeta ampliada, el selector **Gráfico | Tabla** cambia entre el dibujo y los datos.
+4. La tabla muestra, por cada métrica sumable de la vista, su valor y su **participación** (`% Unidades`,
+   `% Ventas netas`), calculada sobre el total del período filtrado — el mismo que usa el gráfico — y
+   no sobre las filas que se ven. Cuando hay comparación, aparecen también `Anterior` y `Variación`.
+5. Al pie hay una fila fija con **Total**: el total general de cada métrica y `100 %` en cada
+   participación. Si la lista está recortada, encima de la tabla se lee `Mostrando 25 de 143 · los
+   totales incluyen todas las filas`; **Ver todas las filas** la completa y los totales no cambian.
+6. Busca un valor, pulsa una cabecera para ordenar (también las de participación), **Copiar** para
+   llevarte la tabla o **Descargar CSV** para guardarla. Con una búsqueda activa aparece
+   **Subtotal de la búsqueda** sobre el total, y las participaciones del CSV salen como números
+   (`0,073`) en columnas `pct_…`.
+7. Con la tarjeta ampliada, el selector **Gráfico | Tabla** cambia entre el dibujo y los datos.
 
 ## Opciones
 
@@ -28,11 +36,18 @@ tarjeta; no abre permisos nuevos.
 - Pulsar una fila de un ranking o de una tabla filtra el tablero igual que pulsar la marca.
 - Un reporte o una tarjeta pueden ocultar estos accesos; si no ves el icono, el autor lo configuró
   así.
+- El reporte puede apagar las columnas de participación (el total sigue apareciendo) con
+  `interactions.data_table_shares: false`; lo decide el autor, no se cambia desde la pantalla.
+- Una métrica calculada (por ejemplo, el ticket promedio) no lleva participación: su total se
+  recalcula con la fórmula sobre los totales, o muestra `—` si no se puede derivar.
 
 ## Problemas frecuentes
 
 - No aparece el icono de tabla: la tarjeta no tiene datos o el autor desactivó **Ver como tabla**.
-- La tabla no muestra todas las filas: usa **Ver todas las filas** si la vista estaba cortada.
+- La tabla no muestra todas las filas: usa **Ver todas las filas** si la vista estaba cortada; el
+  total y las participaciones siempre son del período completo.
+- Una columna de participación falta: la métrica es calculada (no sumable) o el autor apagó las
+  participaciones del reporte.
 - El botón Copiar no responde: el navegador puede bloquear el portapapeles; el CSV sigue disponible.
 
 ## Relacionados

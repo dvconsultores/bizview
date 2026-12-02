@@ -95,3 +95,37 @@ test.describe("phone", () => {
     await expect(page.getByRole("button", { name: "Tabla", exact: true })).toHaveCount(0);
   });
 });
+
+test.describe("shares and totals (feature 067)", () => {
+  test.use({ viewport: { width: 1280, height: 900 }, colorScheme: "light" });
+
+  test("every table carries a share per additive metric and a pinned totals row", async ({ page }) => {
+    await open(page);
+    await page.locator('[data-table-action="ranking"]').click();
+    const dialog = page.getByRole("dialog");
+    // The ranking view draws `net_sales`: its dialog adds that metric's share right after it.
+    await expect(dialog.getByRole("columnheader", { name: "Ventas netas" })).toBeVisible();
+    await expect(dialog.getByRole("columnheader", { name: "% Ventas netas" })).toBeVisible();
+    const totals = dialog.locator("[data-card-data-totals]");
+    await expect(totals).toBeVisible();
+    await expect(totals).toContainText("Total");
+    await expect(totals).toContainText("100 %");
+    // The layout's list is not cut, so there is no truncation caption.
+    await expect(dialog.locator("[data-card-data-caption]")).toHaveCount(0);
+  });
+
+  test("the totals row stays visible after a sort and on a phone", async ({ page }) => {
+    await open(page);
+    await page.locator('[data-table-action="ranking"]').click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: /^% Ventas netas/ }).click();
+    await expect(dialog.locator("[data-card-data-totals]")).toBeVisible();
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expect(dialog.locator("[data-card-data-totals]")).toBeInViewport();
+    const results = await new AxeBuilder({ page }).include("[data-card-dialog]")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")
+      .map((v) => v.id)).toEqual([]);
+  });
+});
