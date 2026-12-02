@@ -8,6 +8,7 @@ import {
   filterOptionsQuery,
   isIncompleteCustom,
   parseSelection,
+  preserveDialogKeys,
   sameSelection,
   selectionQuery,
   serializeSelection,
@@ -606,5 +607,21 @@ describe("reportQuery", () => {
       const updated = withoutFilterValue(selection, "brand", "Adidas");
       expect(updated.filters).toEqual({ brand: ["Nike"] });
     });
+  });
+});
+
+describe("preserveDialogKeys (feature 067)", () => {
+  it("keeps the dialog that produced a cross-filter click open", () => {
+    const params = new URLSearchParams("tabla=productos&ampliar=productos&tema=oscuro");
+    const next = preserveDialogKeys(new URLSearchParams("period=mtd&filter.marca=REVEEX"), params);
+    expect(next.get("tabla")).toBe("productos");
+    expect(next.get("ampliar")).toBe("productos");
+    expect(next.get("filter.marca")).toBe("REVEEX");
+    expect(next.has("tema")).toBe(false);
+  });
+
+  it("adds nothing when no dialog is open", () => {
+    const next = preserveDialogKeys(new URLSearchParams("period=mtd"), new URLSearchParams("period=ytd"));
+    expect([...next.keys()]).toEqual(["period"]);
   });
 });

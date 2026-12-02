@@ -373,7 +373,13 @@ totals cell shows the total recomputed over the totals (or `—` when it cannot 
 
 The dialog never inherits the chart's `limit` (feature 067): it asks the engine for the **complete**
 result of the view over the current period and filters, shows the row counter as the selection's size
-(«307 filas») and pages it 50 rows at a time. Every column sorts (shares included) and the search runs
+(«307 filas») and pages it 50 rows at a time. It follows the **active selection** — the period, the
+Filtros sheet and every cross-filter, including several values of one dimension and filters on
+several dimensions — so with `marca = REVEEX` a products table lists only REVEEX products and its
+totals are the filtered selection's. The dialog header shows the active filter chips, and pressing a
+row adds (or removes) that value from the cross-filter, refreshing the table in place. Like its
+chart, the table of the card whose dimension was clicked keeps every value of that dimension, with
+the selected ones marked. Every column sorts (shares included) and the search runs
 on the server, so a row on page 6 is found like one on page 1; copy and CSV export every row and the
 totals row, never just the visible page. A chart can keep a small `limit` — the table needs no YAML to
 be complete. KPI and trend tables keep feature 064's behaviour; a trend adds a totals row for an

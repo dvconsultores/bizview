@@ -259,9 +259,15 @@ The numeral fit lives in [fitText.ts](../frontend/src/lib/fitText.ts) (the pure 
 measures its SVG text with `getComputedTextLength()` and falls back to an estimate.
 
 A `ranking` or `table` dialog does not read the in-memory payload: it asks the data door with
-`table=1` plus `view=<id>` (or `view_index=<n>`), `page`, `size`, `sort`, `dir` and `q`, and the engine
-answers one page of the **complete** selection — `limit` and `top_n` ignored — with `row_count`,
-`total`, `previous_total` and, while searching, the `subtotal`. `useFitText`/`RemoteDataTable` live in
+`table=1` plus `view=<id>` (or `view_index=<n>`), `component=<the card id>`, `page`, `size`, `sort`,
+`dir` and `q`, on top of the dashboard's own selection query (`period`, `compare`, `filter.*` and
+`source.*`), and the engine answers one page of the **complete** selection — `limit` and `top_n`
+ignored — with `row_count`, `total`, `previous_total` and, while searching, the `subtotal`. It obeys
+feature 063b like a chart: when `source.<dimension>` names this card, the engine computes the table
+without that dimension's filter (all its values, the selected ones marked by the web); any other card
+is narrowed by the filter. Pressing a row calls the card's `toggle` with the card id as the source,
+and `apply` keeps `?tabla=`/`?ampliar=` in the address so the dialog refreshes in place instead of
+closing. `useFitText`/`RemoteDataTable` live in
 the frontend; the engine path is `dialog_table` in `backend/app/engine/report.py`, capped at 50 000
 rows (`truncated` above it). Direct reports keep their BI-ready row cap and page what the engine could
 read. Copy and CSV walk every page in batches of 500, so they export the whole table, never the visible

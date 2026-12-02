@@ -136,6 +136,22 @@ export function serializeSelection(s: ReportSelection, def?: ReportDefinition): 
   return params;
 }
 
+/**
+ * Feature 067: applying a cross-filter rewrites the selection from scratch, so the dialog the click
+ * came from (`?tabla=`) and the maximized card (`?ampliar=`) have to be copied back or the table
+ * would close instead of refreshing in place.
+ */
+export function preserveDialogKeys(
+  next: URLSearchParams,
+  params: URLSearchParams,
+): URLSearchParams {
+  for (const key of ["tabla", "ampliar"]) {
+    const value = params.get(key);
+    if (value !== null) next.set(key, value);
+  }
+  return next;
+}
+
 export function selectionQuery(s: ReportSelection, def?: ReportDefinition): string {
   return `?${serializeSelection(s, def).toString()}`;
 }

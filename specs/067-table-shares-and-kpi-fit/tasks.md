@@ -379,3 +379,27 @@ drawn nor listed; the caption names the net figure and opens the table; `negativ
 - [X] T049 [P] Docs/help/starter/CHANGELOG for the new behaviour and the `negatives` key (AUTHORING and
       RENDERING ES/EN, help topic, starter `PROMPT.md` + regenerated zip, Unreleased entry).
 - [X] T050 Run `tsc -b`, the frontend suite, the CLI suite and `make check`; update the run report.
+
+---
+
+## Phase 10: Fourth round (amendment 2026-12-02) — the dialog follows the active selection
+
+**Goal**: the table dialog reflects the Filtros sheet, the period and every cross-filter (multi-value
+and multi-dimension), shows the filter chips, lets a row click add/remove a filter without closing,
+and keeps the source card's own dimension complete like its chart.
+
+- [X] T051 Pass the owning card to the paged request (`component=<id>` from every door) and apply
+      feature 063b's source rule in `backend/app/api/reports.py::_table_data` (the owner's dimension is
+      not filtered; every other card is).
+- [X] T052 Keep `?tabla=`/`?ampliar=` in the address when a cross-filter is applied from inside the
+      dialog (`preserveDialogKeys` in `frontend/src/lib/reportQuery.ts`, used by `ReportView`), so the
+      table refreshes in place instead of closing.
+- [X] T053 Refresh the dialog when the selection query changes (`ReportView`'s `tableRemote` depends on
+      `query`; `RemoteDataTable` refetches when its remote source changes), with selected rows marked
+      and pressable (`crossFilter` scoped to the card id).
+- [X] T054 [P] Tests: backend cases for multi-value filters and the source rule
+      (`backend/tests/test_reports_shares.py`); `preserveDialogKeys` in
+      `frontend/tests/unit/report-query.test.ts`; row click + in-place refresh in
+      `frontend/tests/unit/remote-table.test.tsx`.
+- [X] T055 [P] Docs/help/starter/CHANGELOG for the dialog's filter behaviour.
+- [X] T056 Run `tsc -b`, the frontend suite, the CLI suite and `make check`; update the run report.

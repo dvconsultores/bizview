@@ -79,3 +79,10 @@ The customer removed the negative detail from the dashboard: User Story 5 and FR
 negatives are neither drawn nor listed (caption line + `negatives: hide|list`), and SC-010 demands
 exactly `top_n + 1` legend lines. All checklist items still pass: the requirement is reader-visible,
 measurable (line count, caption text, five-line list cap) and records its decision in the spec.
+
+### Validation run 4 (2026-12-02, dialog follows the selection)
+
+D gained the requirement that the dialog reflect the active cross-filters, show the filter chips, let a
+row click add/remove a filter and refresh in place, and keep the source card's own dimension complete
+(like its chart). Recorded as US6 scenarios 6–8, FR-031…FR-033 and SC-013; all checklist items still
+pass (reader-visible, measurable through row sets, totals, chips and an `IN (a, b, c)` request).

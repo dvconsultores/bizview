@@ -270,9 +270,15 @@ El ajuste de la cifra vive en [fitText.ts](../../frontend/src/lib/fitText.ts) (e
 indicador mide su texto SVG con `getComputedTextLength()` y cae a una estimación.
 
 El diálogo de una vista `ranking` o `table` no lee el payload en memoria: pide a la puerta de datos
-`table=1` más `view=<id>` (o `view_index=<n>`), `page`, `size`, `sort`, `dir` y `q`, y el motor
-responde una página de la selección **completa** —ignorando `limit` y `top_n`— con `row_count`,
-`total`, `previous_total` y, al buscar, el `subtotal`. El camino del motor es `dialog_table` en
+`table=1` más `view=<id>` (o `view_index=<n>`), `component=<id de la tarjeta>`, `page`, `size`,
+`sort`, `dir` y `q`, sobre la consulta de selección del propio tablero (`period`, `compare`,
+`filter.*` y `source.*`), y el motor responde una página de la selección **completa** —ignorando
+`limit` y `top_n`— con `row_count`, `total`, `previous_total` y, al buscar, el `subtotal`. Obedece a
+la 063b como un gráfico: cuando `source.<dimensión>` nombra esta tarjeta, el motor calcula la tabla
+sin el filtro de esa dimensión (todos sus valores, los seleccionados marcados por el web); cualquier
+otra tarjeta queda acotada por el filtro. Pulsar una fila llama al `toggle` de la tarjeta con su id
+como fuente, y `apply` conserva `?tabla=`/`?ampliar=` en la dirección para que el diálogo se refresque
+en el sitio en vez de cerrarse. El camino del motor es `dialog_table` en
 `backend/app/engine/report.py`, con un tope de 50.000 filas (`truncated` por encima). Los reportes
 directos conservan el tope de filas de su fuente BI-ready y paginan lo que el motor pudo leer. Copiar y
 el CSV recorren todas las páginas en lotes de 500, así que exportan la tabla completa, nunca la página

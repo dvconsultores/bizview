@@ -383,7 +383,13 @@ el total recalculado sobre los totales (o `—` cuando no se puede derivar).
 
 El diálogo no hereda el `limit` del gráfico (feature 067): pide al motor el resultado **completo** de la
 vista para el período y los filtros, muestra el contador como el tamaño de la selección («307 filas») y
-lo pagina de 50 en 50. Cada columna ordena (también las de participación) y la búsqueda corre en el
+lo pagina de 50 en 50. Sigue la **selección activa** —el período, la hoja Filtros y cada cross-filter,
+incluidos varios valores de una dimensión y filtros en varias dimensiones—, así que con
+`marca = REVEEX` una tabla de productos lista solo productos REVEEX y sus totales son los de la
+selección filtrada. La cabecera del diálogo muestra los chips de los filtros activos, y pulsar una
+fila suma (o quita) ese valor al cross-filter y refresca la tabla en el sitio. Como su gráfico, la
+tabla de la tarjeta cuya dimensión se pulsó conserva todos los valores de esa dimensión, con los
+seleccionados marcados. Cada columna ordena (también las de participación) y la búsqueda corre en el
 servidor, así que una fila de la página 6 se encuentra igual que una de la 1; Copiar y el CSV exportan
 todas las filas y la fila de totales, nunca solo la página visible. El gráfico puede conservar un
 `limit` pequeño: la tabla no necesita YAML para estar completa. Las tablas de KPI y de tendencia

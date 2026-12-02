@@ -89,7 +89,12 @@ async function settle(ms = 5) {
   });
 }
 
-const remote = { base: "/api/reports/ventas/data", query: "?period=custom&from=2026-09-01&to=2026-09-30", view: "clientes" };
+const remote = {
+  base: "/api/reports/ventas/data",
+  query: "?period=custom&from=2026-09-01&to=2026-09-30",
+  view: "clientes",
+  owner: "clientes",
+};
 
 function table() {
   return mount(
@@ -108,7 +113,9 @@ describe("RemoteDataTable (feature 067)", () => {
     expect(container.textContent).toContain(t.reportParams.dataTable.rows(307));
     expect(container.querySelector("[data-card-data-page]")?.textContent).toBe("1 / 7");
     expect(container.querySelectorAll("tbody tr").length).toBe(50);
-    expect(api.get).toHaveBeenCalledWith(expect.stringContaining("table=1&view=clientes&page=1&size=50"));
+    expect(api.get).toHaveBeenCalledWith(expect.stringContaining("table=1&view=clientes"));
+    expect(api.get).toHaveBeenCalledWith(expect.stringContaining("component=clientes"));
+    expect(api.get).toHaveBeenCalledWith(expect.stringContaining("page=1&size=50"));
     // The view's own `limit` is not part of the request: the dialog is never cut.
     expect(api.get).toHaveBeenCalledWith(expect.not.stringContaining("limit="));
   });
@@ -168,5 +175,45 @@ describe("RemoteDataTable (feature 067)", () => {
     expect(lines[0]).toContain("% Ventas netas");
     expect(lines[lines.length - 1]).toContain(t.reportParams.dataTable.total);
     expect(api.get).toHaveBeenCalledWith(expect.stringContaining("size=500"));
+  });
+});
+
+describe("RemoteDataTable cross-filters (feature 067)", () => {
+  it("marks selected rows and toggles them from inside the dialog", async () => {
+    const toggle = vi.fn();
+    mount(
+      <RemoteDataTable
+        remote={remote}
+        options={{ def }}
+        currency="USD"
+        crossFilter={{ enabled: true, filters: { client: ["Cliente 306"] }, toggle }}
+      />,
+    );
+    await settle();
+    const row = [...container.querySelectorAll("tbody tr")]
+      .find((entry) => entry.textContent?.includes("Cliente 306"))!;
+    const cell = row.querySelector("td button") as HTMLButtonElement;
+    expect(cell).not.toBeNull();
+    expect(cell.getAttribute("aria-pressed")).toBe("true");
+    act(() => cell.click());
+    expect(toggle).toHaveBeenCalledWith("client", "Cliente 306", false);
+  });
+
+  it("refreshes in place when the active selection changes", async () => {
+    table();
+    await settle();
+    const before = (api.get as unknown as { mock: { calls: string[][] } }).mock.calls.length;
+    const narrowed = {
+      ...remote,
+      query: "?period=custom&from=2026-09-01&to=2026-09-30&filter.client=Cliente+306",
+    };
+    await act(async () => {
+      mounted[0].root.render(
+        <RemoteDataTable remote={narrowed} options={{ def }} currency="USD" />,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect((api.get as unknown as { mock: { calls: string[][] } }).mock.calls.length).toBe(before + 1);
+    expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("filter.client=Cliente+306"));
   });
 });

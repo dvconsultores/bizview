@@ -24,6 +24,9 @@ export interface TableRemote {
   view?: string;
   viewIndex?: number;
   component?: WebComponent;
+  /** Feature 067: the `?tabla=` id of this card, so a click inside the dialog credits it as the
+   * source of the dimension (feature 063b) and its table keeps every value. */
+  owner?: string;
   /** Feature 067: the negatives legend opens the table ascending, so the returns come first. */
   initialDir?: SortDirection;
 }
@@ -34,6 +37,7 @@ function withTableQuery(remote: TableRemote, page: number, size: number,
   params.set("table", "1");
   if (remote.view) params.set("view", remote.view);
   else params.set("view_index", String(remote.viewIndex ?? 0));
+  if (remote.owner) params.set("component", remote.owner);
   params.set("page", String(page));
   params.set("size", String(size));
   if (sort) params.set("sort", sort);

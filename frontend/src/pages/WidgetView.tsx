@@ -258,7 +258,7 @@ function WidgetDocument({
   const target = tableId && data && report ? tableTarget(tableId, data, report) : null;
   const remote: TableRemote | null = target && query !== null
     ? { base: `${base}/data`, query, view: target.view, viewIndex: target.viewIndex,
-        component: target.component, initialDir: tableDir }
+        component: target.component, owner: tableId ?? undefined, initialDir: tableDir }
     : null;
 
   const handlePdf = async () => {

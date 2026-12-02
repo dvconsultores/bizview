@@ -269,3 +269,34 @@ def test_the_table_dialog_accepts_a_view_index(truncated_workspace):
     body = truncated_workspace.get(
         f"/api/reports/ventas/data?{SELECTION}&table=1&view_index=2").json()
     assert body["table"]["row_count"] == 2
+
+
+# --- Feature 067: the dialog follows the active cross-filters, like the card it belongs to --------
+
+
+def test_the_table_follows_several_values_of_one_dimension(truncated_workspace):
+    query = (f"{SELECTION}&table=1&view=productos"
+             "&filter.product=P1&filter.product=P2")
+    table = truncated_workspace.get(f"/api/reports/ventas/data?{query}").json()["table"]
+    assert table["row_count"] == 2
+    assert {item["key"] for item in table["items"]} == {"P1", "P2"}
+    assert table["total"]["net_sales"] == 11.75
+
+
+def test_the_owner_table_keeps_every_value_of_its_dimension(truncated_workspace):
+    # Feature 063b: the card whose dimension was clicked keeps its unfiltered-by-own-dimension data.
+    query = (f"{SELECTION}&table=1&view=productos&filter.product=P1"
+             "&source.product=productos&component=productos")
+    table = truncated_workspace.get(f"/api/reports/ventas/data?{query}").json()["table"]
+    assert table["row_count"] == 2
+    assert [item["key"] for item in table["items"]] == ["P1", "P2"]
+    assert table["total"]["net_sales"] == 11.75
+
+
+def test_another_cards_table_is_narrowed_by_the_filter(truncated_workspace):
+    query = (f"{SELECTION}&table=1&view=productos&filter.product=P1"
+             "&source.product=otra-tarjeta&component=productos")
+    table = truncated_workspace.get(f"/api/reports/ventas/data?{query}").json()["table"]
+    assert table["row_count"] == 1
+    assert [item["key"] for item in table["items"]] == ["P1"]
+    assert table["total"]["net_sales"] == 7.5

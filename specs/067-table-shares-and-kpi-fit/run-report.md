@@ -121,6 +121,26 @@ Date: 2026-12-02. Feature branch: `067-table-shares-and-kpi-fit` (specs under
   Frontend suite **911/911**, `tsc -b`, `make check` and the CLI suite pass; backend `py_compile`
   passes and the DB-bound pytest cases remain unrunnable here.
 
+## Fourth round (2026-12-02, the dialog follows the selection)
+
+- **The paged dialog inherits the dashboard's own query**, so the period, the Filtros sheet and every
+  cross-filter (several values of one dimension, filters on several dimensions) already reach the
+  engine as `filter.*`; the dialog header keeps showing their chips (`data.filters`).
+- **Feature 063b's source rule now covers the table**: the request carries `component=<card id>` and
+  `backend/app/api/reports.py::_table_data` computes the table without the filter of the dimension
+  that names this card (`source.<dim>=<card>`), so the card whose dimension was clicked lists all its
+  values with the selected ones marked, while the other cards' tables are narrowed.
+- **A row click refreshes in place**: `preserveDialogKeys` keeps `?tabla=`/`?ampliar=` when the
+  selection is rewritten (the old rewrite closed the dialog), the row credits the card as the source,
+  and `tableRemote`/`RemoteDataTable` refetch as soon as the query changes — the dialog stays open and
+  the selected rows are marked.
+- Tests: backend cases for `filter.product=P1&filter.product=P2`, the owner table keeping both
+  products, and another card's table showing only P1; `preserveDialogKeys` unit cases; row click and
+  in-place refresh in `remote-table.test.tsx`. Frontend suite **915/915**, `tsc -b`, `make check` and
+  the CLI suite pass; backend `py_compile` passes and the DB-bound pytest cases remain unrunnable here.
+- Docs: AUTHORING/RENDERING (ES/EN), the help topic, the starter `PROMPT.md` + regenerated zip and the
+  Unreleased CHANGELOG entry describe the behaviour.
+
 ## Deviations and notes (first round)
 
 - **No `--kpi-fit-floor` CSS token.** The 22 px floor is `KPI_FIT_FLOOR` in `fitText.ts` (used by the

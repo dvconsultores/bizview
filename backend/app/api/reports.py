@@ -105,13 +105,20 @@ def _table_data(db: Session, ctx: engine.Context, pairs: list[tuple[str, str]],
     view = engine.table_view(ctx, pairs)
     page, size, sort, direction, q = engine.table_query(pairs)
     version, updated = engine.data_version(db, ctx)
+    # Feature 063b/067: the dialog is one more card, so it obeys the same source rule — the card
+    # whose dimension was clicked keeps every value of that dimension, with the selected ones
+    # marked by the web, while every other card's table is narrowed by the filter.
+    sources = engine.source_components(pairs)
+    owner = next((value for key, value in pairs if key == "component"), None)
+    own = {dimension for dimension, card in sources.items() if owner and card == owner}
+    shown = {dimension: values for dimension, values in filters.items() if dimension not in own}
     if ctx.direct is not None:
-        key = engine.selection_hash(sel, filters, "table") + ":table"
-        payload = direct.cached_data(db, ctx, sel, filters, key, tz, full=True)
+        key = engine.selection_hash(sel, shown, f"table:{owner or ''}") + ":table"
+        payload = direct.cached_data(db, ctx, sel, shown, key, tz, full=True)
         table = engine.dialog_table_from_payload(ctx, payload, view, page=page, size=size,
                                                  sort=sort, direction=direction, q=q)
     else:
-        table = engine.dialog_table(engine.routed(db, ctx), view, sel, filters, tz,
+        table = engine.dialog_table(engine.routed(db, ctx), view, sel, shown, tz,
                                     page=page, size=size, sort=sort, direction=direction, q=q)
     return {"selection": sel.to_json(), "filters": filters,
             "render_reference": engine.render_reference(),

@@ -39,7 +39,12 @@ All notable changes to this project are documented here. The format follows
   **table dialog no longer depends on the chart's `limit`**: it asks the engine for the complete
   result of the view (`table=1` + `view`/`view_index`, `page`, `size`, `sort`, `dir`, `q`), counts
   every row («307 filas»), pages 50 at a time and searches and sorts on the server; «Ver todas las
-  filas» is gone, and copy/CSV export every row plus the totals. The engine now also sends
+  filas» is gone, and copy/CSV export every row plus the totals. The dialog follows the **active
+  cross-filters** (the Filtros sheet, the period and clicks on the dashboard, including several values
+  of one dimension and filters on several dimensions), shows their chips in its header and filters
+  like the chart does: pressing a row adds or removes that value and the table refreshes in place
+  instead of closing, while the card whose dimension was clicked keeps every value of it with the
+  selected ones marked. The engine now also sends
   `metrics.<id>.additive`, `interactions.data_table_shares`, a trend's `total` and a truncated list's
   `row_count`. No migration; no constitution change.
 

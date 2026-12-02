@@ -61,7 +61,9 @@ On a report whose ranking view declares two metrics (`metrics: [unidades, ventas
    as the selection's size («307 filas»), pages 50 at a time, and sorts/searches on the server (a row
    on page 6 is found by the search). Above 50,000 rows it says it is showing the first 50,000.
 5. Apply a cross-filter: the shares, the row count and the totals follow the filtered payload
-   (compare with the donut and the KPI).
+   (compare with the donut and the KPI). With `marca = REVEEX` selected, a products table lists only
+   REVEEX products; with two products selected, press a third row inside the dialog and assert it is
+   added to the selection and the dialog stays open (chips in its header update).
 6. Type in the search box: the totals row stays and `Subtotal de la búsqueda` appears above it with
    the sum of the matched rows and their share of the grand total.
 7. `Copiar` and `Descargar CSV`: the share columns and the totals row are present; the CSV's share

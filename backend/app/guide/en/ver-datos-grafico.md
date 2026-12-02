@@ -35,6 +35,10 @@ new permissions.
 - `?tabla=<card id>` opens the table directly and can be shared.
 - The table does not depend on the `limit` the author gave the chart: it always asks for the complete
   result, in pages of 50 rows.
+- The table follows the active filters (the Filtros sheet, the period and clicks on other cards): its
+  header shows their chips and the rows and totals are that selection's. Pressing a row filters the
+  dashboard like pressing a mark, and the table updates without closing; the card you clicked keeps
+  every one of its values with the chosen ones marked.
 - Pressing a ranking or table row filters the dashboard just like pressing the mark.
 - A report or a card can hide these entry points; if the icon is missing, the author turned it off.
 - The report can turn the share columns off (the totals row stays) with

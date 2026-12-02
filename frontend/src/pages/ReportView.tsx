@@ -69,6 +69,7 @@ import {
   isIncompleteCustom,
   unknownFilterIds,
   parseSelection,
+  preserveDialogKeys,
   sameSelection,
   selectionQuery,
   serializeSelection,
@@ -397,7 +398,8 @@ export function ReportView() {
       for (const [key, value] of Object.entries(parseViewState(params))) {
         if (value !== null) next.set(key, value);
       }
-      setParams(next, { replace: true });
+      // Feature 067: the dialog that produced the click stays open and refreshes in place.
+      setParams(preserveDialogKeys(next, params), { replace: true });
     },
     [def, applied, params, setParams],
   );
@@ -604,9 +606,10 @@ export function ReportView() {
       view: target.view,
       viewIndex: target.viewIndex,
       component: target.component,
+      owner: wanted,
       initialDir: tableDir,
     };
-  }, [data, def, tableDir]);
+  }, [data, def, tableDir, query]);
 
   if (!def) {
     return (

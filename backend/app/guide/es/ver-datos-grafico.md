@@ -35,6 +35,10 @@ tarjeta; no abre permisos nuevos.
 - `?tabla=<id de la tarjeta>` abre la tabla directamente y se puede compartir.
 - La tabla no depende del `limit` que el autor puso al gráfico: siempre pide el resultado completo,
   en páginas de 50 filas.
+- La tabla sigue los filtros activos (Filtros, período y clics en otras tarjetas): la cabecera muestra
+  sus chips y las filas y los totales son los de esa selección. Pulsar una fila filtra el tablero como
+  pulsar una marca, y la tabla se actualiza sin cerrarse; la tarjeta donde pulsaste conserva todos sus
+  valores con los elegidos marcados.
 - Pulsar una fila de un ranking o de una tabla filtra el tablero igual que pulsar la marca.
 - Un reporte o una tarjeta pueden ocultar estos accesos; si no ves el icono, el autor lo configuró
   así.

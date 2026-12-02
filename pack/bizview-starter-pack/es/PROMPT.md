@@ -106,7 +106,8 @@ e `incremental:` (`window_days`, `full_rebuild_cron`, `mode`). Un dataset con ve
   columnas vienen activadas y no necesitan YAML; `interactions: {data_table_shares: false}` las apaga
   en todo el reporte y deja la fila de totales. Una métrica `formula` no lleva participación. La
   tabla pide siempre el resultado completo de la vista (ignora `limit`/`top_n`), pagina de 50 en 50 y
-  busca y ordena sobre todas las filas; un donut o pie no dibuja ni lista las categorías negativas
+  busca y ordena sobre todas las filas y sigue los filtros activos (Filtros y clics); sus filas se
+  pueden pulsar para filtrar. Un donut o pie no dibuja ni lista las categorías negativas
   (la leyenda avisa de su importe neto y abre la tabla) y `negatives: hide|list` decide si se
   listan hasta cinco.
 - Un reporte directo (sin integración) declara `direct: {source, tables: {alias: esquema.objeto}}`

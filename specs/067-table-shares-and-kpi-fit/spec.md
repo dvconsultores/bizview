@@ -211,6 +211,15 @@ ascending sort, CSV row count.
 4. **Given** the dialog, **Then** **Ver todas las filas** does not exist — every row is already there
    — and copy/CSV export all rows and the totals, not only the visible page.
 5. **Given** a chart with a small `limit`, **Then** its table needs no YAML change.
+6. **Given** any active selection — the Filtros sheet, several values of one dimension and filters on
+   several dimensions, or clicks on the dashboard — **When** a table dialog opens, **Then** it lists
+   only that selection's rows, its totals and shares are the filtered selection's, and its header
+   shows the active filter chips.
+7. **Given** a table dialog and a click on one of its rows, **Then** the row's value is added to (or
+   removed from) the cross-filter, the dashboard and the table refresh **in place** (the dialog stays
+   open), and the selected rows are marked.
+8. **Given** the card whose dimension was clicked, **Then** its table keeps every value of that
+   dimension — like its chart — while the other cards' tables are narrowed by the filter.
 
 ### Edge Cases
 
@@ -237,6 +246,12 @@ ascending sort, CSV row count.
   the totals stay the selection's.
 - A direct report: the dialog pages the rows its BI-ready source allowed (row cap), never more.
 - A search with no match: the counter says 0 and the totals row stays (no subtotal row).
+- A cross-filter on a dimension the view does not group by: the table narrows without adding a
+  column for it; the chip still names it.
+- Several values of one dimension arrive as repeated `filter.<dim>` parameters; the table shows their
+  union, and removing one inside the dialog keeps the rest.
+- The dialog of the source card shows its dimension's other values but its totals are computed without
+  its own dimension's filter, exactly like its chart.
 
 ## Requirements *(mandatory)*
 
@@ -331,6 +346,13 @@ ascending sort, CSV row count.
   and the docs (AUTHORING/RENDERING + `es/`), help topic and starter PROMPT MUST describe it.
 - **FR-030**: the safety cap (50,000 rows) MUST be visible in the dialog, and a direct report MUST page
   what its BI-ready row cap allowed.
+- **FR-031**: a table dialog MUST reflect the active selection — the Filtros sheet, the period and every
+  cross-filter, including several values of one dimension and filters on several dimensions — in its
+  rows, totals, shares and header chips.
+- **FR-032**: pressing a row MUST add or remove that value from the cross-filter, keep the dialog open
+  and refresh it in place (the address keeps `?tabla=`/`?ampliar=`), marking the selected rows.
+- **FR-033**: the table of the card that owns the clicked dimension MUST keep every value of that
+  dimension, like its chart (feature 063b's source rule), while other cards' tables are filtered.
 
 ### Key Entities
 
@@ -345,8 +367,10 @@ ascending sort, CSV row count.
   full value kept as the tooltip.
 - **Report interactions**: `data_table_shares` beside `data_table` and `cross_filter`.
 - **Table payload (server)**: one page of the complete selection with `row_count`, `total`,
-  `previous_total`, `subtotal` while searching, `page`, `size`, `sort`, `dir`, `q`, and the view's
-  columns (with `additive`).
+  `previous_total`, `subtotal` while searching, `page`, `size`, `sort`, `dir`, `q`, the request's
+  `component` (the owning card) and the view's columns (with `additive`).
+- **Dialog request**: the dashboard's own selection query (`period`, `compare`, `filter.*`,
+  `source.*`) plus `table=1`, `view`/`view_index`, `component`, paging and search.
 - **Negative caption**: the summed figure of the negative categories and the opening direction
   (`asc`) of the table it opens; the component's `negatives` mode (`hide` or `list`).
 
@@ -382,6 +406,10 @@ ascending sort, CSV row count.
   CSV has 307 rows plus the totals row.
 - **SC-012**: the KPI numeral is never above 36 px on the dashboard and the same size in the three
   text sizes, and at 1280/1440/1920 px `242,75 mil USD` and `1.234.567,89 USD` stay on one line.
+- **SC-013**: with `marca = REVEEX` and two products selected by click, every table dialog lists only
+  that selection's rows, its totals match the KPI cards, the header shows the filter chips, and a
+  click on a third product inside the dialog adds it (`producto IN (a, b, c)`) while the dialog stays
+  open; the products card itself keeps all its products, with the selected ones marked.
 
 ## Assumptions
 
@@ -439,4 +467,11 @@ ascending sort, CSV row count.
   clickable only when the card offers «Ver como tabla»; otherwise it is plain text.
 - [specify] decision — the safety cap for one dialog selection is 50,000 rows; above it the dialog says
   so and the totals remain the selection's. A direct report pages what its BI-ready row cap returned.
+- [specify] decision — the dialog inherits the dashboard's own selection query instead of rebuilding
+  it: `period`, `compare`, `filter.*` and `source.*` are exactly what the charts receive, so "the same
+  filtered selection" is true by construction. The only new parameter is `component`, which lets the
+  engine apply feature 063b's source rule to the table.
+- [specify] decision — applying a cross-filter from inside the dialog keeps `?tabla=` and `?ampliar=`
+  in the address; the previous rewrite dropped them and closed the dialog, which the requirement
+  ("refreshes in place") rules out.
 - [specify] decision — XLSX stays out of scope for the reason recorded in feature 064.
