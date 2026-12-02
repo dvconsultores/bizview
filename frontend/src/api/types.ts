@@ -338,6 +338,8 @@ export interface ReportDefinition {
       better: "higher" | "lower";
       description?: string | null;
       description_en?: string;
+      /** Feature 067: a `sql` metric can be totalled and shared; a formula cannot. */
+      additive?: boolean;
     }
   >;
   dimensions: Record<string, { label: string; label_en?: string }>;
@@ -350,6 +352,8 @@ export interface ReportDefinition {
     cross_filter?: boolean;
     cross_filter_mode?: "add" | "replace";
     data_table?: boolean;
+    /** Feature 067: the share columns of «Ver como tabla» (default true). */
+    data_table_shares?: boolean;
   };
   pdf: boolean;
   /** Deprecated and ignored since 0.2.0: the narrative generator is gone. The key stays so
@@ -486,8 +490,11 @@ export type ReportView =
         previous: number | null;
         change: Change | null;
       }[];
-      /** Feature 064: the view's `limit` cut the rows; «Ver todas las filas» can ask for the rest. */
+      /** Feature 067: the engine's safety cap cut the list, or an in-memory payload still carries
+       * its old `limit` cut; the dialog normally shows the complete, paged selection. */
       truncated?: boolean;
+      /** Feature 067: how many rows the selection has when `truncated`; absent otherwise. */
+      row_count?: number;
     } & DerivedViewFacts)
   | ({
       type: "table";
@@ -505,7 +512,56 @@ export type ReportView =
       rows: Record<string, string | number | null>[];
       /** Feature 064: the view's `limit` cut the rows. */
       truncated?: boolean;
+      /** Feature 067: how many rows the selection has when `truncated`; absent otherwise. */
+      row_count?: number;
     } & DerivedViewFacts);
+
+/** Feature 067: one page of the full table dialog result (server-paged, never cut by `limit`). */
+export interface ReportTableColumn {
+  id: string;
+  label: string;
+  label_en?: string;
+  kind: "dimension" | "metric";
+  format?: MetricFormat;
+  additive?: boolean;
+}
+
+export interface ReportTablePayload {
+  selection?: ReportData["selection"];
+  filters?: Record<string, string[]>;
+  freshness?: ReportFreshness;
+  render_reference?: string;
+  table: {
+    type: "ranking" | "table";
+    id?: string;
+    title?: string | null;
+    title_en?: string;
+    metric?: string;
+    label?: string;
+    label_en?: string;
+    dimension?: string;
+    dimension_label?: string;
+    dimension_label_en?: string;
+    format?: MetricFormat;
+    secondary?: string;
+    secondary_label?: string;
+    secondary_label_en?: string;
+    secondary_format?: MetricFormat;
+    columns?: ReportTableColumn[];
+    rows: Record<string, string | number | null>[];
+    total: Record<string, number | null>;
+    previous_total?: Record<string, number | null>;
+    subtotal?: Record<string, number | null>;
+    /** Feature 067: the safety cap (50 000 rows) was reached; the web says so. */
+    truncated?: boolean;
+    row_count: number;
+    page: number;
+    size: number;
+    sort: string;
+    dir: SortDirection;
+    q: string;
+  };
+}
 
 export interface Range {
   from: string;
@@ -644,6 +700,9 @@ export interface WebComponent {
   top_n?: number;
   other_label?: string;
   other_label_en?: string;
+  /** Feature 067: what a pie/donut does with negative categories — `hide` (default) leaves them
+   * out of the legend and the caption names their net figure; `list` shows up to five. */
+  negatives?: "hide" | "list";
 
   // table
   columns?: string[];

@@ -1,9 +1,10 @@
 import { ArrowDownRight, ArrowUpRight, Banknote, Hash, Minus, Percent, Type } from "lucide-react";
 import type { ColorRole, KpiItem, ReportImageSet, TrendPoint } from "../../api/types";
-import { changeTone, formatChange, formatValue, formatValueCompact } from "../../lib/numbers";
+import { changeTone, compactPrecisionSteps, formatChange, formatValue } from "../../lib/numbers";
 import { localized } from "../../lib/labels";
 import { useT } from "../../i18n";
 import { Card } from "../Card";
+import { FitNumeral } from "../../lib/useFitText";
 import { Sparkline } from "./charts/Sparkline";
 import { ReportImage } from "./ReportImage";
 
@@ -71,8 +72,10 @@ export function KpiCard({
 }) {
   const t = useT();
   const Icon = ICONS[item.format] ?? Hash;
-  const display = formatValueCompact(item.value, item.format, currency);
+  // Feature 067: the numeral keeps one size rule in every text-size step; it shrinks to fit and
+  // only under the 22 px floor drops one precision step (`242,75 mil USD` → `242,8 mil USD`).
   const full = formatValue(item.value, item.format, currency);
+  const candidates = compactPrecisionSteps(item.value, item.format, currency);
 
   return (
     <Card className={`flex h-full w-full flex-col ${maximized ? "border-0 p-0 shadow-none" : "p-5"} ${className}`}
@@ -95,21 +98,23 @@ export function KpiCard({
         </span>
       </div>
 
-      {/* Feature 065: the numeral is a design-system token, not a per-card size. */}
-      <div
+      {/* Feature 065/067: the numeral is one design-system token in every step, never wrapped;
+          the fit keeps it inside the card and the full value in the tooltip. */}
+      <FitNumeral
+        texts={candidates}
         className={`mt-3 font-bold leading-tight tracking-tight text-ink ${maximized ? "" : "text-kpi-value"}`}
         style={maximized ? { fontSize: "clamp(44px, 6vw, 96px)" } : undefined}
-        title={full !== display ? full : undefined}
-        data-kpi-value=""
-      >
-        <span className="tabular-nums [overflow-wrap:anywhere]">{display}</span>
-      </div>
+        title={full}
+        label={full}
+        data={{ "data-kpi-value": "" }}
+      />
 
       {points && points.length > 0 ? (
         <Sparkline values={points.map((point) => point.value)} role={sparklineRole} className="mt-2" />
       ) : null}
 
-      {/* The row exists with and without a comparison: the cards in a row keep the same rhythm. */}
+      {/* The row exists with and without a comparison: the cards in a row keep the same rhythm.
+          Feature 067: the badge keeps its size and «antes …» wraps under it, never behind it. */}
       <div className={`kpi-compare mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 ${maximized ? "pt-4" : "pt-3"}`}
            style={{ minHeight: `calc(12px + ${DELTA_ROW})` }} data-kpi-delta-row="">
         {compared ? (

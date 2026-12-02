@@ -12,6 +12,7 @@ import { LayoutRenderer } from "./LayoutRenderer";
 import { RankingTable } from "./RankingTable";
 import { TrendChart } from "./TrendChart";
 import type { LayoutParamsWiring } from "./LayoutBlocks";
+import type { TableOpenOptions } from "../../lib/reportTable";
 import { cardCrossFilter, type CrossFilterState } from "./crossFilter";
 
 /** Feature 056: the id a default view card uses for `?ampliar=`; a layout uses the component id. */
@@ -25,8 +26,8 @@ interface CardProps {
   params?: LayoutParamsWiring;
   crossFilter?: CrossFilterState;
   onMaximize?: (id: string) => void;
-  /** Feature 064: opens a default card's rows as a table. */
-  onViewAsTable?: (id: string) => void;
+  /** Feature 064: opens a default card's rows as a table. Feature 067: ascending on request. */
+  onViewAsTable?: (id: string, options?: TableOpenOptions) => void;
   /** Feature 056b: this card is the one the dialog draws. */
   maximized?: boolean;
 }

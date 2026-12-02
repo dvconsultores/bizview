@@ -1012,13 +1012,21 @@ export const en: Catalogue = {
       noRows: "No rows match.",
       copy: "Copy",
       copied: "Copied",
-      fullRows: "View all rows",
       chart: "Chart",
       table: "Table",
       metricColumn: "Metric",
       valueColumn: "Value",
       periodColumn: "Period",
       totalColumn: "% of total",
+      // Feature 067: one share column per additive metric and the pinned totals row.
+      shareOfMetric: (label: string) => `% ${label}`,
+      total: "Total",
+      subtotalSearch: "Search subtotal",
+      capped: (max: number) => `Showing the first ${max} rows; the total is larger.`,
+      truncatedRows: (shown: number, total?: number) =>
+        total === undefined || total === null
+          ? `Showing ${shown} rows · the totals include every row`
+          : `Showing ${shown} of ${total} · the totals include every row`,
     },
   },
   // Feature 038: the card of a tile or block that could not render names the failing piece.
@@ -1060,6 +1068,10 @@ export const en: Catalogue = {
     problemsTitle: "Layout warnings",
     filtersNone: "No filters applied.",
     others: "others",
+    // Feature 067: negative categories are not drawn or listed by default; the caption says so and
+    // offers the table.
+    negativeCaption: (value: string) => `Includes net returns of ${value}; see the table`,
+    moreCategories: (n: number) => `and ${n} more`,
     totals: "Totals",
     sortBy: (label: string) => `Sort by ${label}`,
     shareOf: (label: string) => `% of ${label}`,

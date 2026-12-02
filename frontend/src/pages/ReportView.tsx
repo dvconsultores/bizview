@@ -8,6 +8,7 @@ import type {
   ReportData,
   ReportDefinition,
   ReportView as ViewPayload,
+  SortDirection as TableSort,
   TextSize,
   WebComponent,
 } from "../api/types";
@@ -26,6 +27,8 @@ import { cardTitle } from "../lib/cardTitle";
 import { CardDialog } from "../components/report/CardDialog";
 import { LayoutRenderer, componentView } from "../components/report/LayoutRenderer";
 import { CardDataTable } from "../components/report/CardDataTable";
+import { RemoteDataTable, type TableRemote } from "../components/report/RemoteDataTable";
+import { tableTarget, type TableOpenOptions } from "../lib/reportTable";
 import { downloadCardPng } from "../lib/cardPng";
 import type { LayoutParamsWiring } from "../components/report/LayoutBlocks";
 import { Spinner } from "../components/Spinner";
@@ -178,7 +181,10 @@ export function ReportView() {
 
   // Feature 064: `?tabla=<id>` opens a card's rows; with `?ampliar` it is the dialog's table mode.
   const tableId = tv ? null : params.get("tabla");
-  const openTable = useCallback((id: string) => {
+  // Feature 067: the negatives legend opens the table ascending; every other entry point descends.
+  const [tableDir, setTableDir] = useState<TableSort>("desc");
+  const openTable = useCallback((id: string, options?: TableOpenOptions) => {
+    setTableDir(options?.dir === "asc" ? "asc" : "desc");
     const next = new URLSearchParams(params);
     next.set("tabla", id);
     // A history entry, so Back closes the table like Esc.
@@ -586,16 +592,21 @@ export function ReportView() {
     () => (tableId && !maximizedId && data && def ? tableEntry(tableId, data, def, crossFilter) : null),
     [tableId, maximizedId, data, def, crossFilter],
   );
-  const fetchFullView = useCallback(async (id: string): Promise<ViewPayload | null> => {
+  /** Feature 067: the paged table source of a `?tabla=` id, when the view is a ranking or a table. */
+  const tableRemote = useCallback((wanted: string): TableRemote | null => {
+    if (!def || !data) return null;
+    const target = tableTarget(wanted, data, def);
     const q = queryRef.current;
-    if (q === null) return null;
-    const payload = await api.get<ReportData>(
-      `/api/reports/${encodeURIComponent(id)}/data${q}${q.includes("?") ? "&" : "?"}full=1`,
-    );
-    if (id.startsWith(VIEW_CARD_PREFIX)) return payload.views[Number(id.slice(VIEW_CARD_PREFIX.length))] ?? null;
-    const component = (def?.layout?.web?.components ?? []).find((entry) => entry.id === id);
-    return component?.view ? payload.views.find((view) => view.id === component.view) ?? null : null;
-  }, [id, def]);
+    if (!target || q === null) return null;
+    return {
+      base: `/api/reports/${encodeURIComponent(def.id)}/data`,
+      query: q,
+      view: target.view,
+      viewIndex: target.viewIndex,
+      component: target.component,
+      initialDir: tableDir,
+    };
+  }, [data, def, tableDir]);
 
   if (!def) {
     return (
@@ -819,7 +830,7 @@ export function ReportView() {
           onClose={closeMaximized}
           tableOpen={tableId === maximizedId}
           onToggleTable={setMaximizedMode}
-          fetchFull={fetchFullView}
+          tableRemote={tableRemote}
           textSize={textSize.value}
         />
       ) : null}
@@ -837,20 +848,28 @@ export function ReportView() {
           filters={Object.entries(data!.filters ?? {})
             .flatMap(([field, values]) => values.map((value) => `${field}: ${value}`))}
         >
-          <CardDataTable
-            view={tableCard.view}
-            options={{
-              component: tableCard.component,
-              def: def!,
-              filters: crossFilter?.filters,
-              trend: (metric) => data!.views.find(
-                (view): view is Extract<ViewPayload, { type: "trend" }> =>
-                  view.type === "trend" && view.metric === metric),
-            }}
-            currency={def!.currency}
-            crossFilter={cardCrossFilter(crossFilter, tableId)}
-            fetchFull={() => fetchFullView(tableId)}
-          />
+          {tableRemote(tableId) ? (
+            <RemoteDataTable
+              remote={tableRemote(tableId)!}
+              options={{ component: tableCard.component, def: def!, shares: undefined }}
+              currency={def!.currency}
+              crossFilter={cardCrossFilter(crossFilter, tableId)}
+            />
+          ) : (
+            <CardDataTable
+              view={tableCard.view}
+              options={{
+                component: tableCard.component,
+                def: def!,
+                filters: crossFilter?.filters,
+                trend: (metric) => data!.views.find(
+                  (view): view is Extract<ViewPayload, { type: "trend" }> =>
+                    view.type === "trend" && view.metric === metric),
+              }}
+              currency={def!.currency}
+              crossFilter={cardCrossFilter(crossFilter, tableId)}
+              />
+          )}
         </CardDialog>
       ) : null}
 
@@ -1020,7 +1039,7 @@ function tableEntry(
  * arrows walk the dashboard's cards; the CSV is the view's own export; the PNG is the drawing.
  */
 function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize, onClose,
-                        tableOpen, onToggleTable, fetchFull, textSize }: {
+                        tableOpen, onToggleTable, tableRemote, textSize }: {
   id: string;
   data: ReportData;
   def: ReportDefinition;
@@ -1031,7 +1050,8 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
   onClose: () => void;
   tableOpen: boolean;
   onToggleTable: (mode: "chart" | "table") => void;
-  fetchFull: (id: string) => Promise<ViewPayload | null>;
+  /** Feature 067: the paged table source of a ranking/table view (`null` keeps feature 064's). */
+  tableRemote: (id: string) => TableRemote | null;
   textSize?: TextSize;
 }) {
   const t = useT();
@@ -1050,6 +1070,7 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
   const position = cards.indexOf(id);
   const view = maximizedView(id, data, def);
   const tablePayload = tableOpen ? tableEntry(id, data, def, crossFilter)?.view ?? view : view;
+  const remote = tableOpen ? tableRemote(id) : null;
   const table = view ? viewCsvTable(view) : null;
   // Feature 063b: a click inside the dialog credits the card it is showing.
   const scopedCrossFilter = cardCrossFilter(crossFilter, id);
@@ -1090,7 +1111,10 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
       {/* Feature 056b: the frame is the height the chart measures, and the card is told it is the
           dialog's: one card across the whole width, no own title, no menu. */}
       <div ref={frame} className="flex h-full min-h-0 flex-col">
-        {tableOpen && tablePayload ? (
+        {tableOpen && remote ? (
+          <RemoteDataTable remote={remote} options={{ component, def }}
+                           currency={def.currency} crossFilter={scopedCrossFilter} />
+        ) : tableOpen && tablePayload ? (
           <CardDataTable
             view={tablePayload}
             options={{
@@ -1103,7 +1127,6 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
             }}
             currency={def.currency}
             crossFilter={scopedCrossFilter}
-            fetchFull={() => fetchFull(id)}
           />
         ) : byView ? (
           <SingleView index={index} data={data} def={def} csvBase={csvBase} params={params}

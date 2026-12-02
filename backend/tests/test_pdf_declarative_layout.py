@@ -450,12 +450,12 @@ def test_definition_json_resolves_the_interactions(monkeypatch):
     definition = _definition([_header_block()])
     out = engine.definition_json(_context(definition))
     assert out["interactions"] == {"cross_filter": True, "cross_filter_mode": "add",
-                                   "data_table": True}
+                                   "data_table": True, "data_table_shares": True}
     definition["interactions"] = {"cross_filter": False, "cross_filter_mode": "replace",
                                   "data_table": False}
     out = engine.definition_json(_context(definition))
     assert out["interactions"] == {"cross_filter": False, "cross_filter_mode": "replace",
-                                   "data_table": False}
+                                   "data_table": False, "data_table_shares": True}
     # An unknown mode falls back to the documented default instead of reaching the client.
     definition["interactions"] = {"cross_filter_mode": "sumar"}
     assert engine.definition_json(_context(definition))["interactions"]["cross_filter_mode"] == "add"

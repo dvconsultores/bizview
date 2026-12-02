@@ -67,3 +67,10 @@ def test_guide_exposes_descriptions():
     fragment = authoring.guide(FRAGMENT_TOPIC)
     assert isinstance(fragment["fragment"]["description"], str)
     assert "queries/" in fragment["fragment"]["description"]
+
+
+def test_pie_accepts_the_negatives_mode():
+    """Feature 067: one component key decides what the legend does with negative categories."""
+    props = SCHEMAS["report"].schema["$defs"]["web_component"]["properties"]
+    assert props["negatives"]["enum"] == ["hide", "list"]
+    assert props["negatives"]["default"] == "hide"

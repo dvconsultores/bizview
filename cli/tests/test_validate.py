@@ -680,3 +680,16 @@ def test_cross_filter_mode_is_a_closed_enum(ws):
     assert issues, [str(i) for i in validate(ws).issues]
     assert issues[0].code == "schema_error"
     assert "add" in issues[0].message and "replace" in issues[0].message
+
+
+def test_data_table_shares_is_a_boolean(ws):
+    """Feature 067: `interactions.data_table_shares` turns the dialog's share columns off."""
+    path = ws / "reports/resumen/report.yaml"
+    report = path.read_text()
+    path.write_text(report + "\ninteractions: {data_table_shares: false}\n")
+    assert validate(ws).ok, [str(i) for i in validate(ws).issues]
+
+    path.write_text(report + '\ninteractions: {data_table_shares: "no"}\n')
+    issues = [i for i in validate(ws).issues if i.path == "/interactions/data_table_shares"]
+    assert issues, [str(i) for i in validate(ws).issues]
+    assert issues[0].code == "schema_error"

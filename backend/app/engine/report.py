@@ -17,6 +17,7 @@ import json
 import logging
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -583,9 +584,35 @@ def view_trend(ctx: Context, view: dict, sel: periods.Selection, filters: dict, 
             point["previous"] = prev.get(b)
             point["previous_bucket"] = b.isoformat()
     m = ctx.metrics[mid]
-    return {"type": "trend", **_view_id(view), "metric": mid, "label": m["label"],
-            **_en(m, "label"),
-            "format": m.get("format", "number"), "grain": grain, "points": points}
+    out = {"type": "trend", **_view_id(view), "metric": mid, "label": m["label"],
+           **_en(m, "label"),
+           "format": m.get("format", "number"), "grain": grain, "points": points}
+    # Feature 067: the trend dialog prints a totals row for an additive metric; the total is the
+    # selection's aggregate, never the sum of the drawn buckets. A formula metric has no row.
+    if "sql" in m:
+        total = aggregate(ctx, [mid], sel.current, filters, tz, session=session)[0]
+        out["total"] = {mid: total.get(mid)}
+    return out
+
+
+def count_rows(ctx: Context, r: periods.Range, filters: dict, tz: str,
+               group: list[tuple[str, sql.Composable]], *, session=None) -> int:
+    """Feature 067: how many rows the selection has for a view's grouping.
+
+    Only a truncated list asks: the caption says «Mostrando 25 de 143», and 143 is the selection,
+    not `limit + 1`. The aggregate runs in the same read-only session as the view's own query.
+    """
+    if not group:
+        return 0
+    stmt = sql.SQL("SELECT count(*) FROM (SELECT 1 FROM {} WHERE {} GROUP BY {}) AS selection") \
+        .format(_from(ctx), _where(ctx, r, filters),
+                sql.SQL(", ").join(expr for _, expr in group))
+    if session is not None:
+        rows = session.query(stmt, tz)
+    else:
+        with ctx.runner.session() as s:
+            rows = s.query(stmt, tz)
+    return int(rows[0][0]) if rows else 0
 
 
 def _en(src: dict, *fields: str) -> dict:
@@ -674,6 +701,9 @@ def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict
                     "secondary_format": sm.get("format", "number")})
     if sel.previous:
         out["previous_total"] = {x: (previous_total or {}).get(x) for x in mids}
+    # Feature 067: the truncation caption needs the selection's size, not the drawn rows.
+    if truncated and not full:
+        out["row_count"] = count_rows(ctx, sel.current, filters, tz, group, session=session)
     return out
 
 
@@ -714,6 +744,356 @@ def view_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, 
     if sel.previous:
         previous = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
         out["previous_total"] = {m: previous.get(m) for m in mids}
+    if truncated and not full:
+        out["row_count"] = count_rows(ctx, sel.current, filters, tz, group, session=session)
+    return out
+
+
+# --- Feature 067: the table dialog asks for the full result, paged here ---------------------------
+#
+# The dialog must not inherit the chart's cut (`limit`, `top_n`) and must show the selection's row
+# count with sorting and search over every one of them. The engine computes the view's whole
+# selection, orders and searches it here, and returns one page plus the count and the grand totals.
+# Above 50,000 rows the result is capped (and flagged), so one dimension with a million values
+# cannot exhaust the process; the web says so.
+
+TABLE_MAX_ROWS = 50_000
+TABLE_DEFAULT_SIZE = 50
+TABLE_MAX_SIZE = 500
+
+
+def _fold(value) -> str:
+    """Case- and accent-insensitive text, so searching «marca» finds «Márca»."""
+    text = "" if value is None else str(value)
+    return unicodedata.normalize("NFD", text).encode("ascii", "ignore").decode().casefold()
+
+
+def table_view(ctx: Context, pairs: Iterable[tuple[str, str]]) -> dict:
+    """The declared view a `table=1` request names: `view` by id, or `view_index` by position."""
+    views = [v for v in (ctx.definition.get("views") or []) if isinstance(v, dict)]
+    params = list(pairs)
+    wanted = next((value for key, value in params if key == "view"), None)
+    index = next((value for key, value in params if key == "view_index"), None)
+    view = None
+    if wanted is not None:
+        view = next((v for v in views if v.get("id") == wanted), None)
+    elif index is not None:
+        try:
+            view = views[int(index)]
+        except (TypeError, ValueError, IndexError):
+            view = None
+    if view is None or view.get("type") not in ("ranking", "table"):
+        raise ReportError(M("report.table_view_missing"), 422, "bad_request")
+    return view
+
+
+def table_query(pairs: Iterable[tuple[str, str]]) -> tuple[int, int, str | None, str, str]:
+    """`(page, size, sort, dir, q)` of one dialog request, with the documented defaults."""
+    params = list(pairs)
+
+    def one(name: str) -> str | None:
+        return next((value for key, value in params if key == name), None)
+
+    try:
+        page = max(1, int(one("page") or 1))
+        size = int(one("size") or TABLE_DEFAULT_SIZE)
+    except ValueError:
+        raise ReportError(M("report.table_page_invalid"), 422, "bad_request") from None
+    size = min(TABLE_MAX_SIZE, max(1, size))
+    direction = "asc" if (one("dir") or "").lower() == "asc" else "desc"
+    return page, size, one("sort") or None, direction, (one("q") or "").strip()
+
+
+def _ordered(entries: list[dict], value_of, direction: str) -> list[dict]:
+    """Stable order with nulls and blanks always last, whichever way the column runs."""
+    present: list[tuple[object, dict]] = []
+    missing: list[dict] = []
+    for entry in entries:
+        value = value_of(entry)
+        if value is None or value == "":
+            missing.append(entry)
+        else:
+            present.append((value, entry))
+    try:
+        present.sort(key=lambda item: item[0], reverse=direction == "desc")
+    except TypeError:   # a mixed column: compare as text rather than fail the request
+        present.sort(key=lambda item: str(item[0]), reverse=direction == "desc")
+    return [entry for _, entry in present] + missing
+
+
+def _sort_metric(ctx: Context, name: str | None, mids: list[str]) -> str:
+    """Map a column id (`m`, `__share_m`, `pct_m`) to the metric a share runs on."""
+    if not name:
+        return mids[0]
+    for prefix in ("__share_", "pct_"):
+        if name.startswith(prefix) and name[len(prefix):] in mids:
+            return name[len(prefix):]
+    return name if name in mids else mids[0]
+
+
+def _subtotal(ctx: Context, mids: list[str], rows: list[dict]) -> dict[str, float | None]:
+    """The subtotal of the rows a search matched: sums for `sql` metrics, formulas over the sums."""
+    sums: dict[str, float | None] = {}
+    for metric in mids:
+        if "sql" not in ctx.metrics[metric]:
+            continue
+        values = [row.get(metric) for row in rows]
+        values = [value for value in values if isinstance(value, (int, float))]
+        sums[metric] = sum(values) if values else None
+    out: dict[str, float | None] = {}
+    for metric in mids:
+        if "sql" in ctx.metrics[metric]:
+            out[metric] = sums.get(metric)
+            continue
+        try:
+            out[metric] = evaluate(ctx, metric,
+                                   {dep: sums.get(dep) for dep in sql_metrics(ctx, [metric])})
+        except (TypeError, ZeroDivisionError):
+            out[metric] = None
+    return out
+
+
+def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
+                    *, page: int, size: int, sort: str | None, direction: str, q: str,
+                    session=None) -> dict:
+    mids = _ranking_metrics(view)
+    mid = mids[0]
+    secondary = mids[1] if len(mids) > 1 else None
+    did = view["dimension"]
+    keyed = bool(ctx.dimensions[did].get("key"))
+    group = [("key", _dim(ctx, did))]
+    if keyed:
+        group.append(("filter_key", _filter_expr(ctx, did)))
+    rows = aggregate(ctx, mids, sel.current, filters, tz, group=group, order_metric=mid,
+                     limit=TABLE_MAX_ROWS + 1, session=session)
+    truncated = len(rows) > TABLE_MAX_ROWS
+    rows = rows[:TABLE_MAX_ROWS]
+    total = aggregate(ctx, mids, sel.current, filters, tz, session=session)[0]
+    previous_total = (aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
+                      if sel.previous else None)
+    entries = [{"key": _json_key(row["key"]),
+                **({"filter": _json_key(row["filter_key"])} if keyed else {}),
+                "row": row} for row in rows]
+    needle = _fold(q) if q else ""
+    if needle:
+        entries = [entry for entry in entries
+                   if needle in _fold(entry["key"])
+                   or (keyed and needle in _fold(entry.get("filter")))]
+    sort_id = sort or mid
+
+    def value_of(entry: dict):
+        row = entry["row"]
+        if sort_id in ("key", did, "dimension"):
+            return entry["key"]
+        if sort_id in mids:
+            return row.get(sort_id)
+        for prefix in ("__share_", "pct_"):
+            if sort_id.startswith(prefix) and sort_id[len(prefix):] in mids:
+                metric = sort_id[len(prefix):]
+                return _share(row.get(metric), total.get(metric))
+        return None
+
+    ordered = _ordered(entries, value_of, direction)
+    row_count = len(ordered)
+    page_rows = ordered[(page - 1) * size: page * size]
+    prev: dict = {}
+    if sel.previous and page_rows:
+        prev = {row["key"]: row for row in aggregate(
+            ctx, mids, sel.previous, filters, tz, group=group,
+            keys=[entry["key"] for entry in page_rows], session=session)}
+    items = [{"key": entry["key"],
+              **({"filter": entry["filter"]} if keyed else {}),
+              "value": entry["row"].get(mid),
+              "share": _share(entry["row"].get(mid), total.get(mid)),
+              **({"secondary_value": entry["row"].get(secondary),
+                  "secondary_share": _share(entry["row"].get(secondary), total.get(secondary))}
+                 if secondary else {}),
+              "previous": prev.get(entry["key"], {}).get(mid) if sel.previous else None,
+              "change": periods.change(entry["row"].get(mid), prev.get(entry["key"], {}).get(mid))
+              if sel.previous else None}
+             for entry in page_rows]
+    m = ctx.metrics[mid]
+    dim = ctx.dimensions[did]
+    if view.get("title"):
+        title_en = _en(view, "title").get("title_en")
+    else:
+        title_en = f"{m.get('label_en') or m['label']} by {dim.get('label_en') or dim['label']}"
+    out: dict = {"type": "ranking", **_view_id(view), "metric": mid, "dimension": did,
+                 "title": view.get("title") or f"{m['label']} por {dim['label']}",
+                 **({"title_en": title_en} if title_en else {}),
+                 "label": m["label"], **_en(m, "label"),
+                 "dimension_label": dim["label"],
+                 **{f"dimension_{k}": v for k, v in _en(dim, "label").items()},
+                 "format": m.get("format", "number"), "items": items,
+                 "total": {x: total.get(x) for x in mids},
+                 "row_count": row_count, "page": page, "size": size,
+                 "sort": sort_id, "dir": direction, "q": q}
+    if secondary:
+        sm = ctx.metrics[secondary]
+        out.update({"secondary": secondary, "secondary_label": sm["label"],
+                    **{f"secondary_{k}": v for k, v in _en(sm, "label").items()},
+                    "secondary_format": sm.get("format", "number")})
+    if sel.previous:
+        out["previous_total"] = {x: (previous_total or {}).get(x) for x in mids}
+    if needle:
+        out["subtotal"] = _subtotal(ctx, mids, [entry["row"] for entry in entries])
+    if truncated:
+        out["truncated"] = True
+    return out
+
+
+def _dialog_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
+                  *, page: int, size: int, sort: str | None, direction: str, q: str,
+                  session=None) -> dict:
+    mids = _view_metrics(view)
+    dims = list(view["dimensions"])
+    keyed = [d for d in dims if ctx.dimensions[d].get("key")]
+    group = [(d, _dim(ctx, d)) for d in dims]
+    group += [(f"__key_{d}", _filter_expr(ctx, d)) for d in keyed]
+    rows = aggregate(ctx, mids, sel.current, filters, tz, group=group, order_metric=mids[0],
+                     limit=TABLE_MAX_ROWS + 1, session=session)
+    truncated = len(rows) > TABLE_MAX_ROWS
+    rows = rows[:TABLE_MAX_ROWS]
+    total = aggregate(ctx, mids, sel.current, filters, tz, session=session)[0]
+    entries = [{"row": row} for row in rows]
+    needle = _fold(q) if q else ""
+    if needle:
+        entries = [entry for entry in entries
+                   if any(needle in _fold(entry["row"].get(d)) for d in dims)
+                   or any(needle in _fold(entry["row"].get(f"__key_{d}")) for d in keyed)]
+    sort_id = sort or mids[0]
+
+    def value_of(entry: dict):
+        row = entry["row"]
+        if sort_id in dims or sort_id in mids:
+            return row.get(sort_id)
+        for prefix in ("__share_", "pct_"):
+            if sort_id.startswith(prefix):
+                metric = sort_id[len(prefix):]
+                if metric in mids:
+                    return _share(row.get(metric), total.get(metric))
+        return None
+
+    ordered = _ordered(entries, value_of, direction)
+    row_count = len(ordered)
+    page_rows = [entry["row"] for entry in ordered[(page - 1) * size: page * size]]
+    columns = ([{"id": d, "label": ctx.dimensions[d]["label"],
+                 **_en(ctx.dimensions[d], "label"), "kind": "dimension"}
+                for d in dims]
+               + [{"id": m, "label": ctx.metrics[m]["label"],
+                   **_en(ctx.metrics[m], "label"), "kind": "metric",
+                   "format": ctx.metrics[m].get("format", "number"),
+                   "additive": "sql" in ctx.metrics[m]} for m in mids])
+    out: dict = {"type": "table", **_view_id(view), "title": view.get("title"),
+                 **_en(view, "title"), "columns": columns,
+                 "total": {m: total.get(m) for m in mids},
+                 "rows": [{**{k: _json_key(v) if k in dims else v
+                              for k, v in row.items() if not k.startswith("__key_")},
+                           **{f"__key_{d}": _json_key(row[f"__key_{d}"]) for d in keyed}}
+                          for row in page_rows],
+                 "row_count": row_count, "page": page, "size": size,
+                 "sort": sort_id, "dir": direction, "q": q}
+    if sel.previous:
+        previous = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
+        out["previous_total"] = {m: previous.get(m) for m in mids}
+    if needle:
+        out["subtotal"] = _subtotal(ctx, mids, [entry["row"] for entry in entries])
+    if truncated:
+        out["truncated"] = True
+    return out
+
+
+def dialog_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
+                 *, page: int = 1, size: int = TABLE_DEFAULT_SIZE, sort: str | None = None,
+                 direction: str = "desc", q: str = "", session=None) -> dict:
+    """One page of a `ranking`/`table` view's complete result (feature 067)."""
+    if view.get("type") == "ranking":
+        return _dialog_ranking(ctx, view, sel, filters, tz, page=page, size=size, sort=sort,
+                               direction=direction, q=q, session=session)
+    return _dialog_table(ctx, view, sel, filters, tz, page=page, size=size, sort=sort,
+                         direction=direction, q=q, session=session)
+
+
+def dialog_table_from_payload(ctx: Context, payload: dict, view: dict, *,
+                              page: int = 1, size: int = TABLE_DEFAULT_SIZE,
+                              sort: str | None = None, direction: str = "desc",
+                              q: str = "") -> dict:
+    """The same paged shape over a view already built (the direct-read exception path).
+
+    A BI-ready source declares its own row cap; the dialog pages the rows the engine could read and
+    never pretends to have more than that (`row_count` is what it has).
+    """
+    views = payload.get("views") or []
+    built = None
+    if view.get("id") is not None:
+        built = next((entry for entry in views if entry.get("id") == view.get("id")), None)
+    if built is None:
+        index = next((i for i, entry in enumerate(ctx.definition.get("views") or [])
+                      if entry is view), 0)
+        built = views[index] if 0 <= index < len(views) else None
+    if built is None:
+        raise ReportError(M("report.table_view_missing"), 422, "bad_request")
+    needle = _fold(q) if q else ""
+    if built.get("type") == "ranking":
+        mids = [built["metric"]] + ([built["secondary"]] if built.get("secondary") else [])
+        entries = [{"key": item.get("key"), "item": item,
+                    "row": {m: (item.get("value") if m == built["metric"]
+                                else item.get("secondary_value")) for m in mids}}
+                   for item in built.get("items") or []]
+        if needle:
+            entries = [entry for entry in entries if needle in _fold(entry["key"])
+                       or needle in _fold(entry["item"].get("filter"))]
+        sort_id = sort or built["metric"]
+        metric = _sort_metric(ctx, sort_id, mids)
+        total = built.get("total") or {}
+
+        def value_of(entry: dict):
+            row = entry["row"]
+            if sort_id in ("key", "dimension") or sort_id == built.get("dimension"):
+                return entry["key"]
+            if sort_id.startswith(("__share_", "pct_")):
+                return _share(row.get(metric), total.get(metric))
+            return row.get(metric)
+
+        ordered = _ordered(entries, value_of, direction)
+        row_count = len(ordered)
+        out = {k: v for k, v in built.items() if k != "items"}
+        page_items = ordered[(page - 1) * size: page * size]
+        out.update({"items": [dict(entry["item"]) for entry in page_items],
+                    "row_count": row_count, "page": page, "size": size,
+                    "sort": sort_id, "dir": direction, "q": q})
+        if needle:
+            out["subtotal"] = _subtotal(ctx, mids, [entry["row"] for entry in entries])
+        return out
+    columns = built.get("columns") or []
+    mids = [column["id"] for column in columns if column.get("kind") == "metric"]
+    dims = [column["id"] for column in columns if column.get("kind") == "dimension"]
+    entries = [{"row": row} for row in built.get("rows") or []]
+    if needle:
+        entries = [entry for entry in entries
+                   if any(needle in _fold(entry["row"].get(d)) for d in dims)
+                   or any(needle in _fold(entry["row"].get(f"__key_{d}")) for d in dims)]
+    sort_id = sort or (mids[0] if mids else "")
+    total = built.get("total") or {}
+
+    def value_of(entry: dict):
+        row = entry["row"]
+        if sort_id in dims or sort_id in mids:
+            return row.get(sort_id)
+        for prefix in ("__share_", "pct_"):
+            if sort_id.startswith(prefix) and sort_id[len(prefix):] in mids:
+                metric = sort_id[len(prefix):]
+                return _share(row.get(metric), total.get(metric))
+        return None
+
+    ordered = _ordered(entries, value_of, direction)
+    row_count = len(ordered)
+    out = {k: v for k, v in built.items() if k != "rows"}
+    out.update({"rows": [entry["row"] for entry in ordered[(page - 1) * size: page * size]],
+                "row_count": row_count, "page": page, "size": size,
+                "sort": sort_id, "dir": direction, "q": q})
+    if needle:
+        out["subtotal"] = _subtotal(ctx, mids, [entry["row"] for entry in entries])
     return out
 
 
@@ -1085,8 +1465,11 @@ def definition_json(ctx: Context, *, assets_base: str | None = None,
         "id": ctx.report_id, "title": d["title"], "description": d.get("description", ""),
         **_en(d, "title", "description"),
         "icon": d.get("icon"), "currency": currency(ctx),
+        # Feature 067: `additive` lets the web put a share column after a metric the engine can
+        # total; a formula metric is recomputed over the totals and gets no share column.
         "metrics": {k: {"label": m["label"], "format": m.get("format", "number"),
                         "better": m.get("better", "higher"),
+                        "additive": "sql" in m,
                         "description": m.get("description"),
                         **_en(m, "label", "description")}
                     for k, m in d["metrics"].items()},
@@ -1103,6 +1486,7 @@ def definition_json(ctx: Context, *, assets_base: str | None = None,
             "cross_filter_mode": ("replace"
                                  if interactions.get("cross_filter_mode") == "replace" else "add"),
             "data_table": interactions.get("data_table") is not False,
+            "data_table_shares": interactions.get("data_table_shares") is not False,
         },
         "pdf": bool(pdf_cfg.get("enabled", True)),
         "pdf_layout": {"orientation": (

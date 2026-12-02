@@ -19,7 +19,8 @@ export function ChartCard({
 }: {
   title: string;
   legend?: ReactNode;
-  caption?: string;
+  /** Feature 067: the caption may carry the «ver la tabla» button, so it is a node. */
+  caption?: ReactNode;
   /** Feature 030 (FR-004): the data the chart draws; a change replays a ≤300 ms fade so a filter
    * update is visible without morphing geometry. `prefers-reduced-motion` removes it. */
   signature?: string;

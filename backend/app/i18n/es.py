@@ -100,6 +100,8 @@ MESSAGES: dict[str, str] = {
     "report.unsupported_formula": "Fórmula no soportada.",
     "report.no_rows": "La consulta no devolvió filas.",
     "report.period_not_allowed": "Período no permitido para este reporte.",
+    "report.table_view_missing": "La tabla del diálogo necesita una vista de tipo ranking o table.",
+    "report.table_page_invalid": "La página de la tabla no es válida.",
     "report.compare_not_allowed": "Comparación no permitida para este reporte.",
     "report.invalid_dates": "Fechas inválidas (use AAAA-MM-DD).",
     "report.too_many_filter_values": "Demasiados valores en el filtro {label} (máximo {max}).",

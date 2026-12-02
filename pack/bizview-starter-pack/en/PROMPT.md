@@ -96,6 +96,17 @@ windowed dataset filters with `:window_start` and `:window_end` and declares bot
 - **View as table (064)**: every card offers its rows with search, sort, copy and CSV, and
   `?tabla=<id>` opens that table. It is on by default; `interactions: {data_table: false}` turns it
   off and `data_table: false` hides it on one component.
+- **Shares and totals in «View as table» (067)**: every table of a `ranking` or `table` view shows,
+  for each additive metric of the view, its value and its share (`% Units`, `% Net sales`) over the
+  filtered period's total — never over the visible rows — plus a pinned `Total` row with the grand
+  totals and `100 %` in every share column, and the caption
+  `Mostrando 25 de 143 · los totales incluyen todas las filas` when the list is cut. The columns are on
+  by default and need no YAML; `interactions: {data_table_shares: false}` turns them off for the whole
+  report and keeps the totals row. A `formula` metric has no share column. The table always asks for
+  the complete result of the view (ignoring `limit`/`top_n`), pages 50 at a time and searches and
+  sorts over every row; a donut or pie neither draws nor lists negative categories (the caption
+  names their net figure and opens the table), and `negatives: hide|list` decides whether up to five
+  are listed.
 - A direct report (no integration) declares `direct: {source, tables: {alias: schema.object}}`
   instead of `uses`, plus `date` and, when needed, `joins`. The short form of `tables` only works on
   a BI-ready source.

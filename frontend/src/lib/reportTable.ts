@@ -1,4 +1,4 @@
-import type { ReportData, ReportDefinition } from "../api/types";
+import type { ReportData, ReportDefinition, WebComponent } from "../api/types";
 import { componentView } from "../components/report/LayoutRenderer";
 import { VIEW_CARD_PREFIX } from "../components/report/ReportViews";
 import { cardTitle } from "./cardTitle";
@@ -28,5 +28,57 @@ export function tableEntry(id: string, data: ReportData, report: ReportDefinitio
     view: componentView(component, base, data),
     component,
     title: cardTitle(report, id, base as { title?: string }) ?? localized(report, "title"),
+  };
+}
+
+/** Feature 067: how a `?tabla=` id names a view to the engine's paged table payload. */
+export interface TableTarget {
+  view?: string;
+  viewIndex?: number;
+  component?: WebComponent;
+  type: "ranking" | "table";
+  title: string;
+}
+
+/** Feature 067: the dialog opens descending by default; the negatives legend asks for ascending. */
+export interface TableOpenOptions {
+  dir?: "asc" | "desc";
+}
+
+/**
+ * Feature 067: the view id (or its position) a component or a default card binds, so the table
+ * dialog can ask the engine for the complete, paged result. `null` when there is no such view —
+ * a KPI or a trend keeps the in-memory table of feature 064.
+ */
+export function tableTarget(
+  id: string,
+  data: ReportData,
+  report: ReportDefinition,
+): TableTarget | null {
+  const views = report.views ?? [];
+  const prefix = (view: ReportData["views"][number]): "ranking" | "table" | null =>
+    view.type === "ranking" || view.type === "table" ? view.type : null;
+  if (id.startsWith(VIEW_CARD_PREFIX)) {
+    const index = Number(id.slice(VIEW_CARD_PREFIX.length));
+    const view = data.views[index];
+    const type = view ? prefix(view) : null;
+    if (!view || !type || view.error || view.empty) return null;
+    const title = ("title" in view && localized(view as { title?: string }, "title"))
+      || (view.type === "ranking" ? localized(view, "label") : undefined)
+      || localized(report, "title");
+    return { view: view.id, viewIndex: index, type, title };
+  }
+  const component = (report.layout?.web?.components ?? []).find((entry) => entry.id === id);
+  if (!component?.view) return null;
+  const view = data.views.find((entry) => entry.id === component.view);
+  const type = view ? prefix(view) : null;
+  if (!view || !type) return null;
+  const viewIndex = views.findIndex((entry) => entry.id === component.view);
+  return {
+    view: component.view,
+    viewIndex: viewIndex >= 0 ? viewIndex : undefined,
+    component,
+    type,
+    title: cardTitle(report, id) ?? localized(report, "title"),
   };
 }

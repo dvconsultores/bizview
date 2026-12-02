@@ -110,6 +110,8 @@ MESSAGES: dict[str, str] = {
     "report.unsupported_formula": "Unsupported formula.",
     "report.no_rows": "The query returned no rows.",
     "report.period_not_allowed": "Period not allowed for this report.",
+    "report.table_view_missing": "The dialog's table needs a ranking or table view.",
+    "report.table_page_invalid": "The table's page is not valid.",
     "report.compare_not_allowed": "Comparison not allowed for this report.",
     "report.invalid_dates": "Invalid dates (use YYYY-MM-DD).",
     "report.too_many_filter_values": "Too many values in filter {label} (maximum {max}).",

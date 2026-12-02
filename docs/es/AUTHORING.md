@@ -369,6 +369,62 @@ layout:
       - {id: detalle, type: table, view: detalle, shares: true, totals: true}
 ```
 
+## Participaciones y totales en toda tabla (feature 067)
+
+**Ver como tabla** muestra, para una vista `ranking` o `table` dibujada por cualquier componente
+(donut, pie, bar, ranking, tabla, asset), la columna o columnas de dimensión, luego **cada métrica
+aditiva de la vista** con su columna de valor seguida de su columna de participación (`% Unidades`,
+`% Ventas netas`), y después `Anterior` y `Variación` de la métrica principal del componente cuando
+corre una comparación. Cada participación divide por el `total` de la vista — la selección filtrada,
+el mismo denominador que usa el gráfico — nunca por las filas listadas. La **fila de totales** está
+siempre, fija al pie: `Total`, el total general de cada métrica aditiva y `100 %` en cada columna de
+participación. Una métrica `formula` no lleva columna de participación y su celda de totales muestra
+el total recalculado sobre los totales (o `—` cuando no se puede derivar).
+
+El diálogo no hereda el `limit` del gráfico (feature 067): pide al motor el resultado **completo** de la
+vista para el período y los filtros, muestra el contador como el tamaño de la selección («307 filas») y
+lo pagina de 50 en 50. Cada columna ordena (también las de participación) y la búsqueda corre en el
+servidor, así que una fila de la página 6 se encuentra igual que una de la 1; Copiar y el CSV exportan
+todas las filas y la fila de totales, nunca solo la página visible. El gráfico puede conservar un
+`limit` pequeño: la tabla no necesita YAML para estar completa. Las tablas de KPI y de tendencia
+mantienen el comportamiento de la 064; una tendencia añade fila de totales para una métrica aditiva.
+
+La leyenda de un pie o donut muestra solo lo que dibuja el anillo (feature 067): las categorías con
+valor negativo o cero no se dibujan y **no se listan** — ni filas por categoría ni fila resumen.
+Quedan en «Ver como tabla» (ábrela ordenada ascendente para verlas) y en los totales. Como los
+porcentajes y «Otros» siguen dividiendo por el total general, las porciones más «Otros» pueden sumar
+algo más de 100 %; solo en ese caso la leyenda de la tarjeta dice `Incluye devoluciones netas por
+−1.234,56 USD; ver la tabla`, y la frase se puede pulsar para abrir la tabla. La leyenda es por tanto
+como máximo `top_n + 1` líneas, y un nombre largo envuelve a dos líneas y luego elide.
+
+`negatives: hide | list` (clave de un componente `pie`/`donut`, por defecto `hide`) conserva el
+detalle si el autor lo quiere: `list` muestra hasta cinco categorías negativas y `y N más`.
+
+Las columnas de participación del diálogo vienen activadas y no necesitan YAML. Para apagarlas en
+todo el reporte:
+
+```yaml
+interactions:
+  data_table_shares: false    # por defecto true; la fila de totales se mantiene
+```
+
+- `data_table_shares: false` quita todas las columnas de participación de los diálogos; la fila de
+  totales permanece.
+- Un componente `table` conserva su `shares: true` (feature 065) para la tarjeta; `shares: false` en
+  un componente table también apaga las columnas del diálogo de esa tarjeta.
+- Copiar y CSV llevan las columnas de participación y la fila de totales. En el CSV una participación
+  es una fracción bajo `pct_<métrica>` (`pct_unidades` = `0,073`), para que una hoja de cálculo pueda
+  promediarla.
+- Los diálogos de cifras (KPI) no cambian; el de una tendencia no lleva participación pero imprime
+  una fila de totales para una métrica aditiva.
+```yaml
+layout:
+  web:
+    components:
+      - {id: cartera, type: donut, view: ranking, category: symbol, value: market_cap,
+         top_n: 10, negatives: hide}
+```
+
 ## Comparar con otro periodo (feature 065)
 
 `compare.allowed` y `compare.default` aceptan `none`, `previous_period`, `previous_year`,
