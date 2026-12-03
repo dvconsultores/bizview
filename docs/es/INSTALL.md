@@ -800,14 +800,53 @@ El stack también ejecuta **`watchtower`** (contenedor `bizview-watchtower`): ca
 `WATCHTOWER_POLL_INTERVAL` segundos (300 por defecto) descarga una imagen más nueva de la etiqueta de
 `BIZVIEW_VERSION` y recrea solo los contenedores de esta instalación, parando primero a los
 dependientes y arrancando primero a las dependencias. El sitio queda no disponible unos segundos
-durante una actualización. Está acotado por etiqueta y nunca toca otros stacks del host. Los reinicios
-progresivos **no** están activados: `caddy` depende de `backend`, y Watchtower rechaza los reinicios
-progresivos a través de una cadena de dependencias. Dos consecuencias:
+durante una actualización. Los reinicios progresivos **no** están activados: `caddy` depende de
+`backend`, y Watchtower rechaza los reinicios progresivos a través de una cadena de dependencias. Dos
+consecuencias:
 
 - con `BIZVIEW_VERSION=latest`, una publicación actualiza la instalación por sí sola: los comandos de
   arriba solo hacen falta entonces para fijar una versión;
 - con una etiqueta fija como `0.1.0`, no pasa nada hasta que cambies la etiqueta, lo que convierte una
   actualización en un acto deliberado (el ajuste recomendado para un cliente).
+
+Solo recrea sus propios tres contenedores porque corre dentro de un **ámbito** (`scope`):
+`WATCHTOWER_SCOPE: bizview` en el servicio `watchtower` y `com.centurylinklabs.watchtower.scope: bizview`
+en `backend`, `worker` y `caddy`. Una instancia gestiona los contenedores de su ámbito y elimina solo
+las otras instancias de ese mismo ámbito.
+
+Una instalación que aún solo lleva la etiqueta de activación tiene que aplicar **las dos mitades
+juntas**: después de copiar el `bizview.yml` nuevo, ejecuta una vez `docker compose -f bizview.yml up
+-d`. Recrear solo el servicio `watchtower` lo dejaría sin vigilar nada —los tres servicios ya no
+coincidirían con su ámbito— mientras que `up -d` recrea el vigilante y los servicios cuyas etiquetas
+cambiaron. Compruébalo con el `--run-once` de abajo (`scanned=3`).
+
+**En un host que además ejecuta otro stack con su propio Watchtower** la etiqueta *no* es lo que los
+separa. `WATCHTOWER_LABEL_ENABLE` solo filtra por `com.centurylinklabs.watchtower.enable`, y cualquier
+otro stack que siga esa convención lleva esa etiqueta, así que el vigilante de un producto actualiza
+los contenedores de otro. Además, por diseño una instancia **detiene y elimina las otras instancias de
+Watchtower que encuentra en el host de Docker** (registra `Found multiple running watchtower instances.
+Cleaning up.`); solo un ámbito lo impide, y una instancia sin ámbito sigue eliminando a las que sí lo
+tienen, así que cada stack del host necesita su propio ámbito, no solo este. Cada instancia nueva
+programa su primer sondeo a cinco minutos, y por eso dos vigilantes sin ámbito pueden pasar horas
+matándose entre sí sin actualizar nada. Para confirmar qué contenedores vigila realmente una
+instalación:
+
+```bash
+docker logs --tail 20 bizview-watchtower   # "Only checking containers in scope", ningún "multiple running watchtower instances"
+docker compose -f bizview.yml run --rm watchtower --run-once   # scanned=3, no todos los contenedores etiquetados del host
+```
+
+Watchtower recibe el socket de Docker, no tus credenciales del registro, así que una imagen de un
+registro **privado** falla en cada sondeo con `unauthorized`/`403`. Si otro stack del host debe
+actualizarse desde uno, monta la configuración en solo lectura y apunta `DOCKER_CONFIG` a ella:
+
+```yaml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HOME}/.docker/config.json:/config.json:ro
+    environment:
+      DOCKER_CONFIG: /
+```
 
 Watchtower recrea un contenedor con **su propia configuración guardada**: aplica una imagen nueva,
 nunca un cambio en `bizview.yml`. Un release que añade un servicio o renombra contenedores (0.1.0 → los

@@ -46,3 +46,42 @@ jobs:
         run: . .venv/bin/activate && cd backend && python -m pytest -q
       - name: frontend suite
         run: cd frontend && npx tsc --noEmit && npx vitest run
+
+  # Feature 068: the phone card layout is a required check. A mobile overlap fails the build.
+  mobile-overlap:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: gate
+          POSTGRES_DB: bizview_gate
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+        ports: ["5432:5432"]
+    env:
+      BIZVIEW_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The e2e seed declares a PostgreSQL source pointing at DATABASE_URL_BI; the netguard always
+      # refuses loopback, so the address must be a private one the runner owns (the service's port
+      # is published on the host). `localhost` would be refused as `blocked_address`.
+      - name: database address reachable by the source guard
+        run: |
+          HOST_IP=$(hostname -I | tr ' ' '\n' | grep -E '^[0-9.]+$' | grep -v '^127\.' | head -1)
+          echo "DATABASE_URL_BI=postgresql://postgres:gate@${HOST_IP}:5432/bizview_gate" >> "$GITHUB_ENV"
+      - name: install backend and frontend
+        run: |
+          python -m pip install uv
+          (cd backend && uv sync --frozen)
+          (cd frontend && npm ci)
+      - name: install Chromium
+        run: cd frontend && npx playwright install --with-deps chromium
+      - name: phone card overlap (360–1920 px, both themes, cross-filter)
+        run: cd frontend && npx playwright test tests/e2e/mobile-overlap.spec.ts --project=chromium-393

@@ -156,7 +156,10 @@ export function LayoutRenderer({
                      onViewNegatives={openNegatives}
                      onMaximize={maximized ? undefined : onMaximize ? () => onMaximize(component.id) : undefined} />
           {!maximized && (tableAllowed || onMaximize || !ownMenu) && MAXIMIZABLE.has(component.type) ? (
-            <span className="absolute right-1 top-1 z-10 flex items-center gap-1 opacity-80 transition-opacity group-hover/cell:opacity-100">
+            // Feature 068: one rail, one tab order. Cards reserve its width (charts, KPI, tables) or
+            // a top band (tiles) below 640 px, so the ring can no longer cover these 44 px targets.
+            <span data-card-actions=""
+                  className="absolute right-1 top-1 z-10 flex items-center gap-1 opacity-80 transition-opacity group-hover/cell:opacity-100">
               {tableAllowed ? (
                 <button type="button" onClick={openTable}
                         aria-label={t.reportParams.dataTable.title(title)}

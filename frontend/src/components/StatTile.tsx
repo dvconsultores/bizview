@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 import { Link } from "react-router";
 import { Card } from "./Card";
-import { numberFormat } from "../lib/intl";
+import { formatNumber } from "../lib/numbers";
 
 export interface StatTileDelta {
   value: number;
@@ -34,7 +34,7 @@ export function StatTile({
   to,
 }: StatTileProps) {
   const formattedDelta = delta
-    ? numberFormat({ signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(delta.value) +
+    ? formatNumber(delta.value, { signDisplay: "exceptZero", maximumFractionDigits: 1 }) +
       (delta.suffix ?? "")
     : undefined;
 

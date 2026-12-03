@@ -117,7 +117,7 @@ describe("report render error cards (038)", () => {
   it("renders the metric that failed and keeps the rest of the KPI row", () => {
     render(<ReportViews data={data} def={def} />);
     const text = container.textContent ?? "";
-    expect(text).toContain("1603");
+    expect(text).toContain("1.603");
     expect(text).toContain("La métrica «dominance» no se pudo calcular");
     expect(text).toContain("Detalles técnicos");
   });
@@ -144,7 +144,7 @@ describe("report render error cards (038)", () => {
     const cells = Array.from(container.querySelectorAll<HTMLElement>("[data-layout-id]"));
     expect(cells.map((cell) => cell.dataset.layoutId)).toEqual(["grafico", "resumen_kpi"]);
     expect(cells[0].textContent).toContain("Falta el conjunto «mercado-cripto.altcoin_season».");
-    expect(cells[1].textContent).toContain("1603");
+    expect(cells[1].textContent).toContain("1.603");
   });
 
   it("says «Sin datos» for an empty view instead of failing it", () => {

@@ -351,6 +351,7 @@ services:
     image: ${BIZVIEW_IMAGE_PREFIX}-backend:${BIZVIEW_VERSION}
     labels:
       com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: "bizview"
     env_file: .env
     restart: unless-stopped
     expose: ["8000"]
@@ -366,6 +367,7 @@ services:
     image: ${BIZVIEW_IMAGE_PREFIX}-backend:${BIZVIEW_VERSION}
     labels:
       com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: "bizview"
     command: ["python", "-m", "app.worker"]
     env_file: .env
     environment:
@@ -384,6 +386,7 @@ services:
     image: ${BIZVIEW_IMAGE_PREFIX}-web:${BIZVIEW_VERSION}
     labels:
       com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: "bizview"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
       CADDY_ALLOWED_HOSTS: ${CADDY_ALLOWED_HOSTS:-}
@@ -408,14 +411,21 @@ services:
     restart: unless-stopped
 
   # Pulls a new image when the tag in BIZVIEW_VERSION is republished, and recreates only the
-  # labelled services above (never other stacks on a shared host). Remove it to upgrade by hand.
+  # three services above. The label alone does not protect other stacks: WATCHTOWER_LABEL_ENABLE
+  # filters by com.centurylinklabs.watchtower.enable, which another stack may also be using. The
+  # SCOPE (WATCHTOWER_SCOPE here + com.centurylinklabs.watchtower.scope on the services) is what
+  # keeps this installation apart: an instance manages and cleans up only its own scope, and two
+  # unscoped watchers on one host stop each other on startup and never get to poll.
   watchtower:
     # containrrr/watchtower 1.7.1 speaks Docker API 1.25, which Engine 29+ rejects
     # ("client version ... is too old"): the maintained fork carries the newer client.
     image: nickfedor/watchtower:1.24.0
     container_name: bizview-watchtower
+    labels:
+      com.centurylinklabs.watchtower.scope: "bizview"
     restart: unless-stopped
     environment:
+      WATCHTOWER_SCOPE: bizview
       WATCHTOWER_LABEL_ENABLE: "true"
       WATCHTOWER_CLEANUP: "true"
       # No WATCHTOWER_ROLLING_RESTART: caddy depends_on backend, and rolling restarts refuse

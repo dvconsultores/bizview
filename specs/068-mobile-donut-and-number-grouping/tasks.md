@@ -1,0 +1,148 @@
+# Tasks — 068 mobile donut cards and thousands grouping
+
+**Input**: [plan.md](./plan.md) · [spec.md](./spec.md) · [research.md](./research.md) ·
+[contracts/](./contracts/)
+
+**Format**: `- [X] [ID] [P?] [Story] Description with exact path`
+
+Tests are requested by the brief, so every story starts with the test that measures it.
+
+## Phase 1 — Setup
+
+- [X] T001 Record the feature pointer and checklists in `specs/068-mobile-donut-and-number-grouping/`
+  (`.specify/feature.json`, `checklists/requirements.md`)
+- [X] T002 Add the fixture shape decision and the breakpoint decision to
+  `specs/068-mobile-donut-and-number-grouping/research.md` (R2, R8); no code
+
+## Phase 2 — Foundational
+
+- [X] T003 [P] Add `formatNumber(value, options)` to `frontend/src/lib/numbers.ts`, routing every
+  numeric format through `numberFormat` with `useGrouping: "always"`
+- [X] T004 [P] Make `frontend/src/lib/intl.ts` always inject `useGrouping: "always"`, detect a
+  `RangeError`/silent ignore and regroup `formatToParts` with the locale's separator (contract
+  `number-formatting.md`)
+- [X] T005 [P] Add `data-card` and `data-part` attributes to `ChartCard`, `KpiCard`, `DataTable`,
+  `RankingTable`, `GaugeTile`, `ShareTile`, `IndexTile`, `AssetGrid` and the error/no-data cards
+  (contract `card-anatomy.md`)
+
+## Phase 3 — US1 (P1): a donut card reads top-to-bottom on a phone
+
+**Goal**: header → ring → legend → caption in normal flow below 640 px; desktop unchanged.
+
+**Independent test**: Playwright helper at 360–414 px; ring width/top assertions at 360 px.
+
+### Tests
+
+- [X] T006 [P] [US1] `frontend/tests/unit/card-parts.test.tsx`: every card type renders a
+  `[data-card]` and chart cards expose `header`, `figure`, `caption`; the pie exposes `legend`
+- [X] T007 [P] [US1] `frontend/tests/e2e/mobile-overlap.spec.ts`: fixture at six widths, both themes,
+  cross-filter and 393 px snapshots (written before the layout change)
+
+### Implementation
+
+- [X] T008 [US1] `frontend/src/components/report/charts/ChartCard.tsx`: flow layout below 640 px
+  (`flex-none`, no `max-height`, no clip), spaced caption, data parts
+- [X] T009 [US1] `frontend/src/components/report/charts/PieChart.tsx`: ring `min(content, 260)` below
+  640 px from the measured width; legend row `min-h-[32px]`, right-aligned tabular figures, two-line
+  clamp; caption after legend
+- [X] T010 [US1] `frontend/src/components/report/LayoutRenderer.tsx`: reserve the action rail's width
+  in mobile card headers; title clamps to two lines; no negative margins
+- [X] T011 [US1] Audit and fix the same overlap for `bar`, `line`, `area`, `gauge`, `share`,
+  `index`, `asset`, `table` and `kpi` at 360 px
+- [X] T012 [US1] `frontend/tests/unit/card-dialog-pie.test.tsx`: update the 062 assertions to the new
+  flow (no `flex-1`/`max-height` below 640 px; ring size from the measured width)
+
+## Phase 4 — US2 (P1): four-digit amounts show their thousands separator
+
+**Goal**: every human-facing number groups from 1.000 in every locale; one module per side.
+
+**Independent test**: the case table in `contracts/number-formatting.md` on both sides.
+
+### Tests
+
+- [X] T013 [P] [US2] `frontend/tests/unit/numbers.test.ts`: add `1370.52`, `5348.25`, `999.5`,
+  `1234`, `-1370.52`, percent and compact, Spanish and English
+- [X] T014 [P] [US2] `backend/tests/test_number_formatting.py`: the same table through
+  `app.reports.numbers.fmt`
+- [X] T015 [P] [US2] `frontend/tests/unit/layout-guards.test.ts`: grep gate for numeric
+  `Intl.NumberFormat`/`toLocaleString` outside the formatter modules
+
+### Implementation
+
+- [X] T016 [US2] Replace direct formatter calls in `frontend/src/components/StatTile.tsx` and the
+  `tokens` copy in `frontend/src/i18n/{es,en}.ts`; pass the formatted string from
+  `frontend/src/pages/admin/SourceStructure.tsx`
+- [X] T017 [US2] Replace `new Date(...).toLocaleString()` in `frontend/src/pages/admin/AI.tsx` and
+  `frontend/src/pages/admin/SourceStructure.tsx` with `formatDateTime` from `frontend/src/lib/format.ts`
+- [X] T018 [US2] Create `backend/app/reports/numbers.py` and re-export `fmt`, `fmt_change`,
+  `fmt_date` from `backend/app/reports/pdf.py`; keep engine/PDF/email callers working
+- [X] T019 [US2] Audit `frontend/src/lib/numbers.ts` call sites (PieChart, BarChart, LineChart,
+  AreaChart, DataTable, RankingTable, KpiCard, tiles, AssetGrid) for a direct formatter left behind
+
+## Phase 5 — US3 (P2): the phone layout cannot break again unnoticed
+
+**Goal**: the no-overlap helper is a required CI job.
+
+### Implementation
+
+- [X] T020 [US3] `frontend/tests/e2e/support/card-overlap.ts`: `cardOverlapViolations` and
+  `expectNoCardOverlap` with the 1 px tolerance and the contract's part list
+- [X] T021 [US3] `.github/workflows/gates.yml`: required `mobile-overlap` job (backend via
+  `tests/e2e/backend.sh`, Chromium install, build, run the spec)
+
+## Phase 6 — Polish and evidence
+
+- [X] T022 [P] `specs/062-mobile-fixes-round-2/tasks.md`: add the regression note for §4 (donuts)
+- [X] T023 [P] `CHANGELOG.md` under *Unreleased* → **Fixed**: donut cards on phones and four-digit
+  grouping
+- [X] T024 Run `npx tsc --noEmit`, `npx vitest run`, the backend formatter test and (when a test
+  database is reachable) the new Playwright spec; record the result in `tasks.md`
+- [X] T025 Mark every completed task `[X]` and report the exact commands and outcomes
+
+## Dependencies
+
+- T003/T004 before T013/T016 (formatter API).
+- T005 before T006 (data attributes).
+- T008/T009/T010 before T007 can pass; T007 is written and run red first.
+- T020 before T007 (the helper is imported by the spec).
+- T021 after T007/T020.
+- T022/T023 after the implementation is final.
+
+## Parallel opportunities
+
+- T003, T004 and T005 touch different files.
+- T013, T014 and T015 are three independent test files.
+- T022 and T023 are documentation edits.
+
+## MVP
+
+US1 (donut flow) and US2 (grouping) ship together in the hotfix release. US3 is the gate that keeps
+US1 fixed; it can land in the same pull request but does not change the rendering.
+
+## Verification (2026-12-03)
+
+- `cd frontend && npx tsc --noEmit` — clean.
+- `cd frontend && npx vitest run` — **922 passed** (90 files), including `numbers`, `card-parts',
+  `card-dialog-pie` and the `layout-guards` formatter gate.
+- `cd frontend && npm run build` — clean; the generated CSS contains `max-height:min(70vh,640px)`
+  under `sm`, `min-height:32px` and `padding-right:96px`.
+- `cd backend && .venv/bin/ruff check app/reports/numbers.py app/reports/pdf.py
+  tests/test_number_formatting.py` — clean.
+- Backend formatter checked standalone (the suite's `conftest` needs the BI database, unreachable
+  from this workstation): `1.370,52 USD`, `5.348,25 USD`, `999,50 USD`, `1.234`,
+  `-1.370,52 USD`, `1.234,5 %`; English `USD 1,370.52`, `1,234`; `app.reports.pdf.fmt` re-export
+  agrees.
+- `sh scripts/gates/all.sh` — all gates pass; `python scripts/check_docs_parity.py` — 95 pairs.
+- `npx playwright test tests/e2e/mobile-overlap.spec.ts --list` — 63 cases compile in 7 projects,
+  including the required `chromium-393`.
+- **Playwright geometry gate, green**: against a temporary local PostgreSQL 16 instance
+  (`DB_SCHEMA=app_test_e2e`, never the configured external BI database),
+  `npx playwright test tests/e2e/mobile-overlap.spec.ts --project=chromium-393` — **9 passed**
+  (six widths × two themes, the 360 px ring geometry, the cross-filter case and the eight-card
+  snapshot test). The 16 baselines are committed under
+  `frontend/tests/e2e/mobile-overlap.spec.ts-snapshots/` and the snapshot test compared against
+  them on the same run.
+- **Red proof before the fix**: with the data attributes kept but `ChartCard`/`PieChart` restored to
+  the pre-068 flex/max-height/240 px ring code, the same spec failed exactly as production:
+  `header overlaps figure` and `legend overlaps caption` on the eight donuts at 360, 393 and 414 px,
+  plus `figure.top < header.bottom`. Restoring the fix made all four pass.

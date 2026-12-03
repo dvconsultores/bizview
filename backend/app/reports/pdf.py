@@ -3,7 +3,7 @@ so figures always match. Real text, logical reading order, AA contrast, the tren
 chart plus its data table, title/author/language metadata (feature 001 research R9)."""
 import io
 import logging
-from datetime import date, datetime
+from datetime import datetime
 from xml.sax.saxutils import escape
 from zoneinfo import ZoneInfo
 
@@ -16,6 +16,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 
 from app.config import get_settings
 from app.i18n import M, current, localized, t, use_locale
+from app.reports.numbers import fmt, fmt_change, fmt_date
 from app.reports.palette import ReportPalette, resolve
 from app.reports.pdf_layout import DEFAULT_MARGINS, page_setup, pdf_document, render_layout
 
@@ -34,46 +35,6 @@ PERIOD_LABELS = {
     "custom": "Personalizado",
 }
 
-
-def _group(n: float, decimals: int) -> str:
-    if current() == "en":
-        text = f"{abs(n):,.{decimals}f}"
-        return ("-" if n < 0 else "") + text
-    text = f"{abs(n):,.{decimals}f}".replace(",", "_").replace(".", ",").replace("_", ".")
-    return ("-" if n < 0 else "") + text
-
-
-def fmt(value, kind: str = "number", currency: str = "USD") -> str:
-    """Number formatting that follows the current report language."""
-    if value is None:
-        return "—"
-    if kind == "text" or isinstance(value, str):
-        return str(value)
-    v = float(value)
-    if kind == "currency":
-        return f"{_group(v, 2)} {currency}"
-    if kind == "integer":
-        return _group(round(v), 0)
-    if kind == "percent":
-        return t("pdf.percent", value=_group(v, 1))
-    return _group(v, 2) if v % 1 else _group(v, 0)
-
-
-def fmt_change(change: dict | None) -> str:
-    if not change:
-        return "—"
-    if change.get("new"):
-        return t("pdf.new")
-    if change.get("pct") is None:
-        return "—"
-    return ("+" if change["pct"] > 0 else "") + t("pdf.percent", value=_group(change["pct"], 1))
-
-
-def fmt_date(d: str | date) -> str:
-    d = date.fromisoformat(d) if isinstance(d, str) else d
-    months = t("pdf.months").split(",")
-    day = f"{d.day:02d}" if current() == "es" else str(d.day)
-    return t("pdf.date", day=day, month=months[d.month - 1], year=str(d.year))
 
 
 def _freshness_line(freshness: dict) -> str | None:

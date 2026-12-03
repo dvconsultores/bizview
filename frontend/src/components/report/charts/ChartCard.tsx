@@ -41,27 +41,31 @@ export function ChartCard({
 
   return (
     <Card className={`flex h-full min-h-0 flex-col ${maximized ? "border-0 p-0 shadow-none" : "p-5 sm:p-6"}`}
-          data-maximized={maximized ? "" : undefined}>
+          data-card="" data-maximized={maximized ? "" : undefined}>
       {maximized ? null : (
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{title}</h2>
-          {legend ? <p className="chart-legend-text-sm text-xs text-ink-muted">{legend}</p> : null}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pr-[96px] sm:pr-0"
+             data-part="header">
+          <h2 className="line-clamp-2 min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{title}</h2>
+          {legend ? <div className="chart-legend-text-sm text-xs text-ink-muted">{legend}</div> : null}
         </div>
       )}
-      <figure className={`flex min-h-0 flex-1 flex-col ${maximized ? "" : "mt-3"}`}>
-        {/* Feature 065: an explicit cap so the drawing never grows on a flex item that has no
-            height of its own; the chart's own height is clamped below this ceiling. */}
+      <figure className={`flex flex-col ${maximized ? "min-h-0 flex-1" : "mt-[12px] flex-none sm:min-h-0 sm:flex-1"}`}>
+        {/* Feature 068: below 640 px the measured box is in flow (no flex growth, no height cap):
+            the pie's ring + 11-row legend used to overflow the cap and print over header/caption.
+            From 640 px the chart keeps its flexible, capped drawing area. */}
         <div ref={ref}
-             className={`flex w-full min-h-0 flex-1 ${align === "center" ? "items-center" : "items-end"}`}
-             style={{ flex: "1 1 auto", minHeight,
-                      maxHeight: maximized ? undefined : "min(70vh, 640px)" }}>
+             className={`flex w-full ${maximized
+               ? "min-h-0 flex-1"
+               : "flex-none sm:min-h-0 sm:max-h-[min(70vh,640px)] sm:flex-1"} ${align === "center" ? "items-center" : "items-end"}`}
+             style={{ minHeight }}>
           {width > 0 ? (
             <div key={signature} className="chart-data-in w-full">
               {children(width, height)}
             </div>
           ) : null}
         </div>
-        {caption ? <figcaption className="mt-2 text-xs text-ink-muted [overflow-wrap:anywhere]">{caption}</figcaption> : null}
+        {caption ? <figcaption className="mt-[12px] text-xs text-ink-muted [overflow-wrap:anywhere]"
+                                data-part="caption">{caption}</figcaption> : null}
       </figure>
     </Card>
   );

@@ -58,15 +58,15 @@ export function AssetGrid({
 
   if (visible.length === 0) {
     return (
-      <div className="h-full rounded-card border border-line bg-surface p-4 shadow-card text-ink-muted">
+      <div className="h-full rounded-card border border-line bg-surface p-4 pt-[52px] shadow-card text-ink-muted sm:pt-4" data-card="">
         —
       </div>
     );
   }
 
   return (
-    <div className="h-full rounded-card border border-line bg-surface p-4 shadow-card">
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+    <div className="h-full rounded-card border border-line bg-surface p-4 pt-[52px] shadow-card sm:pt-4" data-card="">
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4" data-part="figure">
         {visible.map((row, idx) => {
           const imageSrc = !image && roles.image ? asString(row[roles.image]) : "";
           const imageName = image ? row[image.key] : undefined;

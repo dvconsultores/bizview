@@ -40,9 +40,9 @@ export function RankingTable({ view, currency, compared, better, csvFileBase, on
 
   return (
     <Card className={maximized ? "flex h-full min-h-0 flex-col border-0 p-0 shadow-none" : "p-5 sm:p-6"}
-          data-maximized={maximized ? "" : undefined}>
+          data-card="" data-maximized={maximized ? "" : undefined}>
       {maximized ? null : (
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start justify-between gap-3 pr-[96px] sm:pr-0" data-part="header">
           <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{localized(view, "title")}</h2>
           {view.items.length > 0 ? <CardMenu title={localized(view, "title")} onDownloadCsv={handleDownloadCsv} onMaximize={onMaximize} onViewAsTable={onViewAsTable} /> : null}
         </div>
@@ -50,7 +50,8 @@ export function RankingTable({ view, currency, compared, better, csvFileBase, on
       {view.items.length === 0 ? (
         <p className="mt-3 text-sm text-ink-muted">{t.reportParams.display.noData}</p>
       ) : (
-        <ol className={`${maximized ? "mt-0 space-y-5 sm:space-y-6" : "mt-4 space-y-4"}`}>
+        <ol className={`${maximized ? "mt-0 space-y-5 sm:space-y-6" : "mt-4 space-y-4"}`}
+            data-part="figure">
           {view.items.map((it, i) => {
             const mark = markState(crossFilter, view.dimension, it.key === null ? null : String(it.key));
             const dimmed = (crossFilter?.filters[view.dimension] ?? []).length > 0

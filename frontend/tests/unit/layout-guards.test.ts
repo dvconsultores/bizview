@@ -51,6 +51,29 @@ describe("layout guards (feature 062)", () => {
     expect(violations, violations.join("\n")).toEqual([]);
   });
 
+  it("routes every human number through the one formatter module (feature 068)", () => {
+    const allowed = new Set([
+      join(SRC, "lib", "intl.ts"),
+      join(SRC, "lib", "numbers.ts"),
+    ]);
+    const violations: string[] = [];
+    for (const file of sourceFiles(SRC)) {
+      if (allowed.has(file)) continue;
+      readFileSync(file, "utf8").split("\n").forEach((line, index) => {
+        if (/new\s+Intl\.NumberFormat\b/.test(line)) {
+          violations.push(`${relative(process.cwd(), file)}:${index + 1} new Intl.NumberFormat`);
+        }
+        if (/\.toLocaleString\s*\(/.test(line)) {
+          violations.push(`${relative(process.cwd(), file)}:${index + 1} toLocaleString`);
+        }
+        if (/import\s*\{[^}]*\bnumberFormat\b[^}]*\}\s*from\s*["'][^"']*lib\/intl["']/.test(line)) {
+          violations.push(`${relative(process.cwd(), file)}:${index + 1} imports numberFormat from lib/intl`);
+        }
+      });
+    }
+    expect(violations, violations.join("\n")).toEqual([]);
+  });
+
   it("gives every dialog header title a min-w-0 box, so it cannot be squeezed to one character", () => {
     const dialog = readFileSync(
       join(SRC, "components", "report", "CardDialog.tsx"),

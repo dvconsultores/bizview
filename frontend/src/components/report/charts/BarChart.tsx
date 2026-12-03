@@ -139,7 +139,7 @@ function VerticalBars({
          onPointerLeave={() => { pointer.onPointerLeave(); setHover(null); }}>
       <svg width={width} height={CHART_HEIGHT}
              role={crossFilter?.enabled && dimension ? "group" : label ? "img" : undefined}
-             aria-label={label} className="block">
+             aria-label={label} className="block" data-part="figure">
         <ValueGrid scale={scale} width={width} />
         {categories.map((category, i) => {
           let positive = 0;
@@ -286,7 +286,7 @@ function HorizontalBars({
          onPointerLeave={() => { pointer.onPointerLeave(); setHover(null); }}>
       <svg width={width} height={chartHeight}
              role={crossFilter?.enabled && dimension ? "group" : label ? "img" : undefined}
-             aria-label={label} className="block">
+             aria-label={label} className="block" data-part="figure">
         {!above ? (
           <>
             {ticks.map((tick) => (

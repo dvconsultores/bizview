@@ -12,6 +12,7 @@ services:
     container_name: bizview-backend
     labels:
       com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: "bizview"     # this installation's watcher only
     image: ${BIZVIEW_IMAGE_PREFIX:-dvconsultores}/bizview-backend:${BIZVIEW_VERSION:-latest}
     build:
       context: .
@@ -31,6 +32,7 @@ services:
     container_name: bizview-worker                      # integration runs (feature 005): same image, other entry point
     labels:
       com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: "bizview"
     image: ${BIZVIEW_IMAGE_PREFIX:-dvconsultores}/bizview-backend:${BIZVIEW_VERSION:-latest}
     build:
       context: .
@@ -54,6 +56,7 @@ services:
     container_name: bizview-caddy
     labels:
       com.centurylinklabs.watchtower.enable: "true"
+      com.centurylinklabs.watchtower.scope: "bizview"
     image: ${BIZVIEW_IMAGE_PREFIX:-dvconsultores}/bizview-web:${BIZVIEW_VERSION:-latest}
     build:
       context: .
@@ -85,18 +88,26 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Pulls a new image when deploy.sh publishes one and recreates only the containers labelled
-  # above, so other stacks on a shared host are never touched (WATCHTOWER_LABEL_ENABLE). Needs the
-  # Docker socket: it can control every container on the host, so remove this service if the host
-  # is not trusted with it.
+  # Pulls a new image when deploy.sh publishes one and recreates only the three containers above.
+  # The label alone is not enough to keep other stacks safe: WATCHTOWER_LABEL_ENABLE filters by
+  # com.centurylinklabs.watchtower.enable, so any other stack on a shared host that uses the same
+  # label would be updated too. The SCOPE is what isolates this installation (WATCHTOWER_SCOPE
+  # here + com.centurylinklabs.watchtower.scope on the services): one watcher only manages the
+  # containers of its own scope, and only cleans up instances of its own scope. Without a scope,
+  # two watchers on one host kill each other on startup and neither gets to poll.
+  # Needs the Docker socket: it can control every container on the host, so remove this service
+  # if the host is not trusted with it.
   watchtower:
     # containrrr/watchtower 1.7.1 speaks Docker API 1.25, which Engine 29+ rejects
     # ("client version ... is too old"): the maintained fork carries the newer client.
     image: nickfedor/watchtower:1.24.0
     container_name: bizview-watchtower
+    labels:
+      com.centurylinklabs.watchtower.scope: "bizview"
     restart: unless-stopped
     environment:
-      WATCHTOWER_LABEL_ENABLE: "true"            # only the labelled services, never the whole host
+      WATCHTOWER_SCOPE: bizview                  # only containers labelled for this scope
+      WATCHTOWER_LABEL_ENABLE: "true"            # and only the labelled ones inside it
       WATCHTOWER_CLEANUP: "true"                 # delete the superseded image after a swap
       # No WATCHTOWER_ROLLING_RESTART: caddy depends_on backend, and rolling restarts refuse
       # dependencies. The default order stops caddy first and starts the backend before it.

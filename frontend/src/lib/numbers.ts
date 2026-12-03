@@ -6,21 +6,28 @@ function percentSuffix(): string {
   return currentLocale() === "es" ? " %" : "%";
 }
 
+/** Feature 068: the one numeric entry point of the frontend. Every figure a person reads goes
+ * through `numberFormat`, which asks Intl for grouping from 1.000 (Spanish leaves four-digit
+ * numbers ungrouped with the boolean `true`). */
+export function formatNumber(value: number, options: Intl.NumberFormatOptions = {}): string {
+  return numberFormat(options).format(value);
+}
+
 /** Figures as the PDF prints them (backend `engine/pdf.py` uses the same rules). */
 export function formatValue(value: number | string | null | undefined, format: MetricFormat = "number", currency = "USD"): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "string" || format === "text") return String(value);
   if (format === "currency") {
-    return numberFormat({ style: "currency", currency, currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+    return formatNumber(value, { style: "currency", currency, currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
-  if (format === "integer") return numberFormat({ maximumFractionDigits: 0, useGrouping: true }).format(value);
-  if (format === "percent") return `${numberFormat({ maximumFractionDigits: 1 }).format(value)}${percentSuffix()}`;
-  return numberFormat({ maximumFractionDigits: 2, useGrouping: true }).format(value);
+  if (format === "integer") return formatNumber(value, { maximumFractionDigits: 0 });
+  if (format === "percent") return `${formatNumber(value, { maximumFractionDigits: 1 })}${percentSuffix()}`;
+  return formatNumber(value, { maximumFractionDigits: 2 });
 }
 
 /** Short form for chart axes: 1,2 mil / 1.2K. */
 export function formatCompact(value: number): string {
-  return numberFormat({ notation: "compact", maximumFractionDigits: 1 }).format(value);
+  return formatNumber(value, { notation: "compact", maximumFractionDigits: 1 });
 }
 
 /** Feature 042: KPI tiles never wrap — big magnitudes compact (es «2,66 B», en "2.66T"), full
@@ -41,15 +48,15 @@ export function formatValueCompact(
     return formatValue(value, format, currency);
   }
   if (format === "currency") {
-    return numberFormat({
+    return formatNumber(value, {
       style: "currency",
       currency,
       currencyDisplay: "code",
       notation: "compact",
       maximumFractionDigits: precision,
-    }).format(value);
+    });
   }
-  return numberFormat({ notation: "compact", maximumFractionDigits: precision }).format(value);
+  return formatNumber(value, { notation: "compact", maximumFractionDigits: precision });
 }
 
 /**
@@ -72,7 +79,7 @@ export function formatChange(change: Change | null | undefined): string {
   if (change.new) return t.common.new;
   if (change.pct === null) return "—";
   const sign = change.pct > 0 ? "+" : "";
-  return `${sign}${numberFormat({ maximumFractionDigits: 1 }).format(change.pct)}${percentSuffix()}`;
+  return `${sign}${formatNumber(change.pct, { maximumFractionDigits: 1 })}${percentSuffix()}`;
 }
 
 /** "good" | "bad" | "flat" for colouring a change, honouring whether higher is better. */

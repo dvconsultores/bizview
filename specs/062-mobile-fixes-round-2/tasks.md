@@ -101,3 +101,17 @@ Two findings the measurements produced beyond the brief, both recorded in [resea
   tall. *Verified by* `tests/e2e/mobile-fixes.spec.ts` ("fills the phone's width instead of hugging the
   left edge": each control ≥ 80 px wide, ≥ 44 px tall, row reaching the page's right edge) and
   `tests/unit/app-shell-phone.test.tsx`.
+
+## Regression of §4 (feature 068, 2026-12-03)
+
+- **The donut card is broken again on phones** in the production build of 2026-12-03: at 360–414 px
+  the ring is drawn over the title/action rail and the caption prints across the last legend rows.
+  Cause: `ChartCard` capped the measured figure at `min(70vh, 640px)` while the ring + an 11-row
+  legend is taller, so the children overflowed (nothing clipped them) and the caption sat at the
+  capped box; the next grid row started inside that overflow.
+- 068 removes the cap and the flex growth below 640 px, sizes the ring from the card's measured
+  content (≤ 260 px), puts the legend and caption in flow and row-locks every legend entry at 32 px.
+  The `data-card`/`data-part` contract and `tests/e2e/mobile-overlap.spec.ts` add the measurement
+  that §4's class-based checks lacked; it is a required CI job.
+- 062's T011/T012/T013 are superseded for the phone flow only; the maximized ring and the desktop
+  side-by-side keep their behaviour.

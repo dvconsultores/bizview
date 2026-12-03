@@ -43,15 +43,15 @@ export function ShareTile({ component, items }: { component: WebComponent; items
 
   if (segments.length === 0) {
     return (
-      <div className="h-full rounded-card border border-line bg-surface p-4 shadow-card text-ink-muted">
+      <div className="h-full rounded-card border border-line bg-surface p-4 pt-[52px] shadow-card text-ink-muted sm:pt-4" data-card="">
         —
       </div>
     );
   }
 
   return (
-    <div className="h-full rounded-card border border-line bg-surface p-4 shadow-card">
-      <div className="flex flex-wrap gap-4">
+    <div className="h-full rounded-card border border-line bg-surface p-4 pt-[52px] shadow-card sm:pt-4" data-card="">
+      <div className="flex flex-wrap gap-4" data-part="header">
         {segments.map((seg, i) => (
           <div key={i} className="flex min-w-0 flex-col gap-0.5">
             <div className="flex items-center gap-1.5">
@@ -70,7 +70,7 @@ export function ShareTile({ component, items }: { component: WebComponent; items
           </div>
         ))}
       </div>
-      <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full">
+      <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full" data-part="figure">
         {segments.map((seg, i) => {
           const pct = Math.min(100, Math.max(0, seg.value));
           return <div key={i} style={{ width: `${pct}%`, backgroundColor: seg.color }} />;

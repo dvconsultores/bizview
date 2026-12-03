@@ -64,6 +64,44 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Donut cards read top-to-bottom on a phone, and four-digit amounts keep their thousands separator
+  (068)**. Production, 2026-12-03: on a ≈ 393 px Android phone every donut card drew its ring over
+  the card title and action buttons and the caption over the last legend rows, because `ChartCard`
+  capped the measured figure at `min(70vh, 640px)` while the ring plus an 11-row legend was taller;
+  the overflow was visible and the next card started inside it. Below 640 px the card is now a plain
+  vertical flow — header (title clamps to two lines, action rail reserved), ring
+  `min(card content, 260 px)` measured with the card's `ResizeObserver`, legend (one 32 px row per
+  slice, two-line name clamp, right-aligned tabular value/share) and caption 12 px after it. The ring
+  never leaves the card at 360–414 px, the desktop ring-left/legend-right layout is unchanged, and
+  the same audit covers `bar`, `line`, `area`, `gauge`, `share`, `index`, `asset`, `table` and `kpi`.
+  Figures now group thousands from 1.000 in every locale: `useGrouping: "always"` with a
+  part-by-part fallback for engines that only accept a boolean, so `1370.52` reads `1.370,52 USD`
+  (not `1370,52 USD`) while currency placement, decimals and compact forms stay the same. One
+  frontend formatter (`lib/numbers.ts`) and one backend formatter (`app/reports/numbers.py`) serve
+  cards, axes, legends, chips, tables, KPI «antes», captions, PDF and email; a grep gate refuses
+  direct `Intl.NumberFormat`/`toLocaleString` in components, and CSV numeric cells stay raw. The new
+  Playwright no-overlap helper runs on a four-KPI/eight-donut fixture at 360, 393, 414, 768, 1280 and
+  1920 px in both themes and with a cross-filter, and is a required CI job (`mobile-overlap`).
+  No constitution change: this restores principle I, *Mobile-First, Always*.
+
+- **Watchtower no longer leaks across the stacks of a shared host (and its own instances no longer
+  fight)**. The service was labelled with `com.centurylinklabs.watchtower.enable` only, which is a
+  filter, not isolation: on a host that also runs another stack following the same label convention
+  the installation's watcher pulled and recreated that *other* stack's containers, and by design an
+  instance stops and removes the other Watchtower instances it finds on the Docker host — so two
+  stacks with a watcher each stopped one another on every startup, each new container scheduled its
+  first poll five minutes out, and no image was applied for hours while `:latest` moved on. The
+  `watchtower` service now runs in a **scope** (`WATCHTOWER_SCOPE: bizview` plus
+  `com.centurylinklabs.watchtower.scope: bizview` on `backend`, `worker` and `caddy`, and on the
+  watcher itself): it manages and cleans up only its own scope, and `--run-once` reports
+  `scanned=3` instead of every labelled container on the host. An instance without a scope still
+  cleans up scoped ones, so *every* stack on a shared host needs a distinct scope — `bizview.yml`,
+  `deploy/install.sh` and the installer tests carry it. `docs/INSTALL.md` (and `docs/es/`) no longer
+  claims that the label keeps other stacks untouched; they explain the scope, the
+  `Found multiple running watchtower instances` symptom, how to verify it, and that Watchtower
+  receives the Docker socket but not the registry credentials (a private `ghcr.io` image fails every
+  poll with `unauthorized` unless `~/.docker/config.json` is mounted and `DOCKER_CONFIG=/` is set).
+
 - **Click-to-filter now narrows the whole dashboard (convergence 063b)**. A plain click used to
   *replace* the cross-filter, so selecting a brand and then one of its products lost the brand; and
   only the chart that was clicked kept its own dimension's values, while every other chart on that

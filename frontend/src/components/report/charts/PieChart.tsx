@@ -3,6 +3,7 @@ import type { ColorRole, MetricFormat } from "../../../api/types";
 import { formatValue } from "../../../lib/numbers";
 import { useReducedMotion } from "../../../lib/useReducedMotion";
 import { usePointerChip } from "../../../lib/usePointerChip";
+import { useNarrowViewport } from "../../../lib/useNarrowViewport";
 import { ChartCard } from "./ChartCard";
 import { ValueChip } from "./ValueChip";
 import { fillClass, roleAt, surfaceClass } from "../layoutRoles";
@@ -193,6 +194,7 @@ export function PieChart({
   onViewNegatives,
 }: PieChartProps) {
   const t = useT();
+  const narrow = useNarrowViewport();
   const label = chartSummary(frame);
   const reduced = useReducedMotion();
   const pointer = usePointerChip();
@@ -246,7 +248,7 @@ export function PieChart({
             <div className="w-full">
               <p className="text-sm text-ink-muted">{emptyText}</p>
               {listed.length > 0 ? (
-                <ul className="mt-2 space-y-1 text-xs text-ink-muted">
+                <ul className="mt-2 space-y-1 text-xs text-ink-muted" data-part="legend">
                   {listed.map((entry) => (
                     <li key={entry.key} className="flex items-center gap-2 px-1">
                       <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-surface-2 ring-1 ring-inset ring-line" aria-hidden />
@@ -260,16 +262,20 @@ export function PieChart({
             </div>
           );
         }
-        // Feature 062: the ring is the container's, never a constant and never `window`. In a card it
-        // is 240 px at most; maximized it grows with the dialog's body but stops at 60 vh and
-        // 520 px so a tall tablet does not get a ring taller than the legend can sit beside. A card
-        // narrower than 240 px used to overflow here and the card clipped it — "no ring at all".
+        // Feature 062: the ring is the container's, never a constant and never `window`. Feature 068
+        // raises the phone cap to 260 px; from 640 px the card keeps 240 px. Maximized it grows with
+        // the dialog's body but stops at 60 vh and 520 px so a tall tablet does not get a ring taller
+        // than the legend can sit beside.
         const box = width > 0 ? width : FALLBACK_WIDTH;
         // The dialog's body is already padded, so the maximized ring may take the whole measured
         // width; the card keeps a 32 px gutter so the ring never touches its border.
+        // Feature 068: on a phone the ring is min(card content, 260 px); from 640 px the verified
+        // desktop size is unchanged. Both use the card's measured content width, never `window`.
         const size = maximized
           ? Math.min(Math.max(200, box), Math.round((height > 0 ? height : box) * 0.6), 520)
-          : Math.min(SIZE, Math.max(120, box - 32));
+          : narrow
+            ? Math.min(260, Math.max(120, box))
+            : Math.min(SIZE, Math.max(120, box - 32));
         const radius = size / 2 - 4;
         const inner = donut ? radius * 0.55 : 0;
         let angle = 0;
@@ -284,6 +290,7 @@ export function PieChart({
               role={crossFilter?.enabled && dimension ? "group" : label ? "img" : undefined}
               aria-label={label}
               className="shrink-0"
+              data-part="figure"
             >
               {slices.length === 1 ? (
                 // A 360° arc has coincident endpoints, which SVG draws as nothing: use a circle.
@@ -357,7 +364,7 @@ export function PieChart({
               );
             })()}
             </div>
-            <ul className="chart-legend-text w-full min-w-0 space-y-1.5 text-sm">
+            <ul className="chart-legend-text w-full min-w-0 space-y-1.5 text-sm" data-part="legend">
               {slices.map((slice) => {
                 const mark = markState(crossFilter, dimension, slice.filter);
                 return (
@@ -370,7 +377,7 @@ export function PieChart({
                       disabled={!mark}
                       aria-pressed={mark ? mark.selected : undefined}
                       onClick={(event) => selectMark(event.ctrlKey || event.metaKey, mark)}
-                      className={`flex min-h-8 w-full items-center gap-2 rounded-lg px-1 text-left ${mark ? "cursor-pointer hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" : "cursor-default"} ${dims(slice.filter) ? "opacity-60" : ""}`}
+                      className={`flex min-h-[32px] w-full items-center gap-2 rounded-lg px-1 text-left ${mark ? "cursor-pointer hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" : "cursor-default"} ${dims(slice.filter) ? "opacity-60" : ""}`}
                     >
                       <span className={`${surfaceClass(slice.role)} h-2.5 w-2.5 shrink-0 rounded-sm`} aria-hidden />
                       <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere] text-ink-2">{slice.label}</span>

@@ -17,6 +17,8 @@ import { Spinner } from "../../components/Spinner";
 import { useToast } from "../../components/Toast";
 import { useT } from "../../i18n";
 import { PAGE_STACK } from "../../lib/layout";
+import { formatDateTime } from "../../lib/format";
+import { formatValue } from "../../lib/numbers";
 
 /**
  * Feature 052: the Estructura tab (converged 2026-11-03).
@@ -110,9 +112,9 @@ function GeneratedView({ pack, query }: { pack: GeneratedPack; query: string }) 
           {T.generatedBadge}
         </Badge>
         <span className="text-ink-muted">
-          {T.generatedAt(new Date(pack.generated_at).toLocaleString())}
+          {T.generatedAt(formatDateTime(pack.generated_at))}
           {pack.generator.model ? ` · ${pack.generator.model}` : ""}
-          {pack.generator.tokens ? ` · ${T.tokens(pack.generator.tokens)}` : ""}
+          {pack.generator.tokens ? ` · ${T.tokens(formatValue(pack.generator.tokens, "integer"))}` : ""}
         </span>
       </div>
       {pack.generator.incomplete?.length ? (

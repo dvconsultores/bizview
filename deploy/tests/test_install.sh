@@ -33,7 +33,12 @@ check "no workspace or branding mounts" '! grep -qE "/(workspace|branding):" "$D
 check "certificate source passed" 'grep -q "CADDY_TLS" "$D/bizview.yml" && grep -q "^CADDY_TLS=auto" "$D/.env"'
 check "projects folder" '[[ -d "$D/projects" ]]'
 check "image cache folder" '[[ -d "$D/image-cache" ]]'
-check "watchtower scoped by label" 'grep -q "bizview-watchtower" "$D/bizview.yml" && grep -q "WATCHTOWER_LABEL_ENABLE" "$D/bizview.yml" && [[ $(grep -c "watchtower.enable" "$D/bizview.yml") == 3 ]]'
+check "watchtower scoped by label" 'grep -q "bizview-watchtower" "$D/bizview.yml" && grep -q "^      WATCHTOWER_LABEL_ENABLE: \"true\"$" "$D/bizview.yml" && [[ $(grep -cE "^ *com\.centurylinklabs\.watchtower\.enable: \"true\"$" "$D/bizview.yml") == 3 ]]'
+# The label is not stack isolation: another stack using the same enable label gets updated too, and
+# two unscoped watchers on one host stop each other on startup, so neither ever polls. Each
+# installation carries its own scope: the instance env + the scope label on every service and on the
+# watcher itself (4 lines; the comments around them mention the key and must not count).
+check "watchtower scoped by scope" 'grep -q "^      WATCHTOWER_SCOPE: bizview$" "$D/bizview.yml" && [[ $(grep -cE "^ *com\.centurylinklabs\.watchtower\.scope: \"bizview\"$" "$D/bizview.yml") == 4 ]]'
 # Engine 29+ rejects the API 1.25 client of containrrr/watchtower:1.7.1, so updates silently stop.
 check "watchtower speaks the current Docker API" 'grep -q "image: nickfedor/watchtower:1.24.0" "$D/bizview.yml" && ! grep -q "image: containrrr/watchtower" "$D/bizview.yml"'
 # caddy depends_on backend and rolling restarts reject dependency chains, which aborts every update.

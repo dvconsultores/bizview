@@ -204,15 +204,16 @@ export function DataTable({
 
   return (
     <Card className={maximized ? "flex h-full min-h-0 flex-col border-0 p-0 shadow-none" : undefined}
-          data-maximized={maximized ? "" : undefined}>
+          data-card="" data-maximized={maximized ? "" : undefined}>
       {maximized ? null : (
-        <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
+        <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3 pr-[96px]" data-part="header">
           <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{heading}</h2>
           {view.rows.length > 0 ? <CardMenu title={heading} onDownloadCsv={handleDownloadCsv} onMaximize={onMaximize} onViewAsTable={onViewAsTable} /> : null}
         </div>
       )}
       {/* Wide tables scroll inside the card, never the page. */}
-      <div className="max-w-full overflow-x-auto rounded-b-card" tabIndex={0} role="region" aria-label={heading}>
+      <div className="max-w-full overflow-x-auto rounded-b-card" tabIndex={0} role="region"
+           aria-label={heading} data-part="figure">
         <table className="min-w-full text-left text-sm">
           <thead>
             <tr className="bg-subtle text-xs font-semibold text-ink-muted">

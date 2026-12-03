@@ -73,8 +73,8 @@ export function GaugeTile({ component, items }: { component: WebComponent; items
   const visible = cut ? `${shown.slice(0, keep)}…` : shown;
 
   return (
-    <div className="h-full rounded-card border border-line bg-surface p-4 shadow-card">
-      <svg viewBox="0 0 200 110" role="img" aria-label={`${label}: ${shown}`} className="mx-auto block w-full max-w-[280px]">
+    <div className="h-full rounded-card border border-line bg-surface p-4 pt-[52px] shadow-card sm:pt-4" data-card="">
+      <svg viewBox="0 0 200 110" role="img" aria-label={`${label}: ${shown}`} data-part="figure" className="mx-auto block w-full max-w-[280px]">
         <title>{`${label}: ${shown}`}</title>
         {BAND_COLORS.map((color, i) => {
           const from = 180 - (i * 180) / 5;
@@ -113,7 +113,7 @@ export function GaugeTile({ component, items }: { component: WebComponent; items
           {visible}
         </text>
       </svg>
-      <div className="mt-2 text-center text-sm text-ink-muted">{label}</div>
+      <div className="mt-2 text-center text-sm text-ink-muted" data-part="header">{label}</div>
     </div>
   );
 }

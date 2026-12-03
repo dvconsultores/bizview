@@ -79,10 +79,10 @@ export function KpiCard({
 
   return (
     <Card className={`flex h-full w-full flex-col ${maximized ? "border-0 p-0 shadow-none" : "p-5"} ${className}`}
-          data-kpi-card={item.metric}
+          data-card="" data-kpi-card={item.metric}
           data-maximized={maximized ? "" : undefined}
           style={maximized ? undefined : { minHeight: KPI_MIN_HEIGHT }}>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 pr-[96px] sm:pr-0" data-part="header">
         <span
           aria-hidden
           className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent"
@@ -106,7 +106,7 @@ export function KpiCard({
         style={maximized ? { fontSize: "clamp(44px, 6vw, 96px)" } : undefined}
         title={full}
         label={full}
-        data={{ "data-kpi-value": "" }}
+        data={{ "data-kpi-value": "", "data-part": "figure" }}
       />
 
       {points && points.length > 0 ? (
@@ -116,7 +116,8 @@ export function KpiCard({
       {/* The row exists with and without a comparison: the cards in a row keep the same rhythm.
           Feature 067: the badge keeps its size and «antes …» wraps under it, never behind it. */}
       <div className={`kpi-compare mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 ${maximized ? "pt-4" : "pt-3"}`}
-           style={{ minHeight: `calc(12px + ${DELTA_ROW})` }} data-kpi-delta-row="">
+           style={{ minHeight: `calc(12px + ${DELTA_ROW})` }} data-kpi-delta-row=""
+           data-part="caption">
         {compared ? (
           item.previous === null || item.previous === undefined ? (
             // Feature 065: the comparison range exists but has no rows — say so, never an empty delta.

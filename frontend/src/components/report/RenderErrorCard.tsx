@@ -29,8 +29,8 @@ export function RenderErrorCard({ error }: { error: Card }) {
   const shown = rows.filter(([, value]) => value !== undefined && value !== "");
 
   return (
-    <div role="alert" className="rounded-xl bg-danger-soft p-3 text-sm text-danger-deep ring-1 ring-inset ring-danger-line">
-      <p className="font-semibold [overflow-wrap:anywhere]">{error.message}</p>
+    <div role="alert" className="rounded-xl bg-danger-soft p-3 pt-[52px] text-sm text-danger-deep ring-1 ring-inset ring-danger-line sm:pt-3" data-card="">
+      <p className="font-semibold [overflow-wrap:anywhere]" data-part="header">{error.message}</p>
       <details className="mt-2">
         <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide">{details.title}</summary>
         <dl className="mt-1 grid grid-cols-[auto,1fr] gap-x-2 gap-y-0.5 text-xs">
@@ -52,8 +52,8 @@ export function RenderErrorCard({ error }: { error: Card }) {
 export function NoDataCard({ error }: { error?: Card }) {
   const t = useT();
   return (
-    <div role="status" className="rounded-xl bg-surface-2 p-3 text-sm text-ink-muted ring-1 ring-inset ring-line">
-      <p>{error?.message || t.report.errors.noData}</p>
+    <div role="status" className="rounded-xl bg-surface-2 p-3 pt-[52px] text-sm text-ink-muted ring-1 ring-inset ring-line sm:pt-3" data-card="">
+      <p data-part="header">{error?.message || t.report.errors.noData}</p>
       {error ? (
         <details className="mt-2">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide">

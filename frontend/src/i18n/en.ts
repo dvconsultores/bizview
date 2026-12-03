@@ -490,7 +490,7 @@ export const en: Catalogue = {
       scanError: (message: string) => `The source could not be read right now: ${message}`,
       generatedBadge: "Generated with AI",
       generatedAt: (when: string) => `Generated on ${when}`,
-      tokens: (n: number) => `${n.toLocaleString("en")} tokens`,
+      tokens: (formatted: string) => `${formatted} tokens`,
       incomplete: (what: string) => `Not examined because of the run's ceiling: ${what}.`,
       search: "Search table or column",
       searchEmpty: (q: string) => `Nothing matches “${q}”.`,

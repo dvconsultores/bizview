@@ -183,10 +183,18 @@ describe("PieChart sizing (feature 062)", () => {
         roles={["blue", "green"]} topN={6} otherLabel="Otros" donut format="currency"
         emptyText="Sin datos" summary={<p>resumen</p>} maximized />,
     );
-    const box = container.querySelector(".flex.w-full.flex-1") as HTMLElement;
+    const svg = container.querySelector('[data-part="figure"]') as SVGSVGElement;
+    expect(svg).not.toBeNull();
+    const box = svg.closest("div.flex-1") as HTMLElement;
     expect(box).not.toBeNull();
     expect(box.className).toContain("items-center");
     expect(box.className).not.toContain("items-end");
+    // Feature 068: the dialog keeps a flexible, uncapped figure (the ring grows with the body);
+    // the card's phone flow is asserted in the non-maximized case below.
+    expect(box.className).toContain("flex-1");
+    expect(box.className).toContain("min-h-0");
+    expect(box.className).not.toContain("max-h");
+    expect(box.style.maxHeight).toBe("");
   });
 
   it("reserves the ring's height before the data arrives, so the card does not jump", () => {

@@ -770,15 +770,53 @@ restore a backup taken before that upgrade.
 The stack also runs **`watchtower`** (container `bizview-watchtower`): every
 `WATCHTOWER_POLL_INTERVAL` seconds (default 300) it pulls a newer image of the tag in
 `BIZVIEW_VERSION` and recreates only the containers of this installation, stopping dependents first
-and starting dependencies first. The site is unavailable for a few seconds during an update. It is
-scoped by label and never touches other stacks on the host. Rolling restarts are **not** enabled:
-`caddy` depends on `backend`, and Watchtower refuses rolling restarts across a dependency chain. Two
-consequences:
+and starting dependencies first. The site is unavailable for a few seconds during an update.
+Rolling restarts are **not** enabled: `caddy` depends on `backend`, and Watchtower refuses rolling
+restarts across a dependency chain. Two consequences:
 
 - with `BIZVIEW_VERSION=latest`, a publish updates the installation by itself — the commands
   above are then only needed to pin a version;
 - with a fixed tag such as `0.1.0`, nothing happens until you change the tag, which keeps an
   upgrade a deliberate act (the recommended setting for a customer).
+
+It only ever recreates its own three containers because it runs inside a **scope**: `WATCHTOWER_SCOPE:
+bizview` on the `watchtower` service and `com.centurylinklabs.watchtower.scope: bizview` on
+`backend`, `worker` and `caddy`. An instance manages the containers of its scope and removes only the
+other instances of that same scope.
+
+An installation that still carries only the enable label must apply **both halves together**: after
+copying the new `bizview.yml`, run `docker compose -f bizview.yml up -d` once. Recreating only the
+`watchtower` service would leave it watching nothing — the three services would no longer match its
+scope — while `up -d` recreates the watcher and the services whose labels changed. Confirm with the
+`--run-once` below (`scanned=3`).
+
+**On a host that also runs another stack with its own Watchtower** — the label is *not* what
+separates them. `WATCHTOWER_LABEL_ENABLE` only filters by `com.centurylinklabs.watchtower.enable`, and
+any other stack that follows the same convention carries that label too, so the watcher of one
+product updates the containers of the other. And by design an instance **stops and removes the other
+Watchtower instances it finds on the Docker host** (it logs `Found multiple running watchtower
+instances. Cleaning up.`); only a scope prevents that, and an instance without a scope still cleans up
+the scoped ones — so every stack on the host needs its own scope, not just this one. Each new watcher
+instance then schedules its first poll five minutes out, which is why two unscoped watchers can spend
+hours killing each other without ever updating anything. To confirm which containers an installation
+actually watches:
+
+```bash
+docker logs --tail 20 bizview-watchtower   # "Only checking containers in scope", no "multiple running watchtower instances"
+docker compose -f bizview.yml run --rm watchtower --run-once   # scanned=3, not every labelled container on the host
+```
+
+Watchtower gets the Docker socket, not your registry credentials, so an image pulled from a **private**
+registry fails every poll with `unauthorized`/`403`. If another stack on the host must be updated from
+one, mount the config read-only and point `DOCKER_CONFIG` at it:
+
+```yaml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HOME}/.docker/config.json:/config.json:ro
+    environment:
+      DOCKER_CONFIG: /
+```
 
 Watchtower recreates a container with **its own saved configuration**: it applies a new image,
 never a change to `bizview.yml`. A release that adds a service or renames containers (0.1.0 → the

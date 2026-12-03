@@ -86,6 +86,7 @@ export function LineChart({ frame, categories, series, area = false, labels,
             role={label ? "img" : undefined}
             aria-label={label}
             className="block"
+            data-part="figure"
           >
             <ValueAxis scale={scale} width={width} />
             {filled && current ? (

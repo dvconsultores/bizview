@@ -23,9 +23,10 @@ export function IndexTile({ component, items }: { component: WebComponent; items
   );
 
   return (
-    <div className="h-full rounded-card border border-line bg-surface p-4 shadow-card">
+    <div className="h-full rounded-card border border-line bg-surface p-4 pt-[52px] shadow-card sm:pt-4" data-card="">
       {/* Feature 067: the headline follows the same fit rule as the KPI numeral. */}
-      <FitNumeral texts={[shown]} className="text-3xl font-bold" title={shown} label={shown} />
+      <FitNumeral texts={[shown]} className="text-3xl font-bold" title={shown} label={shown}
+        data={{ "data-part": "figure" }} />
       {item ? <div className="mt-0.5 text-xs text-ink-muted">{localized(item, "label")}</div> : null}
       <div className="relative mt-4 h-3 rounded-full">
         <div

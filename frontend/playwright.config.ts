@@ -24,12 +24,19 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: [["list"]],
   use: { baseURL: "http://localhost:4173", locale: "es-ES", trace: "retain-on-failure", reducedMotion: "reduce" },
-  projects: engines.flatMap((e) =>
-    widths.map((w) => ({
-      name: `${e.name}-${w}`,
-      use: { ...e.use, viewport: { width: w, height: 740 }, deviceScaleFactor: 2 },
-    })),
-  ),
+  projects: [
+    ...engines.flatMap((e) =>
+      widths.map((w) => ({
+        name: `${e.name}-${w}`,
+        use: { ...e.use, viewport: { width: w, height: 740 }, deviceScaleFactor: 2 },
+      })),
+    ),
+    // Feature 068: the production phone width, and the project the required CI job targets.
+    {
+      name: "chromium-393",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 393, height: 851 }, deviceScaleFactor: 2 },
+    },
+  ],
   // The backend rebuilds a throwaway schema on every run: 45 migrations plus the workspace seed,
   // each statement crossing a slow link to the external BI database, so the readiness ceiling is
   // minutes rather than seconds (it is a maximum wait, not a fixed delay). Measured 2026-11-02:

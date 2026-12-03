@@ -477,7 +477,7 @@ export const es = {
       scanError: (message: string) => `No se pudo leer la fuente ahora mismo: ${message}`,
       generatedBadge: "Generada con IA",
       generatedAt: (when: string) => `Generada el ${when}`,
-      tokens: (n: number) => `${n.toLocaleString("es")} tokens`,
+      tokens: (formatted: string) => `${formatted} tokens`,
       incomplete: (what: string) => `No se examinaron por el tope de la corrida: ${what}.`,
       search: "Buscar tabla o columna",
       searchEmpty: (q: string) => `Nada coincide con «${q}».`,

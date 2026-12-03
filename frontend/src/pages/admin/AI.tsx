@@ -11,6 +11,7 @@ import { CodeChip } from "../../components/CodeChip";
 import { PageHeader } from "../../components/PageHeader";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
+import { formatDateTime } from "../../lib/format";
 
 function Item({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
@@ -142,7 +143,7 @@ function TestResult({ result }: { result: AITestResult }) {
       ) : null}
       <details className="mt-2 text-xs text-ink-muted">
         <summary className="cursor-pointer font-medium">{t.ai.details.title}</summary>
-        <p className="mt-1">{t.ai.details.at}: {new Date().toLocaleString()}</p>
+        <p className="mt-1">{t.ai.details.at}: {formatDateTime(new Date().toISOString())}</p>
         <p className="mt-1">{t.ai.details.log}</p>
         <p className="mt-1 overflow-x-auto rounded bg-subtle p-2 font-mono text-[11px]">
           {t.ai.details.cmd}
@@ -163,14 +164,14 @@ function RecordedOutcome({ status }: { status: AIStatus }) {
       {status.last_ok_at ? (
         <div className="flex flex-wrap gap-1">
           <dt className="font-semibold">{t.ai.lastOk}:</dt>
-          <dd>{new Date(status.last_ok_at).toLocaleString()}</dd>
+          <dd>{formatDateTime(status.last_ok_at)}</dd>
         </div>
       ) : null}
       {status.last_error_code ? (
         <div className="flex flex-wrap gap-1">
           <dt className="font-semibold">{t.ai.lastError}:</dt>
           <dd className="font-mono">{status.last_error_code}</dd>
-          {status.last_error_at ? <dd>({new Date(status.last_error_at).toLocaleString()})</dd> : null}
+          {status.last_error_at ? <dd>({formatDateTime(status.last_error_at)})</dd> : null}
         </div>
       ) : null}
       {status.last_error_detail ? (

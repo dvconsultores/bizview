@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { changeTone, formatChange, formatRange, formatValue } from "../../src/lib/numbers";
+import { changeTone, formatChange, formatRange, formatValue, formatValueCompact } from "../../src/lib/numbers";
 import { activate } from "../../src/i18n/live";
 
 const clean = (s: string) => s.replace(/ | /g, " ");
@@ -11,6 +11,16 @@ describe("report number formatting (matches the PDF)", () => {
     expect(clean(formatValue(12.5, "percent"))).toBe("12,5 %");
     expect(formatValue(null, "currency")).toBe("—");
     expect(formatValue("P1", "text")).toBe("P1");
+  });
+
+  it("groups thousands from 1.000, including four-digit values (feature 068)", () => {
+    expect(clean(formatValue(1370.52, "currency", "USD"))).toBe("1.370,52 USD");
+    expect(clean(formatValue(5348.25, "currency", "USD"))).toBe("5.348,25 USD");
+    expect(clean(formatValue(999.5, "currency", "USD"))).toBe("999,50 USD");
+    expect(clean(formatValue(1234, "integer"))).toBe("1.234");
+    expect(clean(formatValue(-1370.52, "currency", "USD"))).toBe("-1.370,52 USD");
+    expect(clean(formatValue(1234.5, "percent"))).toBe("1.234,5 %");
+    expect(clean(formatValueCompact(1_130_000, "currency", "USD"))).toBe("1,13 M USD");
   });
 
   it("describes changes with a zero base as new", () => {
@@ -39,6 +49,8 @@ describe("English formatting (feature 022)", () => {
     activate("en");
     expect(clean(formatValue(11.75, "currency", "USD"))).toBe("USD 11.75");
     expect(formatValue(12345, "integer")).toBe("12,345");
+    expect(clean(formatValue(1370.52, "currency", "USD"))).toBe("USD 1,370.52");
+    expect(formatValue(1234, "integer")).toBe("1,234");
     expect(formatValue(12.5, "percent")).toBe("12.5%");
   });
 

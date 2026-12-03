@@ -82,7 +82,7 @@ describe("compactPrecisionSteps", () => {
   });
 
   it("keeps one candidate below the compact threshold", () => {
-    expect(compactPrecisionSteps(1200, "currency", "USD").map(plain)).toEqual(["1200,00 USD"]);
+    expect(compactPrecisionSteps(1200, "currency", "USD").map(plain)).toEqual(["1.200,00 USD"]);
   });
 });
 
