@@ -266,3 +266,28 @@ def test_a_report_that_allows_custom_comparison_keeps_the_exact_months():
         "period": "custom", "from": "2026-11-01", "to": "2026-11-30",
         "compare": "custom", "compare_from": "2026-10-01", "compare_to": "2026-10-31",
     }
+
+
+def test_a_plain_year_is_a_custom_year_period():
+    result = parser.parse("genera 2026", parse_context())
+    assert result is not None
+    assert result.to_document() == {
+        "action": "set", "period": "custom", "from": "2026-01-01", "to": "2026-12-31",
+    }
+
+
+def test_two_named_months_accept_comparado_without_con():
+    result = parser.parse("genera diciembre comparado octubre", parse_context())
+    assert result is not None
+    assert result.to_document() == {
+        "action": "set", "period": "custom", "compare": "custom",
+        "from": "2026-12-01", "to": "2026-12-31",
+        "compare_from": "2026-10-01", "compare_to": "2026-10-31",
+    }
+
+
+@pytest.mark.parametrize("phrase", ["filtra por jesus", "filtrame por jesus", "busca jesus"])
+def test_any_filter_verb_keeps_the_value_for_local_matching(phrase: str):
+    result = parser.parse(phrase, parse_context())
+    assert result is not None and result.action == "filter"
+    assert result.to_document()["filters"] == [{"dimension": "__value__", "values": ["jesus"]}]

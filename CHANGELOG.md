@@ -114,6 +114,14 @@ All notable changes to this project are documented here. The format follows
   `specs/064-view-as-table/tasks.md`; the 068 overlap helper now treats the toolbar as a card part,
   so a toolbar over a title fails the geometry suite.
 
+- **Voice understands years, «comparado octubre» and any filter value (069)**. The parser now
+  accepts a bare year («genera 2026»), a month plus year («diciembre 2026»), and a comparison
+  without «con» («diciembre comparado octubre»); it also understands common filter verbs such as
+  «filtrame», «busca» and «restringe». Filter matching asks the database for candidates near the
+  spoken text first, then ranks the full distinct list with the accent-insensitive matcher (up to
+  5,000 values per dimension), and an exact value beats a longer name that merely starts with it
+  («Jesús» over «Jesús Castellano») while near-homophones still ask «¿Cuál?».
+
 - **Voice commands send themselves when the reader stops speaking (069)**. The level meter now
   follows the room's noise floor instead of a single threshold, waits 1.5 s of silence after speech
   (or 8 s with no speech, which cancels instead of uploading silence), and resumes the analyser graph

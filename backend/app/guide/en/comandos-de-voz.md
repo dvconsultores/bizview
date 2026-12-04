@@ -15,8 +15,9 @@ permission; on desktop only if the super user enables “Show on desktop too”.
 
 ## How to
 
-Hold the floating microphone and speak; release it and it is transcribed. You can also tap once to
-start and tap again to stop. Recording stops at 20 seconds or after 2 seconds of silence. You see
+Tap the floating microphone once and speak: when you stop talking, the recording is sent by itself
+after **1.5 seconds of silence**, with no need to tap again. You can also hold it and release to
+send. Recording stops at 20 seconds; if you do not speak within 8 seconds it is cancelled. You see
 “Listening…”, then “Transcribing…”, then the recognised text for a few seconds. What changes is
 applied to the dashboard URL exactly as when you use **Filters** or Parameters: the link can be
 shared, PDF and CSV respect it, and the toast shows a summary with **Undo**.
@@ -24,11 +25,13 @@ shared, PDF and CSV respect it, and the toast shows a summary with **Undo**.
 ## Options
 
 - Open a dashboard: “open sales by brand” or “open customers by amount”.
-- Period: “today”, “yesterday”, “this week”, “this month”, “last month”, “December”, “from
-  November 1 to 15”, “this year”, “last year”.
-- Comparison: “compared with last month”, “versus the previous year”, “no comparison”.
-- Filters: “filter by reveex and calbos”, “only the seller Jesús Castellano”, “remove the brand
-  filter”, “clear all”.
+- Period: “today”, “yesterday”, “this week”, “this month”, “last month”, “December”, “2026”,
+  “December 2026”, “from November 1 to 15”, “this year”, “last year”.
+- Comparison: “compared with last month”, “December compared October”, “versus the previous year”,
+  “2026 against 2025”, “no comparison”.
+- Filters: “filter by reveex and calbos”, “filter by Jesús”, “search Jesús”, “only the seller Jesús
+  Castellano”, “remove the brand filter”, “clear all”. You can name any value that appears in the
+  dashboard's filters; when you do not name the dimension, every dimension is searched.
 - Cards: “maximize customers by amount”, “next”, “previous”, “close”.
 - Table: “show the table of products”.
 

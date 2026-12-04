@@ -15,9 +15,10 @@ si el superusuario activa «Mostrar también en escritorio».
 
 ## Cómo se hace
 
-Mantén el micrófono flotante pulsado y habla; al soltarlo se transcribe. También puedes tocar una vez
-para empezar y otra para parar. La grabación se corta a los 20 segundos o tras 2 segundos de
-silencio. Verás «Escuchando…», después «Transcribiendo…» y el texto reconocido durante unos segundos.
+Toca el micrófono flotante una vez y habla: al dejar de hablar, la grabación se envía sola tras
+**1,5 segundos de silencio**, sin que tengas que tocar otra vez. También puedes mantenerlo pulsado y
+soltarlo para enviar. La grabación se corta a los 20 segundos; si no hablas en 8 segundos, se
+cancela. Verás «Escuchando…», después «Transcribiendo…» y el texto reconocido durante unos segundos.
 Lo que cambia se aplica a la URL del tablero igual que cuando usas **Filtros** o Parámetros: el
 enlace se puede compartir, el PDF y el CSV lo respetan y el toast muestra un resumen con
 **Deshacer**.
@@ -25,11 +26,13 @@ enlace se puede compartir, el PDF y el CSV lo respetan y el toast muestra un res
 ## Opciones
 
 - Abrir un tablero: «abre ventas por marca» o «abre clientes por monto».
-- Período: «hoy», «ayer», «esta semana», «este mes», «mes pasado», «diciembre», «del 1 al 15 de
-  noviembre», «este año», «año pasado».
-- Comparación: «comparado con el mes pasado», «versus el año anterior», «sin comparación».
-- Filtros: «filtra por reveex y calbos», «solo el vendedor Jesús Castellano», «quita el filtro de
-  marca», «limpia todo».
+- Período: «hoy», «ayer», «esta semana», «este mes», «mes pasado», «diciembre», «2026», «diciembre
+  2026», «del 1 al 15 de noviembre», «este año», «año pasado».
+- Comparación: «comparado con el mes pasado», «diciembre comparado octubre», «versus el año
+  anterior», «2026 contra 2025», «sin comparación».
+- Filtros: «filtra por reveex y calbos», «filtra por Jesús», «busca Jesús», «solo el vendedor Jesús
+  Castellano», «quita el filtro de marca», «limpia todo». Puedes nombrar cualquier valor que
+  aparezca en los filtros del tablero; si no nombras la dimensión, se busca en todas.
 - Tarjetas: «amplía clientes por monto», «siguiente», «anterior», «cierra».
 - Tabla: «muéstrame la tabla de productos».
 

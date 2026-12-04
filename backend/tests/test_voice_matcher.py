@@ -70,3 +70,11 @@ def test_dimension_variants_cover_plural_and_english():
 def test_dimension_phrase_after_an_article():
     assert matcher.looks_like_dimension("el vendedor", "vendedor")
     assert matcher.looks_like_dimension("vendedor jesús castellano", "vendedor")
+
+
+def test_an_exact_value_beats_a_longer_name_with_the_same_token():
+    candidates = matcher.rank("jesus", ["Jesús", "Jesús Castellano"],
+                              dimension="vendedor", label="Vendedor")
+    decided, ambiguous = matcher.decide(candidates)
+    assert not ambiguous
+    assert decided[0].value == "Jesús"

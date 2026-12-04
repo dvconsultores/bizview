@@ -23,7 +23,7 @@ from app.voice import model as voice_model
 from app.voice import settings as voice_settings
 from app.voice.provider import VoiceError, get_provider
 
-MAX_OPTIONS = 200
+MAX_OPTIONS = 5_000
 MAX_CHOICES = 5
 
 
@@ -130,10 +130,22 @@ def _definition_label(definition: dict, dimension: str) -> str:
     return str(spec.get("label") or dimension)
 
 
-def _options(db: Session, ctx, sel, dimension: str) -> list[str]:
+def _options(db: Session, ctx, sel, dimension: str, spoken: str | None = None) -> list[str]:
+    """Distinct values for one dimension, narrowed by the spoken text when the database can.
+
+    `q` is an ILIKE substring, so it accelerates the common case but is accent-sensitive; when it
+    returns nothing (for example "jesus" against "Jesús") the full distinct list is ranked locally
+    by the accent-insensitive matcher. The larger ceiling is what lets a value outside the filter
+    sheet's first page still be found by voice.
+    """
+    timezone = voice_settings.get_settings().timezone
     try:
-        values, _ = reports_api.engine.filter_options(ctx, dimension, sel,
-                                                     voice_settings.get_settings().timezone,
+        if spoken:
+            values, _ = reports_api.engine.filter_options(ctx, dimension, sel, timezone,
+                                                         q=spoken, limit=MAX_OPTIONS)
+            if values:
+                return values
+        values, _ = reports_api.engine.filter_options(ctx, dimension, sel, timezone,
                                                      limit=MAX_OPTIONS)
         return values
     except Exception:
@@ -149,7 +161,7 @@ def _match_one(spoken: str, db: Session, ctx, sel, dimensions: list[parser.Dimen
         if fixed is not None and dimension.id != fixed:
             continue
         searched.append(dimension)
-        options = _options(db, ctx, sel, dimension.id)
+        options = _options(db, ctx, sel, dimension.id, spoken)
         if not options:
             continue
         candidates.extend(matcher.rank(spoken, options, dimension=dimension.id,

@@ -103,6 +103,7 @@ MONTHS = {
 }
 #: "mar" is deliberately absent: it is the first three letters of "marca" and a false period would
 #: be worse than not understanding "mar".
+YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 
 FORBIDDEN = re.compile(
     r"\b(descarga|descargar|descargame|download|pdf|csv|excel|xlsx|correo|email|mail|"
@@ -129,11 +130,14 @@ CLEAR = re.compile(
     r"\b(limpia|limpiar|limpialo|limpia todo|clear|clear all|quita todos|quitar todos|"
     r"quita todas|borra todos|borra todas|borra los filtros|borra el filtro)\b")
 UNFILTER = re.compile(r"\b(quita|quitar|remove|elimina|eliminar)\b")
-FILTER = re.compile(r"\b(filtra|filtrar|filter|solo|only|agrega|añade|anade|add)\b")
+FILTER = re.compile(
+    r"\b(filtra|filtrame|filtralo|filtrar|filtro|filter|solo|solamente|only|agrega|añade|anade|"
+    r"add|busca|buscar|search|restringe|restringir|aplica|aplicar|limita|limitar|selecciona|"
+    r"seleccionar|escoge|escoger|muestrame solo|muestra solo|show only)\b")
 OPEN = re.compile(r"\b(abre|abrir|abreme|open|ve a|ir a|go to|muestrame|muéstrame|show me|"
                   r"llevame|lleva me|navega a)\b")
 COMPARE_LEAD = re.compile(
-    r"\b(comparado con|comparada con|comparado a|comparar con|compara con|comparame con|"
+    r"\b(comparado|comparada|comparado a|comparar con|compara con|comparame con|"
     r"compárame con|versus|vs\.?|contra|against|compared (?:to|with)|"
     r"compare (?:to|with))\b")
 SAME_PERIOD_YEAR = re.compile(
@@ -369,6 +373,14 @@ def _period(text: str, today: date) -> tuple[str | None, date | None, date | Non
         custom = _custom_range_for(preset, today)
         if custom:
             return "custom", custom[0], custom[1], text
+    year_match = YEAR.search(text)
+    if year_match:
+        year = int(year_match.group())
+        for word, month in MONTHS.items():
+            if re.search(rf"\b{re.escape(word)}\b", text):
+                first, last = _month_range(year, month)
+                return "custom", first, last, text
+        return "custom", date(year, 1, 1), date(year, 12, 31), text
     for word, month in MONTHS.items():
         if re.search(rf"\b{re.escape(word)}\b", text):
             first, last = _absolute_month(month, today)
@@ -402,6 +414,10 @@ def _comparison(text: str, today: date) -> tuple[str | None, date | None, date |
         if re.search(rf"\b{re.escape(word)}\b", tail):
             first, last = _absolute_month(month, today)
             return "custom", first, last, _without(text, lead, after, tail)
+    year = YEAR.search(tail)
+    if year:
+        y = int(year.group())
+        return "custom", date(y, 1, 1), date(y, 12, 31), _without(text, lead, after, tail)
     if not tail:
         return None, None, None, text
     # "compara con X" where X is not a recognised period: leave it to the model.

@@ -129,6 +129,18 @@ def decide(candidates: list[Candidate]) -> tuple[list[Candidate], bool]:
     """The confident best, or the tie set. Second value is True when ambiguous."""
     if not candidates:
         return [], False
+    # "Jesús" is an exact match for "jesus" and only a token match for "Jesús Castellano";
+    # prefer the exact value instead of asking «¿Cuál?» for a suffix that happens to be another
+    # person. The same exact value in two dimensions is still a real ambiguity.
+    exact = [item for item in candidates if item.score >= 1.0]
+    if len({(item.dimension, item.value) for item in exact}) == 1:
+        # Only prefer the exact value over a *longer name that starts with it* ("Jesús" vs
+        # "Jesús Castellano"); a near-homophone ("REVEEX" vs "REBEEX") must still ask.
+        base = fold(exact[0].value)
+        rest = [item for item in candidates
+                if item.value != exact[0].value and item.score >= CONFIDENT]
+        if all(fold(item.value).startswith(base + " ") for item in rest):
+            return [exact[0]], False
     best = candidates[0]
     if best.score < CONFIDENT:
         return [], False
