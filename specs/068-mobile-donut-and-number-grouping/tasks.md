@@ -198,13 +198,15 @@ width they need.
 - [x] T035 Playwright phone case in `data-table.spec.ts`: search, count, copy and download share one
   row at 393 px, the search keeps ≥ 120 px, every action is ≥ 44 px, labels are icon-only, and the
   page does not overflow.
-- [x] T036 `CHANGELOG.md` under Unreleased.
+- [x] T036 The report filter (`MultiSelect`) puts its label and search field on **one row** on a
+  phone (`max-sm:grid` with the label in column 1, the field in column 2 and the selected chips on
+  the row below), so each filter is complete in a single line instead of label-above-field.
+- [x] T037 `CHANGELOG.md` under Unreleased.
 
 ### Verification
 
 - `npx tsc --noEmit` — clean.
-- `npx vitest run` — **962 passed**, including the new toolbar contract test in
-  `data-table.test.tsx`.
+- `npx vitest run` — **969 passed**, including the toolbar and one-row filter contracts.
 - The 393 px geometry case passed 1/1 before a pre-existing report-page crash appeared in this
   checkout (`Cannot read properties of undefined (reading 'map')` on `/r/ventas-layout` and
   `/r/ventas-marca`; the dashboard renders no `[data-table-action]`). The crash is independent of

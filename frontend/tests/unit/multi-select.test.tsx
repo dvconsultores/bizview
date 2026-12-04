@@ -119,6 +119,20 @@ describe("MultiSelect", () => {
     expect(label?.getAttribute("for")).toBe(input.id);
   });
 
+  it("puts the label and its search field on one row on a phone", async () => {
+    const loadOptions = vi.fn(async () => ({ items: ["Nike"], truncated: false }));
+    await renderHarness({ loadOptions, initialValues: ["Nike"] });
+    const wrapper = container.firstElementChild as HTMLElement;
+    expect(wrapper.className).toContain("max-sm:grid");
+    const label = container.querySelector("label") as HTMLLabelElement;
+    const input = getInput();
+    expect(label.parentElement?.className).toContain("max-sm:row-start-1");
+    expect(input.parentElement?.className).toContain("max-sm:row-start-1");
+    expect(input.parentElement?.className).toContain("max-sm:col-start-2");
+    const chips = container.querySelector("ul[aria-label]") as HTMLElement;
+    expect(chips.className).toContain("max-sm:row-start-2");
+  });
+
   it("opens on focus, loads options, and renders options with aria-selected", async () => {
     const loadOptions = vi.fn(async () => ({
       items: ["Nike", "Adidas"],

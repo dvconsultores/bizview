@@ -284,9 +284,11 @@ export function MultiSelect({
     state.status === "error" ? "text-danger" : "text-ink-soft";
 
   return (
-    <div className={className} ref={wrapperRef} onBlur={handleWrapperBlur}>
-      <div className="mb-1.5 flex items-baseline gap-0.5">
-        <label htmlFor={inputId} className="block text-sm font-semibold text-ink-2">
+    <div className={`${className ?? ""} max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-2 max-sm:gap-y-2`}
+         ref={wrapperRef} onBlur={handleWrapperBlur}>
+      <div className="mb-1.5 flex items-baseline gap-0.5 max-sm:col-start-1 max-sm:row-start-1 max-sm:mb-0 max-sm:min-w-0">
+        <label htmlFor={inputId}
+               className="block text-sm font-semibold text-ink-2 max-sm:whitespace-nowrap">
           {label}
         </label>
       </div>
@@ -294,7 +296,7 @@ export function MultiSelect({
       {values.length > 0 && (
         <ul
           aria-label={t.multiSelect.selected(label)}
-          className="mb-2 flex flex-wrap gap-1.5"
+          className="mb-2 flex flex-wrap gap-1.5 max-sm:col-span-2 max-sm:row-start-2 max-sm:mb-0"
         >
           {values.map((value) => (
             <li key={value} className="max-w-full">
@@ -325,7 +327,7 @@ export function MultiSelect({
         </ul>
       )}
 
-      <div className="relative">
+      <div className="relative max-sm:col-start-2 max-sm:row-start-1 max-sm:min-w-0">
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft"

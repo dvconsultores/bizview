@@ -125,8 +125,11 @@ All notable changes to this project are documented here. The format follows
   share one non-wrapping toolbar: the search field (with its magnifier on the left) takes the free
   width, the row count stays visible, and copy/CSV are 44 px icon targets whose labels appear from
   640 px up. The product filter's combobox uses the same neutral search treatment (magnifier left,
-  `border-line`/`bg-surface`) instead of the inverted field. A phone Playwright case measures the
-  row at 393 px, the 44 px targets and the absence of horizontal overflow. No constitution change.
+  `border-line`/`bg-surface`) instead of the inverted field. On a phone each filter label and its
+  search field share **one row** (the selected chips wrap below), so a filter is complete on one
+  line instead of label-above-field. A phone Playwright case measures the table row at 393 px, the
+  44 px targets and the absence of horizontal overflow; unit tests pin both one-row contracts. No
+  constitution change.
 
 - **The percentage inside a donut or pie slice is readable on every palette and theme (068b)**.
   The slice label used a tint of the slice's own colour (light blue on blue, light orange on orange)
