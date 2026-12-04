@@ -21,6 +21,7 @@ async function open(page: Page) {
   await expect(overlay).toHaveCount(0);
 }
 
+
 test.describe("view as table", () => {
   test.use({ viewport: { width: 1280, height: 900 }, colorScheme: "light" });
 
@@ -82,6 +83,56 @@ test.describe("view as table", () => {
 
 test.describe("phone", () => {
   test.use({ viewport: { width: 360, height: 800 } });
+
+  test("the search, row count and export actions stay on one row", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 851 });
+    await open(page);
+    await page.locator('[data-layout-id="ranking"] button[aria-expanded]').click();
+    await page.getByRole("button", { name: "Ver como tabla", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+
+    const measured = await page.evaluate(() => {
+      const toolbar = document.querySelector<HTMLElement>("[data-table-toolbar]");
+      if (!toolbar) return null;
+      const box = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+                 width: rect.width, height: rect.height,
+                 center: rect.top + rect.height / 2 };
+      };
+      const search = toolbar.querySelector<HTMLInputElement>('input[type="search"]');
+      const count = toolbar.querySelector<HTMLElement>("[data-card-data-count]");
+      const actions = [...toolbar.querySelectorAll<HTMLButtonElement>("button")];
+      const toolbarBox = box(toolbar);
+      return {
+        toolbar: toolbarBox,
+        search: search ? box(search) : null,
+        count: count ? box(count) : null,
+        actions: actions.map((button) => ({
+          ...box(button),
+          label: button.getAttribute("aria-label"),
+          textVisible: [...button.querySelectorAll("span")].some((span) => getComputedStyle(span).display !== "none"),
+        })),
+        viewport: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    expect(measured).not.toBeNull();
+    const centers = [measured!.search!.center, measured!.count!.center,
+                     ...measured!.actions.map((action) => action.center)];
+    expect(Math.max(...centers) - Math.min(...centers), "one row").toBeLessThanOrEqual(2);
+    expect(measured!.search!.width, "the search keeps usable width").toBeGreaterThanOrEqual(120);
+    expect(measured!.count!.right).toBeLessThanOrEqual(measured!.actions[0].left + 1);
+    expect(measured!.actions).toHaveLength(2);
+    for (const action of measured!.actions) {
+      expect(action.height, "44 px touch target").toBeGreaterThanOrEqual(43);
+      expect(action.width).toBeGreaterThanOrEqual(43);
+      expect(action.label).toBeTruthy();
+      expect(action.textVisible, "labels collapse to icons on a phone").toBe(false);
+    }
+    expect(measured!.scrollWidth).toBeLessThanOrEqual(measured!.viewport);
+  });
 
   test("the table scrolls inside the dialog, never the page", async ({ page }) => {
     await open(page);

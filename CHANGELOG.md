@@ -97,6 +97,15 @@ All notable changes to this project are documented here. The format follows
   already a single stack and are unchanged. The phone unit test and the `mobile-fixes` e2e test
   assert the stack and each control's full width instead of the shared row.
 
+- **The table dialog's search and actions are one row on a phone (068c)**. Opening «Datos: …» on a
+  393 px phone used to put the search field on one row and «1359 filas · Copiar · Descargar CSV» on
+  the next, with the desktop labels spending the width. `CardDataTable` and `RemoteDataTable` now
+  share one non-wrapping toolbar: the search field (with its magnifier on the left) takes the free
+  width, the row count stays visible, and copy/CSV are 44 px icon targets whose labels appear from
+  640 px up. The product filter's combobox uses the same neutral search treatment (magnifier left,
+  `border-line`/`bg-surface`) instead of the inverted field. A phone Playwright case measures the
+  row at 393 px, the 44 px targets and the absence of horizontal overflow. No constitution change.
+
 - **The percentage inside a donut or pie slice is readable on every palette and theme (068b)**.
   The slice label used a tint of the slice's own colour (light blue on blue, light orange on orange)
   and could not be read. Each label now uses the theme's `on-dark` (white) or `on-light` (near-black)

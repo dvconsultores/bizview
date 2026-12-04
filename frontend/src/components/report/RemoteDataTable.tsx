@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Copy, Download, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import type { ReportTablePayload, SortDirection, WebComponent } from "../../api/types";
 import { api, ApiError } from "../../api/client";
 import { useT } from "../../i18n";
@@ -9,6 +9,7 @@ import {
   type DataColumn, type DataRow, type DataTableOptions,
 } from "../../lib/dataTable";
 import type { CrossFilterState } from "./crossFilter";
+import { TableToolbar } from "./TableToolbar";
 
 /** Feature 067: 50 rows a page; the dialog is never cut by the chart's `limit`. */
 export const TABLE_PAGE_SIZE = 50;
@@ -215,34 +216,22 @@ export function RemoteDataTable({
 
   return (
     <div className="flex min-h-0 flex-col gap-3" data-card-data-table="" data-card-data-remote="">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-          aria-label={t.reportParams.dataTable.search}
-          placeholder={t.reportParams.dataTable.search}
-          className="min-h-tap min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-        />
-        <span className="text-sm text-ink-muted" data-card-data-count="">
-          {loading ? t.common.loading : t.reportParams.dataTable.rows(totalRows)}
-        </span>
-        {hideExport ? null : (
-          <button type="button" onClick={() => void copy()} disabled={exporting || loading}
-                  className="inline-flex min-h-tap items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-ink-2 hover:bg-subtle disabled:opacity-60">
-            {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
-            {copied ? t.reportParams.dataTable.copied : t.reportParams.dataTable.copy}
-          </button>
-        )}
-        <span role="status" className="text-sm font-semibold text-positive">{copied ? t.reportParams.dataTable.copied : ""}</span>
-        {hideExport ? null : (
-          <button type="button" onClick={() => void download()} disabled={exporting || loading}
-                  className="inline-flex min-h-tap items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-ink-2 hover:bg-subtle disabled:opacity-60">
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Download className="h-4 w-4" aria-hidden />}
-            {t.reportParams.downloadCsv}
-          </button>
-        )}
-      </div>
+      <TableToolbar
+        query={typed}
+        onQuery={setTyped}
+        count={loading ? t.common.loading : t.reportParams.dataTable.rows(totalRows)}
+        copied={copied}
+        exporting={exporting}
+        onCopy={() => void copy()}
+        onDownload={() => void download()}
+        hideExport={hideExport}
+        labels={{
+          search: t.reportParams.dataTable.search,
+          copy: t.reportParams.dataTable.copy,
+          copied: t.reportParams.dataTable.copied,
+          download: t.reportParams.downloadCsv,
+        }}
+      />
 
       {error ? (
         <p role="alert" className="text-sm text-danger-strong">{error}</p>

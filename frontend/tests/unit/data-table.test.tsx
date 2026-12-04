@@ -253,6 +253,19 @@ describe("CardDataTable", () => {
     );
   });
 
+  it("keeps the search, count and export actions in one toolbar row", () => {
+    mount(<CardDataTable view={ranking} options={{ def }} currency="USD" />);
+    const toolbar = container.querySelector("[data-table-toolbar]");
+    expect(toolbar).not.toBeNull();
+    expect(toolbar!.querySelector('input[type="search"]')).not.toBeNull();
+    expect(toolbar!.querySelector("[data-card-data-count]")?.textContent).toBe(
+      t.reportParams.dataTable.rows(2));
+    const actions = [...toolbar!.querySelectorAll("button")];
+    expect(actions).toHaveLength(2);
+    for (const action of actions) expect(action.getAttribute("aria-label")).toBeTruthy();
+    expect(toolbar!.className).not.toContain("flex-wrap");
+  });
+
   it("keeps the totals row on screen and adds a subtotal for a search", () => {
     mount(<CardDataTable view={twoMetrics} options={{ def }} currency="USD" />);
     const totals = container.querySelector("[data-card-data-totals]");

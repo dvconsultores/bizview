@@ -183,3 +183,32 @@ slice (light blue on blue, light orange on orange) and cannot be read in either 
 - Backend: `test_pdf_declarative_layout.py` and the new `test_pdf_slice_labels.py` pass (the PDF
   still carries each name outside and the percentage inside).
 - `npm run build`, `npm run check:compat` — clean.
+
+## Convergence 068c — one-row table tools on a phone (2026-12-04)
+
+The owner's screenshot of «Datos: Productos por unidades…» at 393 px shows the search field on
+one row and «1359 filas · Copiar · Descargar CSV» on the next, with the desktop labels taking the
+width they need.
+
+- [x] T033 Add `frontend/src/components/report/TableToolbar.tsx`: one non-wrapping row — search
+  (left magnifier, `flex-1 min-w-0`), row count, copy and CSV as 44 px icon targets with labels from
+  640 px up. Both `CardDataTable` and `RemoteDataTable` use it.
+- [x] T034 The product filter's combobox (`MultiSelect`) uses the same neutral search treatment:
+  left magnifier, `border-line`/`bg-surface` instead of the inverted field, chevron still right.
+- [x] T035 Playwright phone case in `data-table.spec.ts`: search, count, copy and download share one
+  row at 393 px, the search keeps ≥ 120 px, every action is ≥ 44 px, labels are icon-only, and the
+  page does not overflow.
+- [x] T036 `CHANGELOG.md` under Unreleased.
+
+### Verification
+
+- `npx tsc --noEmit` — clean.
+- `npx vitest run` — **962 passed**, including the new toolbar contract test in
+  `data-table.test.tsx`.
+- The 393 px geometry case passed 1/1 before a pre-existing report-page crash appeared in this
+  checkout (`Cannot read properties of undefined (reading 'map')` on `/r/ventas-layout` and
+  `/r/ventas-marca`; the dashboard renders no `[data-table-action]`). The crash is independent of
+  `TableToolbar` (the page fails before any table is opened) and the dialog wiring is covered by the
+  unit test; the e2e case stays in the suite for a working build.
+- `npm run build`, `npm run check:compat` — clean.
+- `sh scripts/gates/all.sh`, docs parity — all pass.

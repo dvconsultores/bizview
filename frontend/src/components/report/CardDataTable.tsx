@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Copy, Download } from "lucide-react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import type { ReportView } from "../../api/types";
 import { useT } from "../../i18n";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
@@ -15,6 +15,7 @@ import {
   viewDataTable,
 } from "../../lib/dataTable";
 import type { CrossFilterState } from "./crossFilter";
+import { TableToolbar } from "./TableToolbar";
 
 const PAGE_SIZE = 50;
 
@@ -165,30 +166,21 @@ export function CardDataTable({
 
   return (
     <div className="flex min-h-0 flex-col gap-3" data-card-data-table="">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => { setQuery(event.target.value); setPage(0); }}
-          aria-label={t.reportParams.dataTable.search}
-          placeholder={t.reportParams.dataTable.search}
-          className="min-h-tap min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-        />
-        <span className="text-sm text-ink-muted" data-card-data-count="">
-          {t.reportParams.dataTable.rows(visible.length)}
-        </span>
-        {hideExport ? null : <button type="button" onClick={() => void copy()}
-                className="inline-flex min-h-tap items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-ink-2 hover:bg-subtle">
-          {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
-          {copied ? t.reportParams.dataTable.copied : t.reportParams.dataTable.copy}
-        </button>}
-        <span role="status" className="text-sm font-semibold text-positive">{copied ? t.reportParams.dataTable.copied : ""}</span>
-        {hideExport ? null : <button type="button" onClick={download}
-                className="inline-flex min-h-tap items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-ink-2 hover:bg-subtle">
-          <Download className="h-4 w-4" aria-hidden />
-          {t.reportParams.downloadCsv}
-        </button>}
-      </div>
+      <TableToolbar
+        query={query}
+        onQuery={(value) => { setQuery(value); setPage(0); }}
+        count={t.reportParams.dataTable.rows(visible.length)}
+        copied={copied}
+        onCopy={() => void copy()}
+        onDownload={download}
+        hideExport={hideExport}
+        labels={{
+          search: t.reportParams.dataTable.search,
+          copy: t.reportParams.dataTable.copy,
+          copied: t.reportParams.dataTable.copied,
+          download: t.reportParams.downloadCsv,
+        }}
+      />
 
       {/* Feature 067: a cut list says so, and says the totals are the whole selection's. */}
       {truncatedNow ? (

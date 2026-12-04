@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown, Search, X } from "lucide-react";
 import { useT } from "../i18n";
 import { MAX_FILTER_VALUES } from "../lib/reportQuery";
 
@@ -326,6 +326,10 @@ export function MultiSelect({
       )}
 
       <div className="relative">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft"
+        />
         <input
           ref={inputRef}
           id={inputId}
@@ -347,7 +351,7 @@ export function MultiSelect({
           onFocus={handleInputFocus}
           onClick={handleInputClick}
           onKeyDown={handleKeyDown}
-          className="block min-h-[3.25rem] w-full rounded-xl border px-4 py-3 pr-11 text-ink max-sm:min-h-tap max-sm:py-2 placeholder-ink-faint transition-colors focus:outline-none focus:ring-2 border-transparent bg-field focus:ring-field-focus disabled:cursor-not-allowed disabled:opacity-50"
+          className="block min-h-[3.25rem] w-full rounded-xl border border-line bg-surface py-3 pl-11 pr-11 text-ink max-sm:min-h-tap max-sm:py-2 placeholder-ink-faint transition-colors focus:outline-none focus:ring-2 focus:ring-field-focus disabled:cursor-not-allowed disabled:opacity-50"
         />
         <ChevronDown
           aria-hidden="true"
