@@ -31,8 +31,12 @@
 		-Server
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "same-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 	}
+
+	# Voice (feature 069) needs the microphone allowlisted only on the signed-in app pages.
+	# Share links (/s/*), widgets (/w/*) and the sign-in/password pages never offer voice, so they
+	# keep microphone=() below. `microphone=(self)` still asks the browser for permission; it only
+	# stops the policy from blocking the prompt.
 
 	# Framing is refused everywhere (feature 018, FR-008): no page of the product may be shown
 	# inside another site. A widget (feature 065) is the one exception, and its permission is the
@@ -84,6 +88,7 @@
 			# Fail closed: a widget answer that is missing keeps the site-wide refusal, so a broken
 			# backend can never make the product frameable.
 			header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+			header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 			header X-Robots-Tag "noindex, nofollow"
 			header Cache-Control "no-store"
 			# `forward_auth` copies the answer's headers onto the request (it is designed to pass
@@ -109,20 +114,30 @@
 	handle_path /branding/* {
 		root * /branding
 		header Cache-Control "public, max-age=3600"
+		header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 		file_server
 	}
 
 	handle {
 		root * /srv
+		# The signed-in app is the only place where the browser may ask for the microphone; the
+		# share pages and the sign-in/password pages below override this with microphone=().
+		@voice_app {
+			not path /s/* /ingresar /ingresar/* /cambiar-clave
+		}
+		header @voice_app Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=()"
 		@assets path /assets/*
 		header @assets Cache-Control "public, max-age=31536000, immutable"
 		# Shared pages (/s/<token>) are never indexed or cached; the site-wide Referrer-Policy
 		# (same-origin) already keeps the token from leaking to other origins.
 		@shared path /s/*
 		header @shared {
+			Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 			X-Robots-Tag "noindex, nofollow"
 			Cache-Control "no-store"
 		}
+		@signin path /ingresar /ingresar/* /cambiar-clave
+		header @signin Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
 		@html not path /assets/* /s/*
 		header @html Cache-Control "no-cache"
 		try_files {path} /index.html

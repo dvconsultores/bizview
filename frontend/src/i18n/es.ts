@@ -2131,6 +2131,10 @@ export const es = {
       audioTooLarge: "La grabación supera 1 MiB. Habla menos tiempo.",
       audioTooLong: "La grabación supera 20 segundos.",
       recorder: "No pude usar el micrófono en este navegador.",
+      noMicrophone: "No encontré un micrófono. Conecta uno e inténtalo de nuevo.",
+      microphoneBusy: "Otra aplicación está usando el micrófono. Ciérrala e inténtalo de nuevo.",
+      insecure: "El micrófono necesita HTTPS. Abre la instalación por HTTPS.",
+      unsupported: "Este navegador no permite grabar audio. Usa un navegador actualizado.",
     },
     choices: { title: "¿Cuál?" },
     summary: {

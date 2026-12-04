@@ -548,6 +548,12 @@ en escritorio». Cada usuario necesita además un permiso en **Administración �
 o para un rol completo en una sola acción). Los usuarios con permiso ven el micrófono en teléfonos y
 tabletas, y pueden apagarlo en Perfil.
 
+El micrófono necesita HTTPS (o `localhost`) y el permiso del navegador. El borde lo permite solo en
+las páginas de la aplicación con sesión mediante `Permissions-Policy: microphone=(self)`; los
+enlaces compartidos, los widgets y las páginas de ingreso/cambio de clave mantienen
+`microphone=()` y nunca ofrecen voz. Cuando el navegador pida el micrófono la primera vez, elige
+**Permitir**; si se denegó antes, vuelve a habilitarlo en los permisos del sitio del navegador.
+
 Límites: 10 comandos por usuario cada 5 minutos y luego 2 minutos de espera; las grabaciones de más
 de 20 s o 1 MiB se rechazan antes de subirlas; 300 minutos por instalación y 30 minutos / 300
 comandos por usuario al mes (los límites por usuario son editables). Al alcanzar un tope, el

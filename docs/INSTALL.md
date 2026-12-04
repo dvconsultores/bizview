@@ -528,6 +528,12 @@ installation's monthly minutes (default 300) and, for desktop, «Mostrar tambié
 Each user then needs a grant in **Administración → Usuarios** (individually or for a whole role in
 one action). Granted users see the mic on phones and tablets, and can turn it off in Profile.
 
+The microphone needs HTTPS (or `localhost`) and the browser's permission. The edge allows it only
+on the signed-in app pages with `Permissions-Policy: microphone=(self)`; share links, widgets and
+the sign-in/password pages keep `microphone=()` and never offer voice. When the browser asks for
+the microphone the first time, choose **Allow**; if it was denied before, re-enable it in the
+browser's site settings.
+
 Limits: 10 commands per user per 5 minutes then a 2-minute cool-down; clips over 20 s or 1 MiB are
 refused before upload; 300 minutes per installation and 30 minutes / 300 commands per user per month
 (the per-user limits are editable). When a cap is reached the mic is disabled with a clear message

@@ -93,6 +93,8 @@ check "widget document is never indexed" \
   'printf "%s" "$allowed" | grep -q "^X-Robots-Tag: noindex, nofollow"'
 check "widget document is never stored" \
   'printf "%s" "$allowed" | grep -q "^Cache-Control: no-store"'
+check "widget document keeps the microphone disabled" \
+  'printf "%s" "$allowed" | grep -Fq "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()"'
 
 unknown=$(headers "http://127.0.0.1:$PORT/w/unknown")
 check "unknown key is framed by nobody" \
@@ -107,6 +109,16 @@ check "every other route still refuses framing" \
   'printf "%s" "$page" | grep -q "^X-Frame-Options: DENY"'
 check "every other route keeps the site policy" \
   'printf "%s" "$page" | grep -Fq "Content-Security-Policy: $SITE_CSP"'
+check "the app document allows the microphone for itself" \
+  'printf "%s" "$page" | grep -Fq "Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=()"'
+check "the app document does not keep the microphone disabled" \
+  '! printf "%s" "$page" | grep -Fq "microphone=()"'
+
+for private_path in /s/token /ingresar /cambiar-clave; do
+  private_headers=$(headers "http://127.0.0.1:$PORT$private_path")
+  check "$private_path keeps the microphone disabled" \
+    'printf "%s" "$private_headers" | grep -Fq "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()"'
+done
 
 forged=$(headers -H "Content-Security-Policy: frame-ancestors *" "http://127.0.0.1:$PORT/w/allowed")
 check "a client cannot forge the framing policy" \

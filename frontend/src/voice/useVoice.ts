@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import { fetchVoiceStatus, sendVoiceCommand, type CommandContext } from "../api/voice";
 import { t as liveT } from "../i18n/live";
+import { microphoneProblem, requestMicrophone, stopStream } from "./microphone";
 import type { ResolvedIntent, VoiceChoice, VoiceResult, VoiceStatus } from "./types";
 import type { Recording } from "./recorder";
 
@@ -77,6 +78,7 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
   const [choices, setChoices] = useState<VoiceChoice[]>([]);
   const recorder = useRef<import("./recorder").VoiceRecorder | null>(null);
   const busy = useRef(false);
+  const starting = useRef(false);
   const autoStopped = useRef(false);
   const pressedAt = useRef(0);
   const chipTimer = useRef<number | undefined>(undefined);
@@ -192,7 +194,7 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
   }, [stopAndSend]);
 
   const pressStart = useCallback(async () => {
-    if (!visible || busy.current || !statusRef.current?.enabled) return;
+    if (!visible || busy.current || starting.current || !statusRef.current?.enabled) return;
     if (state === "listening") {
       await stopAndSend();
       return;
@@ -200,24 +202,28 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     pressedAt.current = Date.now();
     autoStopped.current = false;
     setMessage(null);
+    starting.current = true;
+    let pending: Promise<MediaStream> | null = null;
     try {
+      // Ask while the pointer/key event is still a user gesture. On Firefox and Safari, awaiting
+      // the lazy recorder import first loses that activation, so the permission prompt never
+      // appears. The stream is then handed to the recorder once its module has loaded.
+      pending = requestMicrophone();
       const module = await import("./recorder");
       const instance = new module.VoiceRecorder();
       instance.onLevel = (value) => setLevel(value);
       instance.onAutoStop = () => autoStop();
       recorder.current = instance;
-      await instance.start();
+      await instance.start(pending);
       setState("listening");
     } catch (error) {
+      if (pending) void pending.then(stopStream).catch(() => undefined);
       recorder.current?.cancel();
       recorder.current = null;
       setLevel(0);
-      if (error instanceof DOMException && (error.name === "NotAllowedError"
-          || error.name === "SecurityError")) {
-        fail(liveT.voice.permissionDenied);
-      } else {
-        fail(liveT.voice.error.recorder);
-      }
+      fail(microphoneMessage(error));
+    } finally {
+      starting.current = false;
     }
   }, [autoStop, fail, state, stopAndSend, visible]);
 
@@ -271,4 +277,15 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     clear,
     reload: load,
   };
+}
+
+function microphoneMessage(error: unknown): string {
+  switch (microphoneProblem(error)) {
+    case "denied": return liveT.voice.permissionDenied;
+    case "not_found": return liveT.voice.error.noMicrophone;
+    case "busy": return liveT.voice.error.microphoneBusy;
+    case "insecure": return liveT.voice.error.insecure;
+    case "unsupported": return liveT.voice.error.unsupported;
+    default: return liveT.voice.error.recorder;
+  }
 }

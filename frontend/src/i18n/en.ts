@@ -2139,6 +2139,10 @@ export const en: Catalogue = {
       audioTooLarge: "The recording is over 1 MiB. Speak for less time.",
       audioTooLong: "The recording is over 20 seconds.",
       recorder: "I couldn't use the microphone in this browser.",
+      noMicrophone: "I couldn't find a microphone. Connect one and try again.",
+      microphoneBusy: "Another application is using the microphone. Close it and try again.",
+      insecure: "The microphone needs HTTPS. Open the installation over HTTPS.",
+      unsupported: "This browser can't record audio. Use an up-to-date browser.",
     },
     choices: { title: "Which one?" },
     summary: {

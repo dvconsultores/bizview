@@ -89,6 +89,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **The voice mic can ask for microphone permission in every browser (069)**. The edge sent
+  `Permissions-Policy: microphone=()`, which disabled `getUserMedia` before Chrome, Firefox, Opera
+  or Safari could show a prompt. Signed-in app pages now allow `microphone=(self)`; share links,
+  widgets and the sign-in/password pages keep it disabled. The request is made synchronously from
+  the pointer/key gesture before the lazy recorder import, so Firefox and Safari do not lose the
+  prompt, and a denied, missing, busy or insecure microphone explains itself instead of failing
+  silently. The Caddy test asserts the four policies.
+
 - **On a phone the Parámetros tab is one control per row again**. Feature 062 made «Período» and
   «Comparar con» share a row from 320 px of viewport; on the owner's 393 px phone that split the row
   between the two labels and left both selects cramped. The sheet now stacks them — one full-width

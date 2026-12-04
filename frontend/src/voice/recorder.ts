@@ -6,6 +6,8 @@
  * accepts Ogg Opus or WAV only (research R1/R8).
  */
 
+import { requestMicrophone, stopStream } from "./microphone";
+
 export interface Recording {
   blob: Blob;
   durationMs: number;
@@ -49,18 +51,15 @@ export class VoiceRecorder {
     return this.startedAt ? Date.now() - this.startedAt : 0;
   }
 
-  async start(): Promise<void> {
+  async start(stream?: MediaStream | Promise<MediaStream>): Promise<void> {
     if (this.stream) return;
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      throw new RecorderUnavailable("getUserMedia");
-    }
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-    });
-    this.startedAt = Date.now();
     this.stopping = false;
     this.stopped = false;
     this.chunks = [];
+    // The caller may have asked for the stream synchronously in the user gesture; waiting for it
+    // here is fine because the permission prompt is already open (Safari/Firefox requirement).
+    this.stream = await (stream ?? requestMicrophone());
+    this.startedAt = Date.now();
     this.lastSound = Date.now();
     if (this.canRecordOgg()) {
       await this.startOgg();
@@ -206,13 +205,13 @@ export class VoiceRecorder {
   private teardown(): void {
     this.clearTimers();
     try {
-      this.recorder?.stream.getTracks().forEach((track) => track.stop());
+      stopStream(this.recorder?.stream);
     } catch {
       /* already gone */
     }
     this.recorder = null;
     this.pending = null;
-    this.stream?.getTracks().forEach((track) => track.stop());
+    stopStream(this.stream);
     this.stream = null;
     if (this.context) {
       void this.context.close().catch(() => undefined);
