@@ -127,6 +127,46 @@ def _is_hex(value: Any) -> bool:
         all(char in "0123456789ABCDEF" for char in value[1:])
 
 
+ON_DARK = HexColor("#FFFFFF")
+ON_LIGHT = HexColor("#0B1220")
+
+
+def _srgb(value: float) -> float:
+    """WCAG 2.2 linearisation of one 0..1 channel."""
+    return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+
+
+def luminance(color: Color) -> float:
+    return 0.2126 * _srgb(color.red) + 0.7152 * _srgb(color.green) + 0.0722 * _srgb(color.blue)
+
+
+def contrast_ratio(a: Color, b: Color) -> float:
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def composite(foreground: Color, background: Color, opacity: float) -> Color:
+    """A fill painted at `opacity` over `background` (cross-filter's 0.7 in the web)."""
+    t = max(0.0, min(1.0, opacity))
+    return Color(
+        foreground.red * t + background.red * (1 - t),
+        foreground.green * t + background.green * (1 - t),
+        foreground.blue * t + background.blue * (1 - t),
+        alpha=1,
+    )
+
+
+def label_ink(background: Color, needs: float = 4.5) -> tuple[Color, bool]:
+    """Feature 068b: white or near-black, whichever contrasts more; the pill when neither reaches
+    4.5:1. The PDF always draws the theme's light variant, but the same rule keeps every palette
+    readable (Contraste's dark series included)."""
+    dark = contrast_ratio(ON_DARK, background)
+    light = contrast_ratio(ON_LIGHT, background)
+    if max(dark, light) >= needs:
+        return (ON_DARK if dark >= light else ON_LIGHT), False
+    return ON_DARK, True
+
+
 def is_preset(value: Any) -> bool:
     """Whether `value` names one of the presets this build ships."""
     return isinstance(value, str) and value in PRESET_IDS

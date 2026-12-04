@@ -43,6 +43,9 @@ const LITERALS_BY_FILE: Record<string, string[]> = {
   "theme/derive.ts": [
     "#3A7393", "#FFFFFF", "#0F172A", "#FBBF24", "#B45309", "#0B1220", "#000000", "#020617",
     "#047857", "#BE123C",
+    // Feature 068b: the neutral fallback while the browser resolves a slice fill (tests/first
+    // paint); the real colour always comes from the theme's CSS tokens.
+    "#808080",
     // A shadow is a colour with alpha at a chosen blur: it cannot be a plain colour token.
     "rgb(",
   ],

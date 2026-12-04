@@ -25,6 +25,11 @@ const PRODUCTS = [
   "ANESTESICO LOCAL", "ELECTROLITOS ORALES", "PIPETA DOSIFICADORA", "CEPILLO DENTAL CANINO",
   "ARENA SANITARIA",
 ];
+/** 43 % and 2 % of 10.000, plus 23 more rows so the view has 25 and the legend 11. */
+const VALUES = [
+  4300, 200, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200, 150, 100, 80, 60, 50,
+  40, 30, 20, 10, 5, 3, 2,
+];
 
 const settled = (page: Page) =>
   page.evaluate(() => new Promise<void>((resolve) =>
@@ -58,7 +63,7 @@ async function installFixture(page: Page) {
     if (body.layout?.web) {
       body.layout.web.components = [...kpis, ...donuts].map((component) => ({
         ...component,
-        ...(component.type === "donut" ? { top_n: 10 } : {}),
+        ...(component.type === "donut" ? { top_n: 10, labels: "percent", span: 6 } : {}),
       }));
     }
     await route.fulfill({ response, json: body });
@@ -83,14 +88,14 @@ async function installFixture(page: Page) {
       const items = PRODUCTS.map((product, index) => ({
         key: product,
         filter: product,
-        value: 3954 - index * 113,
+        value: VALUES[index] ?? 0,
         share: 0,
-        previous: 3500 - index * 100,
+        previous: VALUES[index] ?? 0,
         change: { pct: 4.2, new: false },
       }));
       view.items = items;
       view.total = { ...(view.total ?? {}), [metric]: items.reduce((sum, item) => sum + Number(item.value), 0) };
-      view.summary = `${view.dimension_label ?? "Producto"}: 25 filas; máximo 3.954 en ${PRODUCTS[0]}.`;
+      view.summary = `${view.dimension_label ?? "Producto"}: 25 filas; máximo 4.300 en ${PRODUCTS[0]}.`;
     }
     await route.fulfill({ response, json: body });
   });
@@ -170,6 +175,115 @@ test.describe("the card layout on a phone (feature 068)", () => {
     await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
     await settled(page);
     await expectNoCardOverlap(page);
+  });
+
+  test("slice labels contrast on their slice, fit, and never intersect", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 851 });
+    await openFixture(page);
+
+    const measure = () => page.evaluate(() => {
+      const parse = (value: string): [number, number, number] | null => {
+        const rgb = /rgba?\(([^)]+)\)/i.exec(value);
+        if (rgb) {
+          const parts = rgb[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+          return parts.length >= 3 ? [parts[0], parts[1], parts[2]] : null;
+        }
+        const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value.trim());
+        return hex ? [Number.parseInt(hex[1], 16), Number.parseInt(hex[2], 16), Number.parseInt(hex[3], 16)] : null;
+      };
+      const channel = (n: number) => {
+        const s = n / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      const luminance = (rgb: [number, number, number]) =>
+        0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+      const ratio = (a: [number, number, number], b: [number, number, number]) => {
+        const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+        return (high + 0.05) / (low + 0.05);
+      };
+      const intersects = (a: DOMRect, b: DOMRect) =>
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+        && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+
+      const failures: string[] = [];
+      const overlaps: string[] = [];
+      let twoPercent = 0;
+      let fortyThree = 0;
+      for (const card of [...document.querySelectorAll<HTMLElement>("[data-layout-type='donut']")]) {
+        const fills = [...card.querySelectorAll<SVGElement>("[data-fill-key]")];
+        const textNodes = [...card.querySelectorAll<SVGTextElement>("[data-slice-label-text]")];
+        const boxes: DOMRect[] = [];
+        for (const text of textNodes) {
+          const clean = (text.textContent ?? "").replace(/\s+/g, " ").trim();
+          if (clean === "2 %") twoPercent += 1;
+          if (clean === "43 %") fortyThree += 1;
+          const group = text.closest<SVGGElement>("[data-slice-label]");
+          const key = group?.getAttribute("data-slice-label") ?? "";
+          const path = fills.find((element) => element.getAttribute("data-fill-key") === key);
+          const pill = group?.querySelector<SVGRectElement>("[data-slice-pill]");
+          const ink = parse(getComputedStyle(text).fill);
+          const fill = path ? parse(getComputedStyle(path).fill) : null;
+          if (!ink || !fill) {
+            failures.push(`${key}: unresolved fill or ink`);
+          } else if (pill) {
+            if (ratio(ink, [255, 255, 255]) > 1.01) failures.push(`${key}: pill ink is not white`);
+          } else if (ratio(ink, fill) < 4.5) {
+            failures.push(`${key}: ${ratio(ink, fill).toFixed(2)}:1`);
+          }
+          const box = text.getBoundingClientRect();
+          const cardBox = card.getBoundingClientRect();
+          if (box.left < cardBox.left - 1 || box.right > cardBox.right + 1
+              || box.top < cardBox.top - 1 || box.bottom > cardBox.bottom + 1) {
+            failures.push(`${key}: label leaves the card`);
+          }
+          for (const other of boxes) {
+            if (intersects(box, other)) overlaps.push(`${key}: label box intersects a neighbour`);
+          }
+          boxes.push(box);
+        }
+      }
+      return { failures, overlaps, twoPercent, fortyThree, labels: document.querySelectorAll("[data-slice-label-text]").length };
+    });
+
+    for (const theme of THEMES) {
+      await page.emulateMedia({ colorScheme: theme });
+      await settled(page);
+      const result = await measure();
+      expect(result.failures, `${theme}: ${result.failures.join("\n")}`).toEqual([]);
+      expect(result.overlaps, `${theme}: ${result.overlaps.join("\n")}`).toEqual([]);
+      expect(result.twoPercent, `${theme}: a 2 % slice draws no label`).toBe(0);
+      expect(result.fortyThree, `${theme}: a 43 % slice draws its label`).toBeGreaterThan(0);
+      expect(result.labels, `${theme}: the fixture must actually draw labels`).toBeGreaterThan(0);
+    }
+  });
+
+
+  test("captures the labelled donut at 393 and 1280, both themes, normal and filtered", async ({ page }, testInfo) => {
+    test.slow();
+    await installFixture(page);
+    await signIn(page);
+    for (const width of [393, 1280] as const) {
+      for (const theme of THEMES) {
+        for (const filtered of [false, true] as const) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.emulateMedia({ colorScheme: theme });
+          await page.goto(`/r/${REPORT}?${SELECTION}`);
+          await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+          await settled(page);
+          if (filtered) {
+            await page.locator('[data-layout-id="marca_monto"] [data-part="legend"] button').first().click();
+            await expect(page).toHaveURL(/filter\.marca=/);
+            await expect(page.locator("[aria-busy=true]")).toHaveCount(0);
+            await settled(page);
+          }
+          const card = page.locator('[data-layout-id="marca_monto"]');
+          const name = `label-${width}-${theme}-${filtered ? "filtered" : "normal"}.png`;
+          const image = await card.screenshot();
+          await testInfo.attach(name, { body: image, contentType: "image/png" });
+          await expect(card).toHaveScreenshot(name, { maxDiffPixelRatio: 0.01 });
+        }
+      }
+    }
   });
 
   test("captures the eight donut cards at 393 px in both themes", async ({ page }, testInfo) => {

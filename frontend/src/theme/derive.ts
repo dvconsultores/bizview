@@ -87,6 +87,66 @@ export function readableOn(background: string, candidates: readonly string[], ne
   );
 }
 
+/** The two inks a label may use on a coloured fill (feature 068b). A theme may pin them; the
+ * defaults are white and the product's near-black. */
+export const ON_DARK = "#FFFFFF";
+export const ON_LIGHT = "#0B1220";
+/** Feature 068b: the pill behind a label no ink can sit on, and the stand-in fill when the browser
+ * has not resolved one yet (tests, first paint). Tokens, not a component literal. */
+export const PILL_BACKGROUND = "rgb(0 0 0 / 0.55)";
+export const UNKNOWN_FILL = "#808080";
+
+export interface LabelInk {
+  /** The readable ink to paint the text with. */
+  color: string;
+  /** Neither theme ink reached 4.5:1: the caller must draw the dark pill behind the text. */
+  pill: boolean;
+}
+
+/** Feature 068b: the ink a label drawn on `background` uses. White or near-black, whichever
+ * contrasts more; if neither reaches `needs`, a caller-visible pill is required. */
+export function labelInk(
+  background: string,
+  onDark: string = ON_DARK,
+  onLight: string = ON_LIGHT,
+  needs = 4.5,
+): LabelInk {
+  const dark = contrast(onDark, background);
+  const light = contrast(onLight, background);
+  if (Math.max(dark, light) >= needs) {
+    return { color: dark >= light ? onDark : onLight, pill: false };
+  }
+  return { color: onDark, pill: true };
+}
+
+/** Feature 068b: a fill painted at `opacity` over `background`, as an opaque colour. Cross-filter
+ * dims a slice to 0.7, so its label must contrast against the blended fill, not the token. */
+export function composite(foreground: string, background: string, opacity: number): string {
+  return mix(foreground, background, 1 - Math.max(0, Math.min(1, opacity)));
+}
+
+/** `rgb(r, g, b)` / `rgb(r g b)` / `#RRGGBB` → `#RRGGBB`; `null` when the browser gave nothing. */
+export function cssColorHex(value: string): string | null {
+  const rgb = /rgba?\(([^)]+)\)/i.exec(value);
+  if (rgb) {
+    const parts = rgb[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    if (parts.length >= 3 && parts.slice(0, 3).every((n) => Number.isFinite(n))) {
+      return rgbToHex([parts[0], parts[1], parts[2]]);
+    }
+    return null;
+  }
+  const hex = value.trim();
+  return /^#[0-9a-f]{6}$/i.test(hex) ? hex.toUpperCase() : null;
+}
+
+/** `"R G B"` (the form a `--c-*` token holds) → `#RRGGBB`, or `fallback`. */
+export function cssTripletHex(value: string, fallback: string): string {
+  const parts = value.trim().split(/\s+/).map(Number);
+  return parts.length >= 3 && parts.slice(0, 3).every((n) => Number.isFinite(n))
+    ? rgbToHex([parts[0], parts[1], parts[2]])
+    : fallback;
+}
+
 /** `#RRGGBB` → `"R G B"`: the triplet every `--c-*` token holds, consumed with an alpha placeholder. */
 export function triplet(hex: string): string {
   return hexToRgb(hex).join(" ");
@@ -189,6 +249,8 @@ export function semanticVariables(theme: Theme, mode: ThemeMode): Record<string,
     "primary-hover": mix(primary, toward, 0.18),
     "primary-active": mix(primary, toward, 0.32),
     "on-primary": readableOn(primary, ["#FFFFFF", text, surface, "#0B1220"]),
+    "on-dark": ON_DARK,
+    "on-light": ON_LIGHT,
     focus: mix(primary, surface, 0.15),
     "danger-bright": mix(negative, surface, 0.15),
     danger: negative,

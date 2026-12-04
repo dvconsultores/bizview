@@ -146,3 +146,40 @@ US1 fixed; it can land in the same pull request but does not change the renderin
   the pre-068 flex/max-height/240 px ring code, the same spec failed exactly as production:
   `header overlaps figure` and `legend overlaps caption` on the eight donuts at 360, 393 and 414 px,
   plus `figure.top < header.bottom`. Restoring the fix made all four pass.
+
+## Convergence 068b — readable slice labels (2026-12-03)
+
+The donut layout of 068 is correct, but the percentage drawn inside each slice is a tint of the
+slice (light blue on blue, light orange on orange) and cannot be read in either theme.
+
+- [x] T026 Add `labelInk` / `composite` / `cssColorHex` / `cssTripletHex` and the `on-dark` /
+  `on-light` tokens to `frontend/src/theme/derive.ts`; white or near-black whichever reaches 4.5:1,
+  else the dark pill.
+- [x] T027 `PieChart`: compute each slice's resolved fill from the actual CSS variables and the
+  cross-filter opacity with `useResolvedColors`, draw labels at 62 % of the radius (pie) / the ring
+  band (donut), 12/13/14 px (600, tabular), scaled by «Tamaño de texto», and omit a label unless the
+  arc is ≥ width+6, the radial room is ≥ height+4, the box stays inside the ring and it does not
+  intersect another label.
+- [x] T028 `BarChart`: value labels move inside the bar when the bar can carry them, with the same
+  contrast/pill rule; omitted otherwise.
+- [x] T029 PDF: pie/donut keep names outside and draw the percentage inside with `label_ink`, the
+  same fit rule and a pill fallback; tests updated.
+- [x] T030 Unit test `slice-label-contrast.test.ts` for every built-in palette × both themes,
+  including the dimmed 0.7 fill.
+- [x] T031 Playwright: rendered contrast ≥ 4.5:1 (or pill), 2 % slice omitted, 43 % drawn, no two
+  label boxes intersect, both themes; eight snapshots at 393/1280 × light/dark × normal/filtered.
+  The 068 fixture now marks the donuts `labels: "percent"`, uses a 43 %/2 % data split and a
+  two-per-row desktop span so the 1280 snapshot shows the ring and its legend.
+- [x] T032 `CHANGELOG.md` under Unreleased; no constitution change.
+
+### Verification (2026-12-03)
+
+- `npx tsc --noEmit` — clean.
+- `npx vitest run` — **949 passed** (91 files), including the new `slice-label-contrast` suite.
+- `npx playwright test tests/e2e/mobile-overlap.spec.ts --project=chromium-393` — **11 passed**
+  (the 068 gate plus the 068b contrast/fit test and the 8 label snapshots; 24 snapshots total).
+- `npx playwright test ... --grep 'captures the labelled' --update-snapshots` regenerated the 8
+  label baselines after the final geometry.
+- Backend: `test_pdf_declarative_layout.py` and the new `test_pdf_slice_labels.py` pass (the PDF
+  still carries each name outside and the percentage inside).
+- `npm run build`, `npm run check:compat` — clean.

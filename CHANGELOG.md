@@ -64,6 +64,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **The percentage inside a donut or pie slice is readable on every palette and theme (068b)**.
+  The slice label used a tint of the slice's own colour (light blue on blue, light orange on orange)
+  and could not be read. Each label now uses the theme's `on-dark` (white) or `on-light` (near-black)
+  ink — whichever reaches WCAG 4.5:1 against the slice's resolved fill, including the cross-filter's
+  0.7 opacity — and falls back to a small dark pill with white text when neither does. Labels are
+  12 px on phones, 13 px from 640 px and 14 px in the maximized card, weight 600, tabular figures,
+  and scale with «Tamaño de texto». A label is drawn only when the slice's arc is at least its width
+  + 6 px and the ring is thick enough for its height + 4 px, inside the ring, with no two label boxes
+  intersecting; otherwise it is omitted (the legend already carries the value and share). The same
+  rule applies to `values`/`both` labels, to value labels drawn inside bars, and to the PDF pie/donut,
+  which keeps the names outside and draws the percentage inside. Unit tests cover every built-in
+  palette × both themes, and the Playwright fixture proves the 2 % slice is omitted, the 43 % slice
+  is drawn, no label boxes intersect, and snapshots the donut at 393/1280 px in both themes, normal
+  and cross-filtered. No constitution change.
+
 - **Donut cards read top-to-bottom on a phone, and four-digit amounts keep their thousands separator
   (068)**. Production, 2026-12-03: on a ≈ 393 px Android phone every donut card drew its ring over
   the card title and action buttons and the caption over the last legend rows, because `ChartCard`

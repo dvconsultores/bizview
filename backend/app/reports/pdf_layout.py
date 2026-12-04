@@ -24,11 +24,13 @@ from reportlab.graphics.charts.barcharts import HorizontalBarChart, VerticalBarC
 from reportlab.graphics.charts.lineplots import LinePlot
 from reportlab.graphics.charts.piecharts import Pie
 from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, Rect, String, Wedge
+from reportlab.lib.colors import Color
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, LETTER, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
 from reportlab.platypus import (
     Flowable,
     Image,
@@ -44,7 +46,7 @@ from reportlab.platypus import (
 from app.config import get_settings
 from app.engine import render_errors
 from app.i18n import M, localized, t, tn
-from app.reports.palette import ReportPalette, resolve
+from app.reports.palette import ReportPalette, label_ink, resolve
 
 FONTS = {"sans": "Helvetica", "sans_bold": "Helvetica-Bold",
          "serif": "Times-Roman", "mono": "Courier"}
@@ -674,22 +676,72 @@ def _pie_chart(ctx: Layout, block: dict, labels: list[str], values: list, height
     pie.x, pie.y = 6 * mm, 4 * mm
     pie.width, pie.height = width - 70 * mm, height - 12 * mm
     pie.data = slices
-    pie.labels = [
-        f"{_trim(name)} {_pdf().fmt(v / denominator * 100, 'percent') if denominator else ''}"
-        for name, v in zip(names, slices, strict=True)]
+    # The names stay outside as the ring's legend; the percentages go inside the slices with the
+    # same contrast/fit rule as the web (feature 068b).
+    pie.labels = [_trim(name) for name in names]
     pie.sideLabels = 1
     pie.slices.strokeColor, pie.slices.strokeWidth = ctx.palette.surface, 0.6
     for i, _slice in enumerate(slices):
         pie.slices[i].fillColor = _role_colour(ctx, block, i)
         pie.slices[i].fontSize = 6
     drawing.add(pie)
+    centre_x = pie.x + pie.width / 2
+    centre_y = pie.y + pie.height / 2
+    ring_radius = min(pie.width, pie.height) / 4
     if donut:
-        centre_x = pie.x + pie.width / 2
-        centre_y = pie.y + pie.height / 2
-        radius = min(pie.width, pie.height) / 4
-        drawing.add(Circle(centre_x, centre_y, radius, fillColor=ctx.palette.surface,
+        drawing.add(Circle(centre_x, centre_y, ring_radius, fillColor=ctx.palette.surface,
                            strokeColor=ctx.palette.surface))
+    _pie_inside_labels(ctx, drawing, block, slices, names, denominator, centre_x, centre_y,
+                       pie.width / 2, pie.height / 2, ring_radius if donut else 0.0,
+                       pie.startAngle, pie.direction)
     return drawing
+
+
+def _pie_inside_labels(ctx: Layout, drawing: Drawing, block: dict, slices: list[float],
+                       names: list[str], denominator: float, cx: float, cy: float,
+                       radius_x: float, radius_y: float, hole: float, start_angle: float,
+                       direction: str) -> None:
+    """Feature 068b: the percentage of each slice, inside the ring, only where the label fits and
+    always in the ink (or pill) with the best contrast against that slice."""
+    if denominator <= 0 or not slices:
+        return
+    size = 7.0
+    inner = hole / min(radius_x, radius_y) if min(radius_x, radius_y) > 0 else 0.0
+    factor = (inner + 1) / 2 if inner > 0 else 0.62
+    label_x = radius_x * factor
+    label_y = radius_y * factor
+    thickness = min(radius_x, radius_y) * (1 - inner)
+    step = -1 if direction == "clockwise" else 1
+    angle = start_angle
+    boxes: list[tuple[float, float, float, float]] = []
+    for index, (value, _name) in enumerate(zip(slices, names, strict=False)):
+        sweep = value / denominator * 360
+        mid = angle + step * sweep / 2
+        angle += step * sweep
+        text = _pdf().fmt(value / denominator * 100, "percent")
+        width = pdfmetrics.stringWidth(text, "Helvetica-Bold", size)
+        arc = math.pi * (label_x + label_y) * (abs(sweep) / 360)
+        if arc < width + 6 or thickness < size + 4:
+            continue
+        radians = math.radians(mid)
+        x = cx + label_x * math.cos(radians)
+        y = cy + label_y * math.sin(radians)
+        box = (x - width / 2 - 4, y - size / 2 - 3, x + width / 2 + 4, y + size / 2 + 3)
+        if any(_overlaps(box, other) for other in boxes):
+            continue
+        boxes.append(box)
+        ink, pill = label_ink(_role_colour(ctx, block, index))
+        if pill:
+            drawing.add(Rect(x - width / 2 - 4, y - size / 2 - 3, width + 8, size + 6,
+                             fillColor=Color(0, 0, 0, alpha=0.55), strokeColor=None))
+        label = String(x, y - size * 0.35, text, fontName="Helvetica-Bold", fontSize=size,
+                       textAnchor="middle", fillColor=ink)
+        drawing.add(label)
+
+
+def _overlaps(a: tuple[float, float, float, float],
+              b: tuple[float, float, float, float]) -> bool:
+    return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
 
 
 def _secondary_legend(ctx: Layout, block: dict, view: dict,

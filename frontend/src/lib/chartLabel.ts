@@ -24,7 +24,7 @@ function fallbackWidth(text: string, fontPx: number): number {
 let context: CanvasRenderingContext2D | null | undefined;
 
 /** Width of `text` in the font the charts draw with. */
-export function measureText(text: string, fontPx = 11): number {
+export function measureText(text: string, fontPx = 11, weight = 500): number {
   if (context === undefined) {
     try {
       context = typeof document === "undefined"
@@ -35,7 +35,7 @@ export function measureText(text: string, fontPx = 11): number {
     }
   }
   if (context) {
-    context.font = `500 ${fontPx}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    context.font = `${weight} ${fontPx}px "Plus Jakarta Sans", system-ui, sans-serif`;
     const measured = context.measureText(text).width;
     if (measured > 0) return measured;
   }

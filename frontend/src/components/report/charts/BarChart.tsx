@@ -1,9 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { BarOrientation } from "../../../api/types";
 import { formatCompact, formatValue } from "../../../lib/numbers";
 import { LABEL_ABOVE, fitLabel, labelColumn, measureText, trimLabel } from "../../../lib/chartLabel";
 import { useReducedMotion } from "../../../lib/useReducedMotion";
 import { usePointerChip } from "../../../lib/usePointerChip";
+import { useNarrowViewport } from "../../../lib/useNarrowViewport";
+import { useResolvedColors } from "../../../lib/useResolvedColors";
+import { useTextSizeStep } from "../../../lib/useTextSizeStep";
+import { composite, labelInk, PILL_BACKGROUND, UNKNOWN_FILL } from "../../../theme/derive";
+import type { TextSize } from "../../../api/types";
 import { ValueChip } from "./ValueChip";
 import { BottomLabels } from "./ChartAxes";
 import { ChartCard, ChartLegend } from "./ChartCard";
@@ -67,7 +72,7 @@ export function BarChart({ frame, categories, series, orientation, stacked, labe
                           crossFilter={crossFilter} dimension={dimension} />
         ) : (
           <VerticalBars width={width} categories={categories} series={drawn} stacked={stacked}
-                        label={label} labels={labels} frame={frame}
+                        label={label} labels={labels} frame={frame} maximized={maximized}
                         crossFilter={crossFilter} dimension={dimension} />
         )
       }
@@ -101,8 +106,40 @@ function parts(category: ChartCategory, entry: ChartSeries, index: number, frame
   };
 }
 
+function labelSize(maximized: boolean, narrow: boolean, step: TextSize): number {
+  const offset = step === "muy_grande" ? 2 : step === "grande" ? 1 : 0;
+  return Math.min(18, (maximized ? 14 : narrow ? 12 : 13) + offset);
+}
+
+/** Feature 068b: a value inside a bar, readable on the bar's own fill. The caller has already
+ * checked that the text fits the bar; the pill is the last resort when neither ink reaches 4.5:1. */
+function InsideBarValue({ x, y, text, width, height, color, pill, fontSize }: {
+  x: number;
+  y: number;
+  text: string;
+  width: number;
+  height: number;
+  color: string;
+  pill: boolean;
+  fontSize: number;
+}) {
+  return (
+    <g data-bar-label="" pointerEvents="none">
+      {pill ? (
+        <rect x={x - width / 2 - 4} y={y - height / 2 - 3} width={width + 8} height={height + 6}
+              rx={4} fill={PILL_BACKGROUND} data-bar-pill="" />
+      ) : null}
+      <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={fontSize}
+            fontWeight={600} fill={color} className="tabular-nums" data-bar-label-text="">
+        {text}
+      </text>
+    </g>
+  );
+}
+
 function VerticalBars({
-  width, categories, series, stacked, label, labels, frame, crossFilter, dimension,
+  width, categories, series, stacked, label, labels, frame, maximized = false,
+  crossFilter, dimension,
 }: {
   width: number;
   categories: ChartCategory[];
@@ -111,6 +148,7 @@ function VerticalBars({
   label?: string;
   labels?: boolean;
   frame: ChartFrame;
+  maximized?: boolean;
   crossFilter?: CrossFilterState;
   dimension?: string;
 }) {
@@ -118,6 +156,9 @@ function VerticalBars({
   const reduced = useReducedMotion();
   const pointer = usePointerChip();
   const [hover, setHover] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const colors = useResolvedColors(svgRef);
+  const fontPx = labelSize(maximized, useNarrowViewport(), useTextSizeStep(svgRef));
   const scale = chartScale(series.flatMap((entry) => entry.values), categories.length, width);
   const count = Math.max(1, categories.length);
   const step = scale.innerW / count;
@@ -137,7 +178,7 @@ function VerticalBars({
   return (
     <div className="relative" ref={pointer.ref} onPointerMove={pointer.onPointerMove}
          onPointerLeave={() => { pointer.onPointerLeave(); setHover(null); }}>
-      <svg width={width} height={CHART_HEIGHT}
+      <svg ref={svgRef} width={width} height={CHART_HEIGHT}
              role={crossFilter?.enabled && dimension ? "group" : label ? "img" : undefined}
              aria-label={label} className="block" data-part="figure">
         <ValueGrid scale={scale} width={width} />
@@ -182,6 +223,7 @@ function VerticalBars({
                     width={Math.max(1, stacked ? group : bar - 2)}
                     height={h}
                     className={fillClass(entry.role)}
+                    data-fill-key={`${category.key}-${entry.id}`}
                     stroke={mark?.selected ? "var(--focus)" : undefined}
                     strokeWidth={mark?.selected ? 2 : undefined}
                     opacity={dim || dims(category.value) ? 0.7 : 1}
@@ -194,10 +236,23 @@ function VerticalBars({
                   />
                 );
               })}
-              {labels ? (
-                <BarValue x={center(i)} y={Math.min(base, scale.y(series[0]?.values[i] ?? 0)) - 4}
-                          text={formatCompact(series[0]?.values[i] ?? 0)} barPx={Math.abs(base - scale.y(series[0]?.values[i] ?? 0))} />
-              ) : null}
+              {(() => {
+                const value = series[0]?.values[i];
+                if (!labels || value === null || value === undefined || !colors) return null;
+                const text = formatCompact(value);
+                const barWidth = Math.max(1, stacked ? group : bar - 2);
+                const barHeight = Math.abs(base - scale.y(value));
+                const width = measureText(text, fontPx, 600);
+                if (barHeight < fontPx + 4 || barWidth < width + 6) return null;
+                const dimmed = dim || dims(category.value);
+                const fill = colors.fills[`${category.key}-${series[0]?.id}`] ?? UNKNOWN_FILL;
+                const ink = labelInk(composite(fill, colors.surface, dimmed ? 0.7 : 1),
+                                    colors.onDark, colors.onLight);
+                const y = (base + scale.y(value)) / 2;
+                return <InsideBarValue x={center(i)} y={y} text={text} width={width}
+                                      height={fontPx} color={ink.color} pill={ink.pill}
+                                      fontSize={fontPx} />;
+              })()}
             </g>
           );
         })}
@@ -217,16 +272,6 @@ function VerticalBars({
         </ValueChip>
       ) : null}
     </div>
-  );
-}
-
-/** A value printed above a vertical bar, only when the bar is tall enough to carry it. */
-function BarValue({ x, y, text, barPx }: { x: number; y: number; text: string; barPx: number }) {
-  if (barPx < 18 || measureText(text) > 60) return null;
-  return (
-    <text x={x} y={y} textAnchor="middle" fontSize="10" className="fill-chart-label chart-axis-text tabular-nums">
-      {text}
-    </text>
   );
 }
 
@@ -250,6 +295,9 @@ function HorizontalBars({
   const reduced = useReducedMotion();
   const pointer = usePointerChip();
   const [hover, setHover] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const colors = useResolvedColors(svgRef);
+  const fontPx = labelSize(maximized, useNarrowViewport(), useTextSizeStep(svgRef));
   const above = width < LABEL_ABOVE;
   const count = Math.max(1, categories.length);
   // Feature 065: rows × band + gaps, with the band clamped and the plot capped by the card. The
@@ -284,7 +332,7 @@ function HorizontalBars({
     <div className="relative max-h-full w-full overflow-y-auto" ref={pointer.ref}
          onPointerMove={pointer.onPointerMove}
          onPointerLeave={() => { pointer.onPointerLeave(); setHover(null); }}>
-      <svg width={width} height={chartHeight}
+      <svg ref={svgRef} width={width} height={chartHeight}
              role={crossFilter?.enabled && dimension ? "group" : label ? "img" : undefined}
              aria-label={label} className="block" data-part="figure">
         {!above ? (
@@ -350,6 +398,7 @@ function HorizontalBars({
                     width={Math.max(1, Math.abs(to - from))}
                     height={barHeight}
                     className={fillClass(entry.role)}
+                    data-fill-key={`${category.key}-${entry.id}`}
                     stroke={mark?.selected ? "var(--focus)" : undefined}
                     strokeWidth={mark?.selected ? 2 : undefined}
                     opacity={dim || dims(category.value) ? 0.7 : 1}
@@ -362,11 +411,25 @@ function HorizontalBars({
                   />
                 );
               })}
-              {labels ? (
-                <BarValue x={Math.min(xOf(accumulated), width - PAD.right) + 6}
-                          y={center + 3} text={formatCompact(series[0]?.values[i] ?? 0)}
-                          barPx={Math.abs(xOf(series[0]?.values[i] ?? 0) - zero)} />
-              ) : null}
+              {(() => {
+                const first = series[0];
+                const value = first?.values[i];
+                if (!labels || value === null || value === undefined || !colors) return null;
+                const text = formatCompact(value);
+                const from = zero;
+                const to = xOf(value);
+                const barWidth = Math.abs(to - from);
+                const barHeight = stacked ? (above ? 12 : bar) : Math.max(1, (above ? 12 : bar) - 2);
+                const width = measureText(text, fontPx, 600);
+                if (barWidth < width + 6 || barHeight < fontPx + 4) return null;
+                const dimmed = dim || dims(category.value);
+                const fill = colors.fills[`${category.key}-${first?.id}`] ?? UNKNOWN_FILL;
+                const ink = labelInk(composite(fill, colors.surface, dimmed ? 0.7 : 1),
+                                    colors.onDark, colors.onLight);
+                return <InsideBarValue x={(from + to) / 2} y={center} text={text} width={width}
+                                      height={fontPx} color={ink.color} pill={ink.pill}
+                                      fontSize={fontPx} />;
+              })()}
             </g>
           );
         })}

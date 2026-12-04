@@ -107,6 +107,9 @@
   --c-chart-8: 77 124 15;
   --c-chart-grid: 226 232 240;
   --c-chart-axis: 148 163 184;
+  /* Feature 068b: the two label inks a slice may use; the theme derivation pins the same values. */
+  --c-on-dark: 255 255 255;
+  --c-on-light: 11 18 32;
   --c-chart-label: 71 85 105;
   /* Feature 030: the preset's semantic roles and KPI surfaces (overwritten at runtime by
    * src/theme/palette.ts; these are the `clasico` values, i.e. today's look). */

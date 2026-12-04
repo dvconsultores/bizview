@@ -265,7 +265,7 @@ def test_pie_keeps_top_n_and_groups_the_rest():
     lines = _pdf_lines(_render([{"id": "grafico", "type": "chart", "view": "producto",
                                  "kind": "pie", "top_n": 2}], payload=payload))
     assert any("otros" in line for line in lines), lines
-    assert any(line.startswith("P0 ") for line in lines)
+    assert "P0" in lines
 
 
 # --- feature 065: totals, shares and dual metrics in the PDF ------------------------------------
@@ -284,17 +284,16 @@ def _pie_payload(total: float | None) -> dict:
 def test_pie_otros_uses_the_view_total_not_the_truncated_rows():
     lines = _pdf_lines(_render([{"id": "grafico", "type": "chart", "view": "producto",
                                  "kind": "pie", "top_n": 2}], payload=_pie_payload(200.0)))
-    assert "A 20,0 %" in lines                  # 40 / 200: the denominator is the total
-    assert "B 15,0 %" in lines                  # 30 / 200
-    assert "otros 65,0 %" in lines              # 200 - 70, never the 30 of hidden rows
-    assert "otros 15,0 %" not in lines
+    assert "A" in lines and "20,0 %" in lines       # 40 / 200: the denominator is the total
+    assert "B" in lines and "15,0 %" in lines       # 30 / 200
+    assert "otros" in lines and "65,0 %" in lines   # 200 - 70, never the 30 of hidden rows
 
 
 def test_pie_omits_otros_when_the_total_leaves_no_remainder():
     lines = _pdf_lines(_render([{"id": "grafico", "type": "chart", "view": "producto",
                                  "kind": "pie", "top_n": 12}], payload=_pie_payload(100.0)))
     assert [line for line in lines if "otros" in line] == []
-    assert "A 40,0 %" in lines and "D 10,0 %" in lines
+    assert "A" in lines and "40,0 %" in lines and "D" in lines and "10,0 %" in lines
 
 
 def test_pie_leaves_negative_categories_out_of_the_ring():
@@ -302,7 +301,7 @@ def test_pie_leaves_negative_categories_out_of_the_ring():
     payload["views"][2]["items"].append({"key": "E", "value": -15.0, "share": None})
     lines = _pdf_lines(_render([{"id": "grafico", "type": "chart", "view": "producto",
                                  "kind": "pie", "top_n": 12}], payload=payload))
-    assert not [line for line in lines if line.startswith("E ")]
+    assert "E" not in lines
 
 
 def _shares_payload() -> dict:
@@ -458,7 +457,8 @@ def test_definition_json_resolves_the_interactions(monkeypatch):
                                    "data_table": False, "data_table_shares": True}
     # An unknown mode falls back to the documented default instead of reaching the client.
     definition["interactions"] = {"cross_filter_mode": "sumar"}
-    assert engine.definition_json(_context(definition))["interactions"]["cross_filter_mode"] == "add"
+    assert (engine.definition_json(_context(definition))["interactions"]["cross_filter_mode"]
+            == "add")
 
 
 def test_only_an_editor_receives_the_layout_warnings_through_the_api(monkeypatch):

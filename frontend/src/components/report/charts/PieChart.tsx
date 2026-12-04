@@ -1,8 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ColorRole, MetricFormat } from "../../../api/types";
 import { formatValue } from "../../../lib/numbers";
 import { useReducedMotion } from "../../../lib/useReducedMotion";
 import { usePointerChip } from "../../../lib/usePointerChip";
+import { useResolvedColors } from "../../../lib/useResolvedColors";
+import { useTextSizeStep } from "../../../lib/useTextSizeStep";
+import { measureText } from "../../../lib/chartLabel";
+import { composite, labelInk, PILL_BACKGROUND, UNKNOWN_FILL } from "../../../theme/derive";
 import { useNarrowViewport } from "../../../lib/useNarrowViewport";
 import { ChartCard } from "./ChartCard";
 import { ValueChip } from "./ValueChip";
@@ -82,27 +86,6 @@ function arcPath(cx: number, cy: number, radius: number, inner: number, from: nu
   return `M${x0.toFixed(1)},${y0.toFixed(1)} A${radius.toFixed(1)},${radius.toFixed(1)} 0 ${large} 1 ${x1.toFixed(1)},${y1.toFixed(1)} L${i1.toFixed(1)},${j1.toFixed(1)} A${inner.toFixed(1)},${inner.toFixed(1)} 0 ${large} 0 ${i0.toFixed(1)},${j0.toFixed(1)} Z`;
 }
 
-/** Feature 056: the figure printed on a slice, chosen by `labels`; nothing when it is off. */
-function SliceLabel({ labels, x, y, slice, total, format, currency }: {
-  labels?: boolean | "values" | "percent" | "both";
-  x: number;
-  y: number;
-  slice: Slice;
-  total: number;
-  format: MetricFormat;
-  currency: string;
-}) {
-  if (!labels || total <= 0) return null;
-  const percent = formatValue((slice.value / total) * 100, "percent");
-  const value = formatValue(slice.value, format, currency);
-  const text = labels === "percent" ? percent : labels === "both" ? `${value} · ${percent}` : value;
-  return (
-    <text x={x} y={y} textAnchor="middle" fontSize="10" className="fill-chart-label chart-axis-text tabular-nums">
-      {text}
-    </text>
-  );
-}
-
 /** Feature 065: one legend row's figures: `<value> (<share> %) · <secondary value> (<share> %)`. */
 function figures(value: number | null | undefined, format: MetricFormat, total: number | null | undefined,
                  currency: string, secondary?: { value: number | null | undefined; format: MetricFormat;
@@ -120,6 +103,40 @@ function figures(value: number | null | undefined, format: MetricFormat, total: 
     parts.push(`${sv}${ss}`);
   }
   return parts.join(" · ");
+}
+
+interface LabelBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+interface SliceLabelPlan {
+  key: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+  pill: boolean;
+  box: LabelBox;
+}
+
+function overlaps(a: LabelBox, b: LabelBox): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/** Every corner of the label box is inside the ring (feature 068b): a label never leaves its slice. */
+function insideRing(box: LabelBox, cx: number, cy: number, outer: number, inner: number): boolean {
+  return [
+    [box.left, box.top], [box.right, box.top],
+    [box.left, box.bottom], [box.right, box.bottom],
+  ].every(([x, y]) => {
+    const distance = Math.hypot(x - cx, y - cy);
+    return distance <= outer - 1 && distance >= inner + 1;
+  });
 }
 
 /**
@@ -199,6 +216,9 @@ export function PieChart({
   const reduced = useReducedMotion();
   const pointer = usePointerChip();
   const [hover, setHover] = useState<string | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const textStep = useTextSizeStep(svgRef);
+  const colors = useResolvedColors(svgRef);
   const { slices, negatives } = topSlices(categories, values, topN, otherLabel, roles, {
     total: frame.total ?? null,
     secondary: frame.secondary,
@@ -278,12 +298,53 @@ export function PieChart({
             : Math.min(SIZE, Math.max(120, box - 32));
         const radius = size / 2 - 4;
         const inner = donut ? radius * 0.55 : 0;
+        const stepOffset = textStep === "muy_grande" ? 2 : textStep === "grande" ? 1 : 0;
+        const labelFontSize = Math.min(18, (maximized ? 14 : narrow ? 12 : 13) + stepOffset);
+        const labelRadius = inner > 0 ? radius * 0.78 : radius * 0.62;
+        const thickness = radius - inner;
+        const labelPlans: SliceLabelPlan[] = [];
+        if (labels && total > 0 && colors) {
+          let cursor = 0;
+          for (const slice of slices) {
+            const sweep = (slice.value / drawn) * 360;
+            const from = cursor;
+            cursor += sweep;
+            const mid = slices.length === 1 ? 0 : from + sweep / 2;
+            const percent = formatValue((slice.value / total) * 100, "percent");
+            const value = formatValue(slice.value, format, frame.currency);
+            const text = labels === "percent"
+              ? percent
+              : labels === "both" ? `${value} · ${percent}` : value;
+            const width = measureText(text, labelFontSize, 600);
+            const height = labelFontSize;
+            const arc = (sweep / 360) * 2 * Math.PI * labelRadius;
+            if (arc < width + 6 || thickness < height + 4) continue;
+            const [x, y] = point(size / 2, size / 2, labelRadius, mid);
+            const box: LabelBox = {
+              left: x - width / 2 - 3,
+              right: x + width / 2 + 3,
+              top: y - height / 2 - 2,
+              bottom: y + height / 2 + 2,
+            };
+            if (!insideRing(box, size / 2, size / 2, radius, inner)) continue;
+            if (labelPlans.some((plan) => overlaps(plan.box, box))) continue;
+            const dimmed = (hover !== null && hover !== slice.key) || dims(slice.filter);
+            const fill = colors.fills[slice.key] ?? UNKNOWN_FILL;
+            const ink = labelInk(composite(fill, colors.surface, dimmed ? 0.7 : 1),
+                                colors.onDark, colors.onLight);
+            labelPlans.push({
+              key: slice.key, text, x, y, width, height,
+              color: ink.color, pill: ink.pill, box,
+            });
+          }
+        }
         let angle = 0;
         return (
           <div className="flex w-full flex-col items-center gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative shrink-0" ref={pointer.ref} onPointerMove={pointer.onPointerMove}
                  onPointerLeave={() => { pointer.onPointerLeave(); setHover(null); }}>
             <svg
+              ref={svgRef}
               width={size}
               height={size}
               viewBox={`0 0 ${size} ${size}`}
@@ -296,6 +357,7 @@ export function PieChart({
                 // A 360° arc has coincident endpoints, which SVG draws as nothing: use a circle.
                 <>
                   <circle cx={size / 2} cy={size / 2} r={radius} className={fillClass(slices[0].role)}
+                          data-fill-key={slices[0].key}
                           role={markState(crossFilter, dimension, slices[0].filter) ? "button" : undefined}
                           tabIndex={markState(crossFilter, dimension, slices[0].filter) ? 0 : undefined}
                           aria-pressed={markState(crossFilter, dimension, slices[0].filter)?.selected}
@@ -311,8 +373,6 @@ export function PieChart({
                 angle += sweep;
                 const mark = markState(crossFilter, dimension, slice.filter);
                 const dim = hover !== null && hover !== slice.key;
-                const mid = from + sweep / 2;
-                const [lx, ly] = point(size / 2, size / 2, radius * (inner > 0 ? 0.78 : 0.68), mid);
                 return (
                   <g key={slice.key}
                      onPointerEnter={() => setHover(slice.key)}
@@ -334,6 +394,7 @@ export function PieChart({
                     <path
                       d={arcPath(size / 2, size / 2, radius, inner, from, to)}
                       className={fillClass(slice.role)}
+                      data-fill-key={slice.key}
                       stroke={mark?.selected ? "var(--focus)" : undefined}
                       strokeWidth={mark?.selected ? 2 : undefined}
                       opacity={dim || dims(slice.filter) ? 0.7 : 1}
@@ -344,11 +405,22 @@ export function PieChart({
                         transform: hover === slice.key && !reduced ? "scale(1.03)" : undefined,
                       }}
                     />
-                    {sweep > 20 ? <SliceLabel labels={labels} x={lx} y={ly} slice={slice} total={total}
-                                              format={format} currency={frame.currency} /> : null}
                   </g>
                 );
               })}
+              {labelPlans.map((plan) => (
+                <g key={`label-${plan.key}`} data-slice-label={plan.key} pointerEvents="none">
+                  {plan.pill ? (
+                    <rect x={plan.x - plan.width / 2 - 4} y={plan.y - plan.height / 2 - 3}
+                          width={plan.width + 8} height={plan.height + 6} rx={4}
+                          fill={PILL_BACKGROUND} data-slice-pill="" />
+                  ) : null}
+                  <text x={plan.x} y={plan.y} textAnchor="middle" dominantBaseline="central"
+                        fontSize={labelFontSize} fontWeight={600} fill={plan.color}
+                        className="chart-slice-label tabular-nums"
+                        data-slice-label-text="">{plan.text}</text>
+                </g>
+              ))}
             </svg>
             {(() => {
               const slice = slices.find((entry) => entry.key === hover);
