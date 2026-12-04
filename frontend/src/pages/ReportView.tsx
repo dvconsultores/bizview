@@ -107,6 +107,7 @@ import { ShareLinksPanel } from "../components/sharing/ShareLinksPanel";
 import { WidgetsPanel } from "../components/sharing/WidgetsPanel";
 import { SubscriptionsPanel } from "../components/sharing/SubscriptionsPanel";
 import { VoiceButton } from "../components/voice/VoiceButton";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { useVoice } from "../voice/useVoice";
 import { applyVoiceIntent } from "../voice/applyIntent";
 import { summarizeIntent } from "../voice/summary";
@@ -1003,6 +1004,7 @@ export function ReportView() {
           filters={Object.entries(data!.filters ?? {})
             .flatMap(([field, values]) => values.map((value) => `${field}: ${value}`))}
         >
+          <ErrorBoundary scope="dialog">
           {tableRemote(tableId) ? (
             <RemoteDataTable
               remote={tableRemote(tableId)!}
@@ -1031,6 +1033,7 @@ export function ReportView() {
               onTableCompareChange={setTableCompare}
               />
           )}
+          </ErrorBoundary>
         </CardDialog>
       ) : null}
 
@@ -1275,6 +1278,7 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
       filters={Object.entries(data.filters ?? {})
         .flatMap(([field, values]) => values.map((value) => `${field}: ${value}`))}
     >
+      <ErrorBoundary scope="dialog">
       {/* Feature 056b: the frame is the height the chart measures, and the card is told it is the
           dialog's: one card across the whole width, no own title, no menu. */}
       <div ref={frame} className="flex h-full min-h-0 flex-col">
@@ -1317,6 +1321,7 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
           />
         ) : null}
       </div>
+      </ErrorBoundary>
     </CardDialog>
   );
 }

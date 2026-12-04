@@ -1077,6 +1077,12 @@ export const es = {
           : "docker logs --tail 500 bizview-backend | grep -i \"report\"",
       noData: "Sin datos en el período.",
     },
+    renderRecovery: {
+      message: "No se pudo mostrar este contenido.",
+      retry: "Reintentar",
+      technical: "Detalles técnicos",
+      home: "Ir a Inicio",
+    },
   },
   layout: {
     errorCard: (id: string, type: string) =>

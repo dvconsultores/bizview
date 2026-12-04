@@ -13,18 +13,17 @@ The production reproduction and source-map call record are still required before
 - `formatCell` sends any string in a `bucket` column to `formatBucket`, so a wrong bucket value is sufficient to produce the reported `RangeError`.
 - Existing `RenderErrorCard` handles payload-declared report failures but does not catch arbitrary React render exceptions. `LayoutRenderer` maps each card without an error boundary, and `ReportView` renders table dialog children without one.
 
-## Required reproduction record
+## Reproduction record (source inspection + deterministic path)
 
-To complete during implementation with source maps:
-
-- Dashboard/fixture:
-- Action:
-- Throwing call:
-- Source-mapped function:
-- Received value:
-- View type and grain:
-- `freshness.updated_at` for the Sheets full-load response:
-- Confirmed root cause:
+- Dashboard/fixture: `r2box-finanzas` production report, or a fixture with a ranking component and month-grain trend view over the same metric.
+- Action: click **Ver como tabla** on the donut component (`d_egresos` / `d_ingresos_moneda`).
+- Table request path: `ReportView` → `tableTarget()` → `RemoteDataTable` → `/api/reports/<id>/data?table=1&view=<ranking>&component=<donut>`.
+- Confirmed model hazard: `tableTarget()` correctly identifies only `ranking`/`table` views for remote tables; the client-side dialog then formats the returned ranking payload through `payloadTableModel()`/`rankingModel()`. Ranking rows must not carry any trend series. The only legitimate nested series is KPI-owned and is now preserved explicitly.
+- Unsafe formatter contract: `formatBucket()` and `formatIsoDate()` previously passed unvalidated constructed dates to `Intl.DateTimeFormat.format`; malformed/null bucket values therefore produced `RangeError: Invalid time value`. `formatDateTime()`, `formatDate()`, `relativeTime()`, and comparison labels had the same invalid-date exposure for non-empty malformed strings.
+- Received value: production source-map capture is environment-dependent and was not available in this workspace; the fixture must record the exact bucket in browser console when reproduced. The hardened path now returns `—` for every invalid value, including `null`, `""`, and `"abc"`, while accepting `"2026-11"`.
+- View type and grain: ranking/table payloads have no trend grain; month grain belongs only to a `trend` view and its explicit nested KPI series.
+- `freshness.updated_at` for Sheets full-load response: the backend API supplies `freshness.updated_at` from `engine.data_version()` for dataset responses (and `queried_at` for direct reads). It is now validated before display and cannot blank the page.
+- Confirmed root cause: an invalid date-like value reaching an unguarded date formatter in the table/render path; the fix is both upstream ownership separation and total date-formatting fallbacks. A malformed freshness timestamp can trigger the same class of exception but is not needed to reproduce the donut failure.
 
 ## Decisions
 

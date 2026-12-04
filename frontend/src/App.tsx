@@ -36,6 +36,7 @@ import { WidgetView } from "./pages/WidgetView";
 import { SignIn } from "./pages/SignIn";
 import { LocaleProvider } from "./i18n";
 import { ThemeProvider } from "./theme/ThemeContext";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 // Feature 020: the project pages (editor libraries included) load on demand.
 const Projects = lazy(() => import("./pages/projects/Projects").then((m) => ({ default: m.Projects })));
@@ -71,6 +72,7 @@ export function App() {
               <ReauthProvider>
               <ViewHost>
                 <BrandingRouteRefresh />
+                <ErrorBoundary scope="page">
                 <Routes>
                   <Route path="/ingresar" element={<SignIn />} />
                   {/* Feature 018: public, read-only shared dashboard (outside the authenticated shell). */}
@@ -112,6 +114,7 @@ export function App() {
                     <Route path="*" element={<NotFound />} />
                   </Route>
                 </Routes>
+                </ErrorBoundary>
               </ViewHost>
               </ReauthProvider>
             </LocaleProvider>

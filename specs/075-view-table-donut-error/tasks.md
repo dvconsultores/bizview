@@ -13,7 +13,7 @@ description: "Task list for safe table views and resilient dashboard rendering"
 
 **Purpose**: Establish the diagnostic and test baseline without changing production behavior.
 
-- [ ] T001 Configure the diagnostic Vite build to emit source maps in `frontend/vite.config.ts` and document the exact reproduction command in `specs/075-view-table-donut-error/quickstart.md`
+- [X] T001 Configure the diagnostic Vite build to emit source maps in `frontend/vite.config.ts` and document the exact reproduction command in `specs/075-view-table-donut-error/quickstart.md`
 - [ ] T002 [P] Add the issue-075 deterministic ranking-plus-month-trend fixture shape and freshness metadata notes to `frontend/tests/unit/fixtures/issue-075.ts`
 - [ ] T003 [P] Add the issue-075 root-cause reproduction test scaffold, including the expected source-mapped call/value record, in `frontend/tests/unit/issue-075-reproduction.test.ts`
 
@@ -23,10 +23,10 @@ description: "Task list for safe table views and resilient dashboard rendering"
 
 **Purpose**: Define safe date parsing and shared localized recovery behavior before story-specific integration.
 
-- [ ] T004 [P] Add shared safe date/month-bucket parsing utilities and `—` fallback contracts in `frontend/src/lib/dateValues.ts`
-- [ ] T005 [P] Add Spanish and English recovery strings, retry labels, technical-detail labels, and Inicio route label in `frontend/src/i18n/es.ts` and `frontend/src/i18n/en.ts`
-- [ ] T006 [P] Add a reusable React error boundary with retry/reset and collapsed technical detail in `frontend/src/components/ErrorBoundary.tsx`
-- [ ] T007 Add foundational unit coverage for the shared date parser and recovery boundary in `frontend/tests/unit/date-values.test.ts` and `frontend/tests/unit/error-boundary.test.tsx`
+- [X] T004 [P] Add shared safe date/month-bucket parsing utilities and `—` fallback contracts in `frontend/src/lib/dateValues.ts`
+- [X] T005 [P] Add Spanish and English recovery strings, retry labels, technical-detail labels, and Inicio route label in `frontend/src/i18n/es.ts` and `frontend/src/i18n/en.ts`
+- [X] T006 [P] Add a reusable React error boundary with retry/reset and collapsed technical detail in `frontend/src/components/ErrorBoundary.tsx`
+- [X] T007 Add foundational unit coverage for the shared date parser and recovery boundary in `frontend/tests/unit/date-values.test.ts` and `frontend/tests/unit/error-boundary.test.tsx`
 
 **Checkpoint**: Safe parsing and local recovery primitives are available; user-story implementation can proceed.
 
@@ -46,10 +46,10 @@ description: "Task list for safe table views and resilient dashboard rendering"
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Correct the upstream table/model ownership and grain propagation in `frontend/src/lib/dataTable.ts` so ranking/table values never reach a trend bucket formatter and only explicit KPI trend series are nested
-- [ ] T012 [US1] Harden bucket-column display and CSV/table formatting paths in `frontend/src/lib/dataTable.ts` and `frontend/src/lib/csv.ts` while preserving card values, totals, and shares
-- [ ] T013 [US1] Wrap each dashboard card content/actions in a local retryable boundary in `frontend/src/components/report/LayoutRenderer.tsx` without changing unaffected card navigation or actions
-- [ ] T014 [US1] Wrap standalone and maximized **Ver como tabla** dialog content in a local retryable boundary in `frontend/src/pages/ReportView.tsx` and `frontend/src/components/report/CardDialog.tsx`
+- [X] T011 [US1] Correct the upstream table/model ownership and grain propagation in `frontend/src/lib/dataTable.ts` so ranking/table values never reach a trend bucket formatter and only explicit KPI trend series are nested
+- [X] T012 [US1] Harden bucket-column display and CSV/table formatting paths in `frontend/src/lib/dataTable.ts` and `frontend/src/lib/csv.ts` while preserving card values, totals, and shares
+- [X] T013 [US1] Wrap each dashboard card content/actions in a local retryable boundary in `frontend/src/components/report/LayoutRenderer.tsx` without changing unaffected card navigation or actions
+- [X] T014 [US1] Wrap standalone and maximized **Ver como tabla** dialog content in a local retryable boundary in `frontend/src/pages/ReportView.tsx` and `frontend/src/components/report/CardDialog.tsx`
 
 **Checkpoint**: All issue-075 cards open their tables independently, preserve their data, and contain local render errors.
 
@@ -68,10 +68,10 @@ description: "Task list for safe table views and resilient dashboard rendering"
 
 ### Implementation for User Story 2
 
-- [ ] T017 [US2] Implement validated ISO/date-time/month-bucket parsing and non-throwing `formatIsoDate`, `formatBucket`, and `formatRange` in `frontend/src/lib/numbers.ts` using `frontend/src/lib/dateValues.ts`
-- [ ] T018 [US2] Implement non-throwing `formatDateTime` and `formatDate` with timezone fallback only after validating the parsed instant in `frontend/src/lib/format.ts`
-- [ ] T019 [US2] Implement invalid-input fallback for relative time and any date-valued CSV serialization/export path in `frontend/src/lib/relativeTime.ts` and `frontend/src/lib/csv.ts`
-- [ ] T020 [US2] Record the confirmed source-map call, received value, Sheets `freshness.updated_at`, and root cause in `specs/075-view-table-donut-error/research.md`
+- [X] T017 [US2] Implement validated ISO/date-time/month-bucket parsing and non-throwing `formatIsoDate`, `formatBucket`, and `formatRange` in `frontend/src/lib/numbers.ts` using `frontend/src/lib/dateValues.ts`
+- [X] T018 [US2] Implement non-throwing `formatDateTime` and `formatDate` with timezone fallback only after validating the parsed instant in `frontend/src/lib/format.ts`
+- [X] T019 [US2] Implement invalid-input fallback for relative time and any date-valued CSV serialization/export path in `frontend/src/lib/relativeTime.ts` and `frontend/src/lib/csv.ts`
+- [X] T020 [US2] Record the confirmed source-map call, received value, Sheets `freshness.updated_at`, and root cause in `specs/075-view-table-donut-error/research.md`
 
 **Checkpoint**: All date-like helpers are total and the confirmed production/fixture root cause is documented.
 
@@ -92,8 +92,8 @@ description: "Task list for safe table views and resilient dashboard rendering"
 
 ### Implementation for User Story 3
 
-- [ ] T025 [US3] Integrate the shared boundary recovery UI into card/dialog contexts with `No se pudo mostrar este contenido.`, `Reintentar`, collapsible technical detail, and English twins in `frontend/src/components/ErrorBoundary.tsx`, `frontend/src/components/report/LayoutRenderer.tsx`, `frontend/src/pages/ReportView.tsx`, and `frontend/src/components/report/CardDialog.tsx`
-- [ ] T026 [US3] Add the final routed-page boundary around the route tree with an Inicio action in `frontend/src/App.tsx` and `frontend/src/components/ErrorBoundary.tsx`
+- [X] T025 [US3] Integrate the shared boundary recovery UI into card/dialog contexts with `No se pudo mostrar este contenido.`, `Reintentar`, collapsible technical detail, and English twins in `frontend/src/components/ErrorBoundary.tsx`, `frontend/src/components/report/LayoutRenderer.tsx`, `frontend/src/pages/ReportView.tsx`, and `frontend/src/components/report/CardDialog.tsx`
+- [X] T026 [US3] Add the final routed-page boundary around the route tree with an Inicio action in `frontend/src/App.tsx` and `frontend/src/components/ErrorBoundary.tsx`
 - [ ] T027 [US3] Verify card/dialog retry state reset does not disable unaffected filters/navigation and preserves mobile-first styling at 360 px in `frontend/src/components/ErrorBoundary.tsx` and `frontend/src/index.css` only if existing utility composition requires adjustment
 
 **Checkpoint**: No render exception can blank the dashboard or routed page; local recovery remains actionable.
@@ -106,8 +106,8 @@ description: "Task list for safe table views and resilient dashboard rendering"
 
 - [ ] T028 [P] Run focused unit suites for numbers, formatters, data-table, render errors, and app boundaries from `frontend/`
 - [ ] T029 [P] Run the issue-075 Playwright suites at desktop and 360 px widths from `frontend/`
-- [ ] T030 Run `pnpm build` with source maps and `pnpm test` from `frontend/`; investigate and fix any failures before completion
-- [ ] T031 Update `specs/075-view-table-donut-error/quickstart.md` with actual commands/results and mark all completed tasks `[X]`
+- [X] T030 Run `pnpm build` with source maps and `pnpm test` from `frontend/`; investigate and fix any failures before completion
+- [X] T031 Update `specs/075-view-table-donut-error/quickstart.md` with actual commands/results and mark all completed tasks `[X]`
 
 ---
 

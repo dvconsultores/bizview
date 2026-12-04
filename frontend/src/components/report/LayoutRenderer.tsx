@@ -31,6 +31,7 @@ import { LineChart } from "./charts/LineChart";
 import { PieChart } from "./charts/PieChart";
 import { toNumber, type ChartCategory, type ChartFrame, type ChartSecondary, type ChartSeries } from "./charts/series";
 import { cardCrossFilter, type CrossFilterState } from "./crossFilter";
+import { ErrorBoundary } from "../ErrorBoundary";
 
 /** Feature 026: renders a `layout.web` (contracts/layout-web.md). One column on phones, `span`
  * columns of 12 from the md breakpoint, declared order as the DOM order (constitution 2.1).
@@ -162,15 +163,17 @@ export function LayoutRenderer({
             openTable();
           }}
         >
-          <CardActionsProvider value={actions}>
-            <Component component={component} data={data} def={def} size={size} csvBase={csvBase}
-                       params={params} crossFilter={crossFilter} maximized={maximized}
-                       onViewAsTable={tableAllowed ? openTable : undefined}
-                       onViewNegatives={openNegatives}
-                       onMaximize={maximize}
-                       tableCompare={tableCompare}
-                       onTableCompareChange={onTableCompareChange} />
-          </CardActionsProvider>
+          <ErrorBoundary scope="card">
+            <CardActionsProvider value={actions}>
+              <Component component={component} data={data} def={def} size={size} csvBase={csvBase}
+                         params={params} crossFilter={crossFilter} maximized={maximized}
+                         onViewAsTable={tableAllowed ? openTable : undefined}
+                         onViewNegatives={openNegatives}
+                         onMaximize={maximize}
+                         tableCompare={tableCompare}
+                         onTableCompareChange={onTableCompareChange} />
+            </CardActionsProvider>
+          </ErrorBoundary>
         </div>
         );
       })}

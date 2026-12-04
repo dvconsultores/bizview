@@ -1,26 +1,26 @@
 import { dateTimeFormat } from "./intl";
+import { parseDateValue } from "./dateValues";
 
 export function formatDateTime(iso: string | null | undefined, timeZone?: string): string {
-  if (!iso) return "—";
+  const date = parseDateValue(iso);
+  if (!date) return "—";
   const dateTimeOptions: Intl.DateTimeFormatOptions = {
     dateStyle: "medium",
     timeStyle: "short",
   };
   if (timeZone) {
     try {
-      return dateTimeFormat({ ...dateTimeOptions, timeZone }).format(
-        new Date(iso),
-      );
+      return dateTimeFormat({ ...dateTimeOptions, timeZone }).format(date);
     } catch {
       // Unknown time zone: fall back to the browser zone.
     }
   }
-  return dateTimeFormat(dateTimeOptions).format(new Date(iso));
+  return dateTimeFormat(dateTimeOptions).format(date);
 }
 
 export function formatDate(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  return dateTimeFormat({ dateStyle: "medium" }).format(new Date(iso));
+  const date = parseDateValue(iso);
+  return date ? dateTimeFormat({ dateStyle: "medium" }).format(date) : "—";
 }
 
 export function firstName(fullName: string): string {

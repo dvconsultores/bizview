@@ -1,5 +1,6 @@
 import type { CompareMode, PeriodPreset, Range } from "../api/types";
 import { dateTimeFormat } from "./intl";
+import { parseDateValue } from "./dateValues";
 
 /**
  * Feature 065: the comparison select's wording.
@@ -30,9 +31,9 @@ export interface SamePeriodTexts {
  */
 export function comparisonRangeLabel(range: Range | null | undefined): string {
   if (!range) return "";
-  const from = new Date(`${range.from}T00:00:00Z`);
-  const to = new Date(`${range.to}T00:00:00Z`);
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return "";
+  const from = parseDateValue(range.from);
+  const to = parseDateValue(range.to);
+  if (!from || !to) return "";
   const lastDay = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0))
     .getUTCDate();
   const sameMonth = from.getUTCFullYear() === to.getUTCFullYear()

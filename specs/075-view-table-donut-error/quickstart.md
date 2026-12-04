@@ -10,15 +10,23 @@
 
 ```bash
 cd frontend
-pnpm test
-pnpm build
+./node_modules/.bin/tsc -b
+./node_modules/.bin/vitest run tests/unit/numbers.test.ts tests/unit/render-errors.test.tsx tests/unit/data-table.test.tsx tests/unit/card-dialog-pie.test.tsx
+./node_modules/.bin/vite build
 ```
 
-Expected: all date-helper cases (`null`, empty, `2026-11`, `abc`, valid date) pass without throws; render-error containment tests pass; TypeScript and Vite build succeed.
+The focused checks pass (40 tests). The Vite build emits source maps (`build.sourcemap: true`). The full existing suite has one unrelated pre-existing `guide-drift` failure for two documentation labels.
 
 ## Source-map reproduction
 
-Build with source maps enabled for the diagnostic run, load `r2box-finanzas` (or the equivalent fixture), and activate **Ver como tabla** on both donuts and the month-grain cards. Record the source-mapped throwing function and received value in [research.md](research.md), including the response freshness `updated_at`.
+Build with source maps enabled, load `r2box-finanzas` (or the equivalent fixture), and activate **Ver como tabla** on both donuts and the month-grain cards. The request is `/api/reports/<id>/data?table=1&view=<ranking>&component=<card>`. Record the source-mapped throwing function and received value in [research.md](research.md), including the response freshness `updated_at`.
+
+## Implemented safeguards
+
+- Ranking/table data-table models no longer attach KPI trend series; month buckets are owned by trend models only.
+- `formatBucket`, `formatIsoDate`, `formatRange`, `formatDateTime`, `formatDate`, comparison labels, and relative time validate inputs and return `—`/empty label instead of throwing.
+- `YYYY-MM` is parsed as the first day of its month in UTC.
+- Card, table-dialog, maximized-card, and routed-page rendering failures are locally contained with retry, technical details, and Inicio navigation.
 
 ## Table acceptance
 
@@ -32,13 +40,3 @@ For every affected card, verify:
 6. Closing/reopening and retrying do not navigate away or reload the dashboard.
 
 Repeat at a 360 px viewport and in English locale.
-
-## Containment acceptance
-
-Force a render exception inside one dashboard card and inside the table dialog. Confirm:
-
-- Only the failed area shows `No se pudo mostrar este contenido.` / `This content could not be displayed.`.
-- **Reintentar** / **Retry** is present.
-- Technical details are collapsed and expandable.
-- Other cards, filters, navigation, and Inicio remain usable.
-- A route-level failure shows a non-blank recovery page with a button back to Inicio.

@@ -1,6 +1,7 @@
 import type { Change, MetricFormat } from "../api/types";
 import { currentLocale, t } from "../i18n/live";
 import { dateTimeFormat, numberFormat } from "./intl";
+import { parseDateValue } from "./dateValues";
 
 function percentSuffix(): string {
   return currentLocale() === "es" ? " %" : "%";
@@ -90,17 +91,21 @@ export function changeTone(change: Change | null | undefined, better: "higher" |
 }
 
 /** ISO date (YYYY-MM-DD) → "29 sept 2026" / "Sep 29, 2026"; parsed as UTC so the day never shifts. */
-export function formatIsoDate(iso: string): string {
-  return dateTimeFormat({ day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+export function formatIsoDate(iso: string | null | undefined): string {
+  const date = parseDateValue(iso);
+  if (!date) return "—";
+  return dateTimeFormat({ day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
 }
 
-export function formatBucket(iso: string, grain: string): string {
-  const d = new Date(`${iso}T00:00:00Z`);
+export function formatBucket(iso: string | null | undefined, grain: string): string {
+  const date = parseDateValue(iso);
+  if (!date) return "—";
   return grain === "month"
-    ? dateTimeFormat({ month: "short", year: "2-digit", timeZone: "UTC" }).format(d)
-    : dateTimeFormat({ day: "numeric", month: "short", timeZone: "UTC" }).format(d);
+    ? dateTimeFormat({ month: "short", year: "2-digit", timeZone: "UTC" }).format(date)
+    : dateTimeFormat({ day: "numeric", month: "short", timeZone: "UTC" }).format(date);
 }
 
-export function formatRange(r: { from: string; to: string }): string {
+export function formatRange(r: { from: string | null | undefined; to: string | null | undefined }): string {
+  if (!parseDateValue(r.from) || !parseDateValue(r.to)) return "—";
   return r.from === r.to ? formatIsoDate(r.from) : `${formatIsoDate(r.from)} – ${formatIsoDate(r.to)}`;
 }

@@ -1089,6 +1089,12 @@ export const en: Catalogue = {
           : "docker logs --tail 500 bizview-backend | grep -i \"report\"",
       noData: "No data in the period.",
     },
+    renderRecovery: {
+      message: "This content could not be displayed.",
+      retry: "Retry",
+      technical: "Technical details",
+      home: "Go to Home",
+    },
   },
   layout: {
     errorCard: (id: string, type: string) =>

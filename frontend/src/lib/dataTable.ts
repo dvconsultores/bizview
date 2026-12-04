@@ -247,14 +247,13 @@ function kpiModel(view: Extract<ReportView, { type: "kpis" }>, options: DataTabl
       changes: hasPrevious ? { [item.metric]: change } : undefined,
     };
   });
-  const metric = options.component?.metric ?? (view.items.length === 1 ? view.items[0].metric : undefined);
-  const trend = metric ? options.trend?.(metric) : undefined;
+  // A ranking/table model intentionally has no nested trend series. A trend series belongs only to
+  // a KPI card that explicitly requests its metric; attaching it here formats dimension rows as dates.
   return {
     title: title(view, options.component),
     columns,
     rows,
     truncated: false,
-    series: trend ? trendModel(trend, options) : undefined,
     comparison: comparison && hasPrevious ? comparison : undefined,
   };
 }
