@@ -101,14 +101,19 @@ describe("the Parámetros tab on a phone", () => {
     }
   });
 
-  it("puts the period and the comparison on one row from 320 px", async () => {
-    // Feature 062: the threshold was 160 px, which needed 332 px for two columns plus the gap — more
-    // than a 360 px phone has after its gutter, so the pair stacked and every control looked narrow.
+  it("gives the period and the comparison a row each on a phone", async () => {
+    // The owner, on a 393 px phone: sharing a row split the width between «Período» and «Comparar
+    // con» and squeezed both selects. One control per row, in the desktop order.
     await renderPanel();
-    const row = ancestorWith(field(t.reportParams.period), "max-sm:grid-cols-[repeat");
-    expect(row.className).toContain("max-sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))]");
-    // Both controls live in that row.
-    expect(row.contains(field(t.reportParams.compare))).toBe(true);
+    const grid = ancestorWith(field(t.reportParams.period), "max-sm:grid-cols-1");
+    expect(grid.contains(field(t.reportParams.compare))).toBe(true);
+    // Each control sits in its own cell of that single column, so they never share a row.
+    const periodCell = ancestorWith(field(t.reportParams.period), "max-sm:order-1");
+    const compareCell = ancestorWith(field(t.reportParams.compare), "max-sm:order-3");
+    expect(periodCell).not.toBe(compareCell);
+    expect(grid.contains(periodCell)).toBe(true);
+    expect(grid.contains(compareCell)).toBe(true);
+    expect(grid.className).not.toContain("minmax(130px");
   });
 
   it("keeps the custom range in its own two-column row below the period", async () => {
@@ -126,6 +131,8 @@ describe("the Parámetros tab on a phone", () => {
     expect(row).toBe(ancestorWith(to, "min-[360px]:grid-cols-2"));
     expect(row.className).toContain("min-[360px]:grid-cols-2");
     expect(row.className).toContain("max-sm:col-span-full");
+    // It sits directly under the period select (order-2), above the comparison select (order-3).
+    expect(row.className).toContain("max-sm:order-2");
     expect(onApply).not.toHaveBeenCalled();
   });
 

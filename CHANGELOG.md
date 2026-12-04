@@ -89,6 +89,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **On a phone the Parámetros tab is one control per row again**. Feature 062 made «Período» and
+  «Comparar con» share a row from 320 px of viewport; on the owner's 393 px phone that split the row
+  between the two labels and left both selects cramped. The sheet now stacks them — one full-width
+  control per row, and a custom date range keeps its own two-column row directly under the select
+  that opened it (phone order: period, its range, comparison, its range). Desktop and tablet were
+  already a single stack and are unchanged. The phone unit test and the `mobile-fixes` e2e test
+  assert the stack and each control's full width instead of the shared row.
+
 - **The percentage inside a donut or pie slice is readable on every palette and theme (068b)**.
   The slice label used a tint of the slice's own colour (light blue on blue, light orange on orange)
   and could not be read. Each label now uses the theme's `on-dark` (white) or `on-light` (near-black)

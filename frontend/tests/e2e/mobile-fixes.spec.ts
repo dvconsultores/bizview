@@ -96,10 +96,9 @@ test.describe("the filters sheet on a phone (US2)", () => {
     });
   }
 
-  test("uses the whole width: Período and Comparar con share the row at 360 px", async ({ page }) => {
-    // The owner: "parameters and filter in mobile need a little bit more wide". Two causes, both
-    // geometric: the body's 16 px gutter left 328 px, and the grid's 160 px minimum needed 332 for
-    // two columns, so the pair stacked at 360 px and every control read as narrow.
+  test("stacks Período over Comparar con, one control per row at 360 px", async ({ page }) => {
+    // The owner, on a 393 px phone: sharing a row split it between «Período» and «Comparar con» and
+    // squeezed both selects, so each control now gets its own full-width row on a phone.
     await page.setViewportSize(PHONES[0]);
     await openReport(page);
     await page.getByRole("button", { name: /^Parámetros/ }).click();
@@ -130,13 +129,15 @@ test.describe("the filters sheet on a phone (US2)", () => {
     expect(measured.compare, "the comparison control must be in the sheet").not.toBeNull();
     // A 12 px gutter, not 16: the controls gain 8 px of width.
     expect(measured.bodyPadding).toBeLessThanOrEqual(12);
-    // They share the row (059's promise from 320 px), and each is at least 150 px wide.
-    expect(measured.period!.top).toBe(measured.compare!.top);
-    expect(measured.compare!.left).toBeGreaterThan(measured.period!.left + measured.period!.width - 1);
+    // One under the other, never beside it: the comparison starts at or below the period's bottom.
+    expect(measured.compare!.top).toBeGreaterThanOrEqual(measured.period!.bottom);
+    expect(Math.abs(measured.compare!.left - measured.period!.left)).toBeLessThanOrEqual(1);
+    // And each takes the sheet's whole content width (no shared row halves it).
+    const content = measured.bodyWidth - 2 * measured.bodyPadding;
     for (const control of [measured.period!, measured.compare!]) {
-      expect(control.width, "a control is never narrower than 150 px").toBeGreaterThanOrEqual(150);
+      expect(control.width, "a control takes the row's width").toBeGreaterThanOrEqual(content - 2);
     }
-    // And nothing overflows the sheet horizontally.
+    // Nothing overflows the sheet horizontally.
     expect(measured.scrollWidth).toBeLessThanOrEqual(measured.bodyWidth + 1);
   });
 
