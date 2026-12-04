@@ -139,12 +139,16 @@ def _options(db: Session, ctx, sel, dimension: str, spoken: str | None = None) -
     sheet's first page still be found by voice.
     """
     timezone = voice_settings.get_settings().timezone
-    try:
-        if spoken:
+    if spoken:
+        try:
             values, _ = reports_api.engine.filter_options(ctx, dimension, sel, timezone,
                                                          q=spoken, limit=MAX_OPTIONS)
             if values:
                 return values
+        except Exception:
+            # Older engines/direct reports may not accept `q`; the full list below still works.
+            pass
+    try:
         values, _ = reports_api.engine.filter_options(ctx, dimension, sel, timezone,
                                                      limit=MAX_OPTIONS)
         return values

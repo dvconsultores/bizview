@@ -16,7 +16,7 @@ si el superusuario activa «Mostrar también en escritorio».
 ## Cómo se hace
 
 Toca el micrófono flotante una vez y habla: al dejar de hablar, la grabación se envía sola tras
-**1,5 segundos de silencio**, sin que tengas que tocar otra vez. También puedes mantenerlo pulsado y
+2 segundos de silencio, sin que tengas que tocar otra vez. También puedes mantenerlo pulsado y
 soltarlo para enviar. La grabación se corta a los 20 segundos; si no hablas en 8 segundos, se
 cancela. Verás «Escuchando…», después «Transcribiendo…» y el texto reconocido durante unos segundos.
 Lo que cambia se aplica a la URL del tablero igual que cuando usas **Filtros** o Parámetros: el

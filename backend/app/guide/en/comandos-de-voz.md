@@ -16,7 +16,7 @@ permission; on desktop only if the super user enables “Show on desktop too”.
 ## How to
 
 Tap the floating microphone once and speak: when you stop talking, the recording is sent by itself
-after **1.5 seconds of silence**, with no need to tap again. You can also hold it and release to
+after 2 seconds of silence, with no need to tap again. You can also hold it and release to
 send. Recording stops at 20 seconds; if you do not speak within 8 seconds it is cancelled. You see
 “Listening…”, then “Transcribing…”, then the recognised text for a few seconds. What changes is
 applied to the dashboard URL exactly as when you use **Filters** or Parameters: the link can be

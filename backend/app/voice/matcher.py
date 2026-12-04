@@ -93,7 +93,7 @@ def score(spoken: str, option: str) -> float:
         if exact and exact / len(ta) >= 0.5:
             rest = [SequenceMatcher(None, left, right).ratio()
                     for left, right in zip(ta, tb, strict=True) if left != right]
-            if rest and sum(rest) / len(rest) >= 0.72:
+            if rest and sum(rest) / len(rest) >= 0.65:
                 return 0.86
     if min(len(a), len(b)) >= 3 and phonetic(a) == phonetic(b):
         # "rebex" heard for "REVEEX": the words sound the same even though two letters differ.

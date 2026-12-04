@@ -78,3 +78,12 @@ def test_an_exact_value_beats_a_longer_name_with_the_same_token():
     decided, ambiguous = matcher.decide(candidates)
     assert not ambiguous
     assert decided[0].value == "Jesús"
+
+
+def test_a_misheard_last_word_still_matches_a_brand():
+    candidates = matcher.rank("biologicos fuertes",
+                              ["BIOLOGICOS FORTE", "BIOLOGICOS FORTE GRD"],
+                              dimension="marca", label="Marca")
+    decided, ambiguous = matcher.decide(candidates)
+    assert not ambiguous
+    assert decided[0].value == "BIOLOGICOS FORTE"

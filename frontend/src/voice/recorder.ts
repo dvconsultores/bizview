@@ -18,7 +18,7 @@ export type AutoStopReason = "timeout" | "silence" | "no_speech";
 
 const OGG = "audio/ogg;codecs=opus";
 const MAX_MS = 20_000;
-const SILENCE_MS = 1_500;
+const SILENCE_MS = 2_000;
 const NO_SPEECH_MS = 8_000;
 const LEVEL_FLOOR = 0.01;
 const NOISE_MULTIPLIER = 2;

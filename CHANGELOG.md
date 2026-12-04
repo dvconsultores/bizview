@@ -193,7 +193,7 @@ All notable changes to this project are documented here. The format follows
   («Jesús» over «Jesús Castellano») while near-homophones still ask «¿Cuál?».
 
 - **Voice commands send themselves when the reader stops speaking (069)**. The level meter now
-  follows the room's noise floor instead of a single threshold, waits 1.5 s of silence after speech
+  follows the room's noise floor instead of a single threshold, waits 2 s of silence after speech
   (or 8 s with no speech, which cancels instead of uploading silence), and resumes the analyser graph
   on Safari. A command that is not understood offers **Reintentar** with the same clip, a second
   review without recording again.
