@@ -162,19 +162,24 @@ describe("Estructura tab after the convergence", () => {
   });
 
   it("runs the generator and shows what changed against the previous pack", async () => {
-    vi.mocked(api.get).mockImplementation(async (path: string) => {
-      if (path.endsWith("/structure/pack")) return state({ generated });
-      if (path.endsWith("/samples")) return { items: [] };
-      throw new Error(`unexpected path ${path}`);
-    });
     const previous = { ...generated, tables: [{ ...generated.tables[0], fields: [
       { name: "id", path: "$.id", type: "integer", semantic: "identifier" }] }] };
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ pack: generated, usage: { tokens: 4200, chunks: 1,
-                                                              incomplete: [] },
-                                    markdown: "# x", previous }), { status: 200 }));
+      new Response(JSON.stringify({ job: 8, status: "queued" }),
+                   { status: 202, headers: { "Content-Type": "application/json" } }));
     await render(state());
+    vi.mocked(api.get).mockImplementation(async (path: string) => {
+      if (path.endsWith("/structure/pack")) return state({ generated });
+      if (path.endsWith("/samples")) return { items: [] };
+      if (path.endsWith("/generate/8")) return {
+        id: 8, status: "done",
+        result: { pack: generated, usage: { tokens: 4200, chunks: 1, incomplete: [] },
+                  markdown: "# x", previous },
+      };
+      throw new Error(`unexpected path ${path}`);
+    });
     await act(async () => button(T.generate)!.click());
+    await flush();
     await flush();
     expect(fetchSpy).toHaveBeenCalledWith("/api/sources/coinmarketcap/structure/generate",
                                           expect.objectContaining({ method: "POST" }));
@@ -183,18 +188,57 @@ describe("Estructura tab after the convergence", () => {
     fetchSpy.mockRestore();
   });
 
-  it("reports a typed generator error and keeps the tab usable", async () => {
+  it("reports the provider message of a handled failure and keeps the tab usable", async () => {
     const { ApiError } = await import("../../src/api/client");
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ error: { code: "ai_no_credit",
-                                             message: "La cuenta del proveedor de IA no tiene saldo." } }),
-                   { status: 502 }));
+                                             message: "La cuenta del proveedor de IA no tiene saldo.",
+                                             ai: { action: "admin_ai" } } }),
+                   { status: 424, headers: { "Content-Type": "application/json" } }));
     await render(state());
     await act(async () => button(T.generate)!.click());
     await flush();
     expect(text()).toContain("La cuenta del proveedor de IA no tiene saldo.");
-    expect(button(T.generate)).toBeDefined();
+    expect(text()).toContain(T.abortRetry);
+    expect(links()).toContain("/admin/ia");
     expect(ApiError).toBeDefined();
+  });
+
+  it("explains a Cloudflare 502 whose body is not JSON and still offers Retry", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("error code: 502", { status: 502 }));
+    await render(state());
+    await act(async () => button(T.generate)!.click());
+    await flush();
+    expect(text()).toContain(t.errors.gateway);
+    expect(text()).not.toContain(t.common.unexpected);
+    expect(text()).toContain(T.abortRetry);
+  });
+
+  it("renders the tab notes a Sheets scan found before generating", async () => {
+    const sheets = {
+      ...state(),
+      scan: {
+        ...scan,
+        structure: {
+          kind: "sheets" as const,
+          tables: [
+            { schema: "sheets", name: "Octubre", columns: [
+              { name: "FECHA", type: "text", nullable: true }],
+              notes: ["Encabezados vacíos o repetidos en la fila 1"] },
+            { schema: "sheets", name: "Oculta", columns: [], empty: true,
+              notes: ["Hoja vacía: no se envía a la IA."] },
+          ],
+        },
+      },
+      ai: { enabled: true, model: "deepseek-chat", ceiling: 150000 },
+    };
+    await render(sheets);
+    expect(text()).toContain("Encabezados vacíos o repetidos en la fila 1");
+    expect(text()).toContain(T.emptyTab);
+    expect(text()).toContain(T.tabNotes);
+    // Acceptance 6: no fixed-width child may force a horizontal scroll on a 360 px screen.
+    expect(container.querySelectorAll('[class*="min-w-["]')).toHaveLength(0);
   });
 
   it("keeps the sample requests of a REST source and its notes", async () => {

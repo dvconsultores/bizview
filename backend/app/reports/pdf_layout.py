@@ -9,12 +9,13 @@ palette and the fonts live here, with the ones the fixed story already uses.
 keeps the fixed story for every report that does not (FR-009).
 """
 import base64
+import calendar
 import io
 import logging
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
@@ -869,6 +870,58 @@ def _table(ctx: Layout, block: dict, story: Story) -> None:
     story.space()
 
 
+def _comparison_label(view: dict) -> str | None:
+    """Feature 072: «oct 2026» or the comparison range, for the previous column's header."""
+    meta = view.get("comparison")
+    if not isinstance(meta, dict):
+        return None
+    previous = meta.get("previous")
+    if not isinstance(previous, dict):
+        return None
+    try:
+        start = date.fromisoformat(str(previous.get("from")))
+        end = date.fromisoformat(str(previous.get("to")))
+    except ValueError:
+        return None
+    months = t("pdf.months").split(",")
+    last_day = calendar.monthrange(start.year, start.month)[1]
+    if (start.day == 1 and end.day == last_day and start.month == end.month
+            and start.year == end.year):
+        return f"{months[start.month - 1].strip().lower()} {start.year}"
+    def short(value: date) -> str:
+        return f"{value.day} {months[value.month - 1].strip().lower()}"
+    if start.year == end.year and start.month == end.month:
+        return f"{start.day}-{end.day} {months[start.month - 1].strip().lower()} {start.year}"
+    return f"{short(start)} {start.year} - {short(end)} {end.year}"
+
+
+def _with_comparison_columns(columns: list[dict], view: dict) -> list[dict]:
+    """Feature 072: current, previous, `Δ` and `Δ %` for every metric of a table.
+
+    The PDF drops `Δ` when the page would have to squeeze too many columns; previous and `Δ %`
+    stay, which is the minimum the specification asks for."""
+    label = _comparison_label(view)
+    if label is None:
+        return columns
+    out: list[dict] = []
+    for column in columns:
+        out.append(column)
+        if column.get("kind") != "metric":
+            continue
+        metric = column.get("id")
+        out.append({"id": f"__previous_{metric}",
+                    "label": f"{localized(column, 'label') or metric} ({label})",
+                    "kind": "metric", "format": column.get("format", "number")})
+        out.append({"id": f"__difference_{metric}", "label": t("pdf.difference_short"),
+                    "kind": "metric", "format": column.get("format", "number"),
+                    "comparison": "difference"})
+        out.append({"id": f"__variation_{metric}", "label": t("pdf.variation_short"),
+                    "kind": "metric", "format": "percent", "comparison": "variation"})
+    if len(out) > 8:
+        out = [column for column in out if column.get("comparison") != "difference"]
+    return out
+
+
 def _table_grid(ctx: Layout, block: dict, view: dict) -> tuple[list[dict], list[dict]]:
     """Declared columns (or the view's own) and the rows of the bound view.
 
@@ -920,6 +973,8 @@ def _table_grid(ctx: Layout, block: dict, view: dict) -> tuple[list[dict], list[
                 picked.insert(position, extra)
         columns = picked or columns
     columns = [c for c in columns if isinstance(c, dict) and "id" in c]
+    if kind == "table":
+        columns = _with_comparison_columns(columns, view)
     if block.get("shares") or secondary:
         columns = _with_shares(columns, view)
     return columns, rows
@@ -1002,11 +1057,29 @@ def _totals_row(ctx: Layout, block: dict, view: dict, columns: list[dict]) -> li
     if not block.get("totals") or not isinstance(view.get("totals"), dict):
         return None
     totals = view["totals"]
+    previous = view.get("previous_total") or {}
     label_at = next((i for i, c in enumerate(columns)
                      if c.get("kind") not in ("metric", "share")
-                     or (c.get("kind") == "metric" and c["id"] not in totals)), None)
+                     or (c.get("kind") == "metric" and c["id"] not in totals
+                         and not str(c["id"]).startswith(
+                             ("__previous_", "__difference_", "__variation_")))), None)
     cells: list = []
     for i, column in enumerate(columns):
+        if str(column.get("id", "")).startswith(("__previous_", "__difference_", "__variation_")):
+            kind, metric = str(column["id"])[2:].split("_", 1)
+            current = totals.get(metric)
+            before = previous.get(metric) or 0
+            if kind == "previous":
+                cells.append(_pdf().fmt(before, column.get("format", "number"), ctx.currency))
+            elif kind == "difference":
+                cells.append(_pdf().fmt((current or 0) - before,
+                                        column.get("format", "number"), ctx.currency))
+            else:
+                from app.engine import periods
+                change = periods.change(current, before)
+                cells.append(_pdf().fmt(change["pct"], "percent", ctx.currency)
+                             if not change["new"] else t("pdf.new"))
+            continue
         if column.get("kind") == "share":
             # Every row is its share of that total, so the column adds up to the whole; a zero
             # total has no shares at all and the engine sends null instead of 100 %.

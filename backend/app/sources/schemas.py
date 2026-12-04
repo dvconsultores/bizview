@@ -36,11 +36,12 @@ def _t(**kw) -> F:
     return F(**kw)
 
 
-def _max_connections(default: int) -> F:
+def _max_connections(default: int, help: str | None = None,
+                     label: str = "Conexiones simultáneas") -> F:
     """Feature 060: how many origin sessions BizView may hold at once on this source."""
-    return F("max_connections", "Conexiones simultáneas", "integer", default=default,
+    return F("max_connections", label, "integer", default=default,
              min=1, max=20,
-             help="Cuántas conexiones puede abrir BizView a la vez en esta fuente")
+             help=help or "Cuántas conexiones puede abrir BizView a la vez en esta fuente")
 
 
 PG = (
@@ -119,7 +120,7 @@ SQLITE = (
     F("path", "Archivo", "files", required=True,
       help="Un archivo dentro de la carpeta de fuentes de la instalación"),
     _t(**TIMEOUT),
-    _max_connections(1),
+    _max_connections(1, "Un archivo SQLite se lee con una sola conexión; déjalo en 1"),
 )
 
 # MySQL / MariaDB: session read-only, MAX_EXECUTION_TIME and the time zone, all set at connect.
@@ -164,7 +165,8 @@ BIGQUERY = (
     F("max_bytes_billed", "Máximo de bytes facturados por consulta", "integer",
       default=1_000_000_000, min=10_000_000, max=10_000_000_000),
     _t(**TIMEOUT),
-    _max_connections(2),
+    _max_connections(2, "Cuántas consultas puede lanzar BizView a la vez en esta fuente",
+                     label="Consultas simultáneas"),
 )
 
 # Google Sheets: one worksheet is one table; the first row is the header.
@@ -175,7 +177,8 @@ SHEETS = (
     F("header_row", "Fila de encabezados", "integer", default=1, min=1, max=100),
     F("sample_rows", "Filas para inferir tipos", "integer", default=200, min=10, max=5000),
     _t(**TIMEOUT),
-    _max_connections(2),
+    _max_connections(2, "Cuántas peticiones puede hacer BizView a la vez en esta hoja",
+                     label="Peticiones simultáneas"),
 )
 
 FIELDS: dict[str, tuple] = {

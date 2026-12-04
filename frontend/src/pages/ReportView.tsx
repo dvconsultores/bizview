@@ -46,6 +46,7 @@ import { useAuth } from "../auth/AuthContext";
 import { recordRecent } from "../lib/dashboardPrefs";
 import { readViewerMode, reportMode, writeViewerMode, type ReportMode } from "../theme/library";
 import { useReportTextSize } from "../lib/useTextSize";
+import { useTableCompare, withTableCompare } from "../lib/tableCompare";
 import type { ThemeMode } from "../theme/themes";
 import { t as liveT, useLocale, useT } from "../i18n";
 import { localized } from "../lib/labels";
@@ -148,6 +149,7 @@ export function ReportView() {
   const { user } = useAuth();
   const toast = useToast();
   const { id = "" } = useParams();
+  const [tableCompare, setTableCompare] = useTableCompare(user?.id, id);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -363,7 +365,8 @@ export function ReportView() {
   const unknownFilters = useMemo(() => (def ? unknownFilterIds(params, def) : []), [params, def]);
   const query =
     applied && def && !incompleteCustom
-      ? selectionQuery(applied, def) + sourceQuery(sources, applied.filters)
+      ? withTableCompare(
+          selectionQuery(applied, def) + sourceQuery(sources, applied.filters), tableCompare)
       : null;
 
   useEffect(() => {
@@ -512,7 +515,8 @@ export function ReportView() {
   const exportPdf = useCallback(() => {
     // Feature 063b: the PDF prints the filtered dashboard, not the on-screen source card, so it is
     // asked for with the shareable selection (no `source.` cards).
-    const pdfQuery = applied && def ? selectionQuery(applied, def) : null;
+    const pdfQuery = applied && def
+      ? withTableCompare(selectionQuery(applied, def), tableCompare) : null;
     if (pdfQuery === null) return;
     setPdfBusy(true);
     setPdfError(null);
@@ -521,7 +525,7 @@ export function ReportView() {
     downloadPdf(id, pdfQuery, filename, t.reportParams.pdfError)
       .catch((e: Error) => setPdfError(e.message))
       .finally(() => setPdfBusy(false));
-  }, [applied, data, def, fresh, id, t]);
+  }, [applied, data, def, fresh, id, t, tableCompare]);
 
   const exportCsv = useCallback(() => {
     if (!fresh || !data) return;
@@ -684,10 +688,13 @@ export function ReportView() {
           params={layoutParams}
           crossFilter={crossFilter}
           onMaximize={maximize}
-          onViewAsTable={openTable} />
+          onViewAsTable={openTable}
+          tableCompare={tableCompare}
+          onTableCompareChange={setTableCompare} />
       );
     },
-    [data, def, csvBase, layoutParams, crossFilter, maximize, openTable],
+    [data, def, csvBase, layoutParams, crossFilter, maximize, openTable, tableCompare,
+     setTableCompare],
   );
 
   // Feature 064: the table a `?tabla=` id names, and its uncut rows.
@@ -936,6 +943,8 @@ export function ReportView() {
           onToggleTable={setMaximizedMode}
           tableRemote={tableRemote}
           textSize={textSize.value}
+          tableCompare={tableCompare}
+          onTableCompareChange={setTableCompare}
         />
       ) : null}
 
@@ -958,6 +967,8 @@ export function ReportView() {
               options={{ component: tableCard.component, def: def!, shares: undefined }}
               currency={def!.currency}
               crossFilter={cardCrossFilter(crossFilter, tableId)}
+              tableCompare={tableCompare}
+              onTableCompareChange={setTableCompare}
             />
           ) : (
             <CardDataTable
@@ -972,6 +983,10 @@ export function ReportView() {
               }}
               currency={def!.currency}
               crossFilter={cardCrossFilter(crossFilter, tableId)}
+              comparison={data!.selection.previous && data!.selection.compare !== "none"
+                ? { mode: data!.selection.compare, previous: data!.selection.previous } : undefined}
+              tableCompare={tableCompare}
+              onTableCompareChange={setTableCompare}
               />
           )}
         </CardDialog>
@@ -1145,7 +1160,8 @@ function tableEntry(
  * arrows walk the dashboard's cards; the CSV is the view's own export; the PNG is the drawing.
  */
 function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize, onClose,
-                        tableOpen, onToggleTable, tableRemote, textSize }: {
+                        tableOpen, onToggleTable, tableRemote, textSize, tableCompare,
+                        onTableCompareChange }: {
   id: string;
   data: ReportData;
   def: ReportDefinition;
@@ -1159,6 +1175,8 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
   /** Feature 067: the paged table source of a ranking/table view (`null` keeps feature 064's). */
   tableRemote: (id: string) => TableRemote | null;
   textSize?: TextSize;
+  tableCompare: boolean;
+  onTableCompareChange: (enabled: boolean) => void;
 }) {
   const t = useT();
   const frame = useRef<HTMLDivElement>(null);
@@ -1219,7 +1237,9 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
       <div ref={frame} className="flex h-full min-h-0 flex-col">
         {tableOpen && remote ? (
           <RemoteDataTable remote={remote} options={{ component, def }}
-                           currency={def.currency} crossFilter={scopedCrossFilter} />
+                           currency={def.currency} crossFilter={scopedCrossFilter}
+                           tableCompare={tableCompare}
+                           onTableCompareChange={onTableCompareChange} />
         ) : tableOpen && tablePayload ? (
           <CardDataTable
             view={tablePayload}
@@ -1233,6 +1253,10 @@ function MaximizedCard({ id, data, def, csvBase, params, crossFilter, onMaximize
             }}
             currency={def.currency}
             crossFilter={scopedCrossFilter}
+            comparison={data.selection.previous && data.selection.compare !== "none"
+              ? { mode: data.selection.compare, previous: data.selection.previous } : undefined}
+            tableCompare={tableCompare}
+            onTableCompareChange={onTableCompareChange}
           />
         ) : byView ? (
           <SingleView index={index} data={data} def={def} csvBase={csvBase} params={params}

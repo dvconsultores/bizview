@@ -118,6 +118,7 @@ Step by step, with the file behind each step and the diagram: [docs/RENDERING.md
 | Themes as data: a library of tokens an author can ship inside a project and apply to a report | [047](specs/047-themes-as-data/spec.md), [051](specs/051-theme-application/spec.md) |
 | Parameters and filters as one inline sheet on the report page | [053](specs/053-parameters-sheet/spec.md) |
 | Voice commands: say the period, comparison, filters, a card or the table — view-only, granted per user, capped and audited | [069](specs/069-voice-commands/spec.md) |
+| Tables compare with the previous period: union rows, previous/Δ/Δ %, totals, a per-user switch and a phone layout | [072](specs/072-table-period-comparison/spec.md) |
 | Sign in with Google, with domain rules and role mapping | [054](specs/054-google-signin-rbac/spec.md) |
 | Sharing: expiring read-only links, email delivery to any list of addresses, scheduled sends | [018](specs/018-dashboard-sharing/spec.md), [058](specs/058-mailing-lists/spec.md) |
 | Spanish and English, dark mode, PDF and CSV export | [022](specs/022-i18n-en-es/spec.md), [006](specs/006-dark-mode/spec.md) |

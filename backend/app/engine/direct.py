@@ -1409,7 +1409,8 @@ def _failure(db, ctx, key: str, e: DirectError, started: float) -> dict:
     raise api_error(e) from None
 
 
-def _lead(db, ctx, sel, filters, key, tz, version, deadline, engine, full=False) -> dict:
+def _lead(db, ctx, sel, filters, key, tz, version, deadline, engine, full=False,
+          table_compare=True) -> dict:
     spec = ctx.direct
     conn = None
     pg = None
@@ -1450,7 +1451,8 @@ def _lead(db, ctx, sel, filters, key, tz, version, deadline, engine, full=False)
             reference = engine.render_reference()
             token = _deadline_override.set(deadline)
             try:
-                views = engine.run_views(ctx, sel, filters, tz, reference=reference, full=full)
+                views = engine.run_views(ctx, sel, filters, tz, reference=reference, full=full,
+                                         table_compare=table_compare)
             finally:
                 _deadline_override.reset(token)
             payload = jsonable_encoder({
@@ -1489,7 +1491,8 @@ def _lead(db, ctx, sel, filters, key, tz, version, deadline, engine, full=False)
                 conn.close()
 
 
-def cached_data(db, ctx, sel, filters, key: str, tz: str, *, full: bool = False) -> dict:
+def cached_data(db, ctx, sel, filters, key: str, tz: str, *, full: bool = False,
+                table_compare: bool = True) -> dict:
     """Return direct report data with cooperative caching.
 
     Flow: permission → cache read → in-process single-flight → cross-process advisory lock
@@ -1528,7 +1531,8 @@ def cached_data(db, ctx, sel, filters, key: str, tz: str, *, full: bool = False)
     if existing is None:
         deadline = time.monotonic() + spec.timeout_seconds
         try:
-            result = _lead(db, ctx, sel, filters, key, tz, version, deadline, engine, full)
+            result = _lead(db, ctx, sel, filters, key, tz, version, deadline, engine, full,
+                           table_compare)
             fut.set_result(result)
             return result
         except BaseException as e:

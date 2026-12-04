@@ -597,3 +597,24 @@ def test_a_header_block_with_logo_false_never_embeds_it():
     assert b"/Subtype /Image" not in content
     # `logo: false` draws neither the image nor the names, by the block's own contract.
     assert not any("Acme" in line for line in _pdf_lines(content))
+
+
+def test_table_comparison_prints_previous_and_variation_columns():
+    """Feature 072: the PDF table keeps current, previous and Δ % (and Δ when it fits)."""
+    payload = _payload()
+    table = next(view for view in payload["views"] if view["id"] == "detalle")
+    table["comparison"] = {"mode": "previous_period",
+                           "previous": {"from": "2026-08-01", "to": "2026-08-31"}}
+    table["comparison_available"] = table["comparison"]
+    table["previous_total"] = {"ventas": 10000.0}
+    table["totals"] = {"ventas": 12480.0}
+    for index, row in enumerate(table["rows"]):
+        row["__previous_ventas"] = 1000.0 * (index + 1)
+        row["__difference_ventas"] = row["ventas"] - row["__previous_ventas"]
+        row["__variation_ventas"] = ((row["ventas"] - row["__previous_ventas"])
+                                     / abs(row["__previous_ventas"])) * 100
+    lines = _pdf_lines(_render([_table_block(3)], payload=payload))
+    text = " ".join(lines)
+    assert "Ventas netas (ago 2026)" in text
+    assert "Dif." in text and "Var. %" in text
+    assert "24,8 %" in text

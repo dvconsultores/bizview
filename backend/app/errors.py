@@ -72,6 +72,12 @@ def constraint_of(exc: BaseException | None) -> str | None:
     return match.group(1) if match else None
 
 
+def is_timeout_text(text: str | None) -> bool:
+    """Whether an error message (ours or a client's) is a timeout, for `source_timeout` (071)."""
+    lowered = str(text or "").lower()
+    return any(marker in lowered for marker in ("timeout", "timed out", "time out"))
+
+
 def unauthenticated() -> ApiError:
     return ApiError(401, "unauthenticated", M("auth.session_ended"))
 

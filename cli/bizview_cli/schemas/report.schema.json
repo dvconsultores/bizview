@@ -496,6 +496,10 @@
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_]{0,40}$"
               },
+              "compare": {
+                "description": "Feature 072: mostrar el período de comparación en la tabla de esta vista (por defecto true); false lo apaga solo en esta vista.",
+                "type": "boolean"
+              },
               "dimension": {
                 "description": "Id de la dimensión para agrupar el ranking.",
                 "type": "string",
@@ -568,6 +572,10 @@
                 "description": "Id opcional de la vista (minúsculas, números o guion bajo); layout.web y layout.pdf enlazan por este id, así que una vista referenciada debe declararlo.",
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9_]{0,40}$"
+              },
+              "compare": {
+                "description": "Feature 072: mostrar el período de comparación en la tabla de esta vista (por defecto true); false lo apaga solo en esta vista.",
+                "type": "boolean"
               },
               "dimensions": {
                 "description": "Dimensiones a incluir como columnas descriptivas.",

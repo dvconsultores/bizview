@@ -8,6 +8,30 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Tables compare with the previous period (072)**. When the report's comparison is anything
+  other than `none`, every table — the **Ver como tabla** dialog of any card and every `table`
+  component — shows, for each metric, the current value, the comparison value with its period in
+  the header (`Unidades (oct 2026)`), `Δ` and `Δ %`, then the 067 share columns (computed on the
+  current period only). The rows are the full outer union of both periods on the dimension key:
+  a product sold only in October appears with current `0` and `−100 %`. Variation is green/red
+  with an arrow and honours `better: lower`; previous `0` and current `> 0` says `Nuevo`, both `0`
+  says `—`. Totals are printed for current, previous and `Δ`, and `Δ %` of the totals is computed
+  from the totals, never by adding row percentages; non-additive metrics are recomputed over the
+  whole selection for each period as the cards already do. Filters, parameters and cross-filters
+  apply identically to both periods; only the date range shifts. Each period is one aggregate and
+  the engine joins them (no query per row). Every new column sorts, the limit applies after the
+  union (the caption says `Mostrando N de M filas`), and a switch in the table header
+  (`Comparar con período anterior` / `año anterior`) is on by default, hidden when the report does
+  not compare, and remembered per user and report in the browser. `compare: false` on a `table` or
+  `ranking` view opts out for that view. Under 640 px the first column is sticky, a segmented
+  control picks one metric, and `Δ` plus the shares open with a row tap; the totals row stays.
+  CSV carries the comparison columns with the period in each header; the PDF table keeps current,
+  previous and `Δ %` (and `Δ` when the width allows). The `table_compare=0` request parameter skips
+  the comparison work and is part of the cache key; `data_version` invalidation is unchanged.
+  Schema, CLI, `docs/AUTHORING.md`/`docs/es/`, README (both languages), the starter `PROMPT.md` and
+  the regenerated `bizview-starter-template.zip` document `compare`. No migration; no constitution
+  change.
+
 - **Talk to a dashboard: period, comparison, filters, cards and the table (069)**. A granted reader
   holds a 56 px floating mic (phones and tablets; desktop only when the super user enables it) and
   says, in Spanish or English, «ventas por marca de diciembre comparado con el mes pasado», «filtra
@@ -88,6 +112,24 @@ All notable changes to this project are documented here. The format follows
   constitution amendment: this is installation-level configuration (principle VII).
 
 ### Fixed
+
+- **«Generar estructura con IA» on a 30-tab Google Sheets source says what failed, and finishes
+  (071)**. The production `R2BOX` run took 71–79 s, all tabs went into one AI answer that came back
+  truncated (`provider_error: JSON inválido…`), and the route answered `502`; Cloudflare replaced the
+  body with `error code: 502`, so the card said only «Ocurrió un error inesperado.». Handled
+  failures now use `424` (`source_error`, `ai_<code>`, `ai_provider_error`) or `408 ai_timeout`, never
+  `502`/`504`; the POST answers `202 {job}` and the integration worker owns a durable
+  `source_structure_job` (poll every 2 s, cancel the job, one run per source). The Sheets scan reads
+  each tab with `Peticiones simultáneas` and its own `Tiempo máximo`, names empty/repeated headers
+  (`columna_1`, `nombre_2`) with the note «Encabezados vacíos o repetidos en la fila N», lists empty
+  tabs and leaves them out of the AI request, and types currency text as `text` + `parece_monto`
+  (no cell value leaves). The generator batches worksheets (≤ 8 per call, up to 40 chunks) and
+  merges the answers; the pack schema now accepts `mysql`, `mssql`, `sqlite`, `bigquery` and
+  `sheets` (it only listed the four old kinds, so even a valid Sheets answer was rejected);
+  `ai_structure_ceiling` only when a single tab alone cannot fit. The card maps
+  every code to a Spanish sentence and an action, renders `extra.ai.dropped`/`problems`, always
+  offers **Reintentar**, and fits 360 px. The guide pages `otros-tipos-de-fuente.md` (es/en) explain
+  header rows; migration `0064_structure_jobs`. No constitution change.
 
 - **The table dialog's search gets a row of its own on a phone**. The owner's evidence (2026-12-04,
   «Datos: Marcas por monto top 10», 393 px) was the toolbar under the dialog title: the search field,

@@ -281,6 +281,114 @@ def test_sheets_reads_a_worksheet_through_a_fake_service(monkeypatch):
     assert rows == [[{"marca": "ACME", "total": "10,5"}, {"marca": "Beta", "total": None}]]
 
 
+class _FakeSheets:
+    """The SDK boundary: metadata and one values.get per worksheet, never a network."""
+
+    def __init__(self, data: dict, *, fail: set[str] | None = None, delay: float = 0.0):
+        self.data, self.fail, self.delay = data, fail or set(), delay
+
+    def spreadsheets(self):
+        return self
+
+    def get(self, spreadsheetId, includeGridData=False):
+        return _FakeMeta(self)
+
+    def values(self):
+        return _FakeValues(self)
+
+
+class _FakeMeta:
+    def __init__(self, owner): self.owner = owner
+    def execute(self):
+        return {"sheets": [{"properties": {"title": title,
+                                           "gridProperties": {"rowCount": 20}}}
+                           for title in self.owner.data]}
+
+
+class _FakeValues:
+    def __init__(self, owner): self.owner = owner
+    def get(self, spreadsheetId, range):
+        title = range.split("'!")[0].lstrip("'")
+        if title in self.owner.fail:
+            raise RuntimeError("403 The caller does not have permission")
+        return _FakeRequest(self.owner.data.get(title, []))
+
+
+class _FakeRequest:
+    def __init__(self, rows): self.rows = rows
+    def execute(self):
+        import time
+        time.sleep(0.01)
+        return {"values": self.rows}
+
+
+def test_sheets_describe_names_messy_headers_and_reports_each_tab(monkeypatch):
+    data = {
+        "Octubre": [["nombre", "nombre", "", ""], ["A", "B", "C", "D"]],
+        "Vacía": [],
+        "Rota": [["x"], ["1"]],
+    }
+    monkeypatch.setattr(sheets, "client",
+                        lambda secrets, timeout=None: _FakeSheets(data, fail={"Rota"}))
+    result = sheets.describe({"url": "https://docs.google.com/spreadsheets/d/"
+                                     "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit",
+                              "header_row": 1, "sample_rows": 10,
+                              "timeout_seconds": 5, "max_connections": 2}, {}, APP)
+    tables = {t["name"]: t for t in result["tables"]}
+    octubre = tables["Octubre"]
+    assert [c["name"] for c in octubre["columns"]] == [
+        "nombre", "nombre_2", "columna_3", "columna_4"]
+    assert octubre["notes"] == ["Encabezados vacíos o repetidos en la fila 1"]
+    assert tables["Vacía"]["empty"] and tables["Vacía"]["columns"] == []
+    assert tables["Rota"]["error"]
+    assert "No se pudo leer esta hoja" in tables["Rota"]["notes"][0]
+
+
+def test_sheets_marks_currency_text_as_text_with_a_hint(monkeypatch):
+    data = {"Ventas": [["monto", "fecha"], ["$470,75", "2026-12-01"],
+                       ["Bs.S5.000,00", "2026-12-02"]]}
+    monkeypatch.setattr(sheets, "client", lambda secrets, timeout=None: _FakeSheets(data))
+    result = sheets.describe({"url": "https://docs.google.com/spreadsheets/d/"
+                                     "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit",
+                              "header_row": 1, "sample_rows": 10}, {}, APP)
+    column, date_column = result["tables"][0]["columns"]
+    assert (column["type"], column["hint"]) == ("text", "parece_monto")
+    assert date_column["type"] == "date" and "hint" not in date_column
+
+
+def test_sheets_respects_the_connection_limit(monkeypatch):
+    import threading
+    import time
+
+    active = 0
+    peak = 0
+    lock = threading.Lock()
+
+    class Slow(_FakeSheets):
+        def values(self):
+            return _SlowValues(self)
+
+    class _SlowValues(_FakeValues):
+        def get(self, spreadsheetId, range):
+            nonlocal active, peak
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            try:
+                time.sleep(0.08)
+                return _FakeRequest(self.owner.data.get("T", []))
+            finally:
+                with lock:
+                    active -= 1
+
+    data = {f"T{i}": [["a"], ["1"]] for i in range(6)}
+    monkeypatch.setattr(sheets, "client", lambda secrets, timeout=None: Slow(data))
+    sheets.describe({"url": "https://docs.google.com/spreadsheets/d/"
+                            "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit",
+                     "header_row": 1, "sample_rows": 10, "max_connections": 2}, {}, APP)
+    assert 1 < peak <= 2
+
+
 def test_sheets_explains_a_sheet_nobody_shared(monkeypatch):
     class Boom(Exception):
         pass

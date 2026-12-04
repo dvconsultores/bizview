@@ -229,7 +229,7 @@ def _table_payload(client, extra: str = "") -> dict:
 def test_the_table_dialog_ignores_the_views_limit(truncated_workspace):
     table = _table_payload(truncated_workspace)
     assert table["row_count"] == 2                  # the selection's rows, not the view's limit 1
-    assert len(table["rows"]) == 2
+    assert len(table["items"]) == 2
     assert table["page"] == 1 and table["size"] == 50 and table["dir"] == "desc"
     assert table["total"]["net_sales"] == 11.75
     assert table["items"][0]["key"] == "P1"         # the primary metric descending by default

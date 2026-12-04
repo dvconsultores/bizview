@@ -38,6 +38,21 @@ Only the **Superuser**.
 - In BigQuery the query is dry-run first: if it would scan more bytes than the ceiling it does not
   run, and the run says how much it would have read.
 
+### Sheets with several header rows
+
+If the sheet has titles, subtitles or merged cells above the row of names, change **Header row** in
+the connection and look at **Structure** again before generating. The scan reads only the header row
+and the **Rows used to infer types** of each worksheet, respects **Concurrent requests**, and applies
+**Timeout** to each worksheet: a slow or broken worksheet is listed with its error and does not stop
+the others.
+
+Empty or repeated headers are not an error: they are named `columna_1`, `nombre` and `nombre_2`,
+and the worksheet shows the note “Encabezados vacíos o repetidos en la fila N” so you can fix the
+sheet. Empty worksheets are listed as empty and are not sent to the AI. A column whose amounts are
+stored as text (“$470,75”, “Bs.S5.000,00”) is typed `text` with the hint `parece_monto`; cell values
+never leave the installation.
+
+
 ## Common problems
 
 - **Not available in this installation**: that kind's driver or the files folder is missing.

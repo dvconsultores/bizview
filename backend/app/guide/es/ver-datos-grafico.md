@@ -30,6 +30,13 @@ tarjeta; no abre permisos nuevos.
    (`0,073`) en columnas `pct_…`; Copiar y el CSV llevan todas las filas, no solo la página.
 8. Con la tarjeta ampliada, el selector **Gráfico | Tabla** cambia entre el dibujo y los datos.
 
+Con una comparación activa, la tabla muestra también el **período anterior** en cada métrica: la
+cabecera dice con qué se compara (`Unidades (oct 2026)`), la diferencia `Δ` y la variación `Δ %`, y
+las filas son la unión de ambos períodos — un producto vendido solo en octubre aparece con `0` y
+`−100 %`. Un interruptor en la cabecera, **Comparar con período anterior** / **año anterior**, lo
+apaga y se recuerda para tu usuario. En el teléfono se elige una métrica y `Δ` más las
+participaciones se abren con un toque en la fila.
+
 ## Opciones
 
 - `?tabla=<id de la tarjeta>` abre la tabla directamente y se puede compartir.

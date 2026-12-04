@@ -425,6 +425,43 @@ class SourceStructureFlag(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
+STRUCTURE_JOB_STATUSES = ("queued", "running", "done", "failed")
+ACTIVE_STRUCTURE_JOB_STATUSES = ("queued", "running")
+
+
+class SourceStructureJob(Base):
+    """Feature 071: one durable «Generar estructura con IA» run.
+
+    The request used to be the whole generation (a 70-90 s HTTP call on a 30-tab sheet). It is now
+    a row the integration worker picks up, so a proxy timeout, a deploy or a worker restart cannot
+    turn a handled failure into a blind `502`. `result` keeps the same payload the synchronous
+    route answered; `error` keeps the same `{"error": …}` envelope so the card can show the cause.
+    """
+
+    __tablename__ = "source_structure_job"
+    __table_args__ = (
+        CheckConstraint(_in("status", STRUCTURE_JOB_STATUSES), name="status"),
+        Index("ix_source_structure_job_source", "source_id", "created_at"),
+        # One active run per source: a second click returns the running job instead of racing it.
+        Index("uq_source_structure_job_active", "source_id", unique=True,
+              postgresql_where=text("status IN ('queued', 'running')")),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    source_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("data_source.id", ondelete="CASCADE"))
+    requested_by: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("app_user.id", ondelete="SET NULL"))
+    ip: Mapped[str | None] = mapped_column(INET)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'queued'"))
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    error: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class SecurityState(Base):
     """Singleton: which key encrypts the data, and a known value to verify it at start."""
     __tablename__ = "security_state"
@@ -1198,8 +1235,9 @@ class MailList(Base):
 
     Two kinds share one entity: `members` holds rows in `mail_list_member`; `role` resolves at send
     time to the installation's users of that role — which is what a project's
-    `distributions/<id>.yaml` meant by `recipients: {roles: […]}` before this feature, so no authored
-    file changes. The addresses live here and never in a project folder (constitution II)."""
+    `distributions/<id>.yaml` meant by `recipients: {roles: […]}` before this feature, so no
+    authored file changes. The addresses live here and never in a project folder (constitution
+    II)."""
 
     __tablename__ = "mail_list"
     __table_args__ = (

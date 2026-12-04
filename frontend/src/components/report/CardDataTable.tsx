@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp } from "lucide-react";
-import type { ReportView } from "../../api/types";
+import { ArrowDown, ArrowUp, ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
+import type { Change, ReportComparison, ReportView } from "../../api/types";
 import { useT } from "../../i18n";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
 import {
@@ -14,7 +14,9 @@ import {
   type DataTableOptions,
   viewDataTable,
 } from "../../lib/dataTable";
+import { changeTone, formatChange } from "../../lib/numbers";
 import type { CrossFilterState } from "./crossFilter";
+import { TableCompareSwitch } from "./TableCompareSwitch";
 import { TableToolbar } from "./TableToolbar";
 
 const PAGE_SIZE = 50;
@@ -35,6 +37,9 @@ export function CardDataTable({
   crossFilter,
   hideExport = false,
   grain,
+  comparison,
+  tableCompare = true,
+  onTableCompareChange,
 }: {
   view: ReportView;
   options: DataTableOptions;
@@ -43,6 +48,10 @@ export function CardDataTable({
   /** A share link without export keeps the table but loses copy and CSV. */
   hideExport?: boolean;
   grain?: "day" | "week" | "month";
+  /** Feature 072: the report's active comparison (the payload of a KPI/trend has no dates). */
+  comparison?: ReportComparison;
+  tableCompare?: boolean;
+  onTableCompareChange?: (enabled: boolean) => void;
 }) {
   const t = useT();
   const [query, setQuery] = useState("");
@@ -52,7 +61,16 @@ export function CardDataTable({
 
   // Feature 067: this in-memory table is what a KPI or a trend dialog uses; a ranking/table view
   // opens `RemoteDataTable`, which asks the engine for its complete, paged result.
-  const model = useMemo(() => viewDataTable(view, options), [view, options]);
+  const model = useMemo(
+    () => viewDataTable(
+      tableCompare ? view : { ...view, comparison: undefined },
+      {
+        ...options,
+        comparison: tableCompare ? (options.comparison ?? comparison) : undefined,
+      },
+    ),
+    [view, options, comparison, tableCompare],
+  );
 
   useEffect(() => {
     setQuery("");
@@ -135,37 +153,65 @@ export function CardDataTable({
   const cellClasses = (column: DataColumn, index: number, kind: "body" | "subtotal" | "totals") =>
     `border-b border-line px-3 py-2 ${column.align === "right" ? "text-right tabular-nums" : "text-left"} ${index === 0 ? "sticky left-0 z-10 bg-surface" : ""} ${kind === "body" ? "" : "bg-subtle font-semibold text-ink"} ${kind === "totals" ? "sticky bottom-0 z-20" : ""}`;
 
+  const variation = (change: Change | undefined, column: DataColumn) => {
+    if (!change) return "—";
+    const tone = changeTone(change, column.better ?? "higher");
+    const Icon = change.pct === null || tone === "flat" ? Minus
+      : change.pct > 0 ? ArrowUpRight : ArrowDownRight;
+    return (
+      <span className={`inline-flex items-center gap-1 ${
+        tone === "good" ? "text-chart-positive" : tone === "bad" ? "text-chart-negative"
+          : "text-ink-muted"}`}>
+        <Icon className="h-3.5 w-3.5" aria-hidden />
+        {formatChange(change)}
+      </span>
+    );
+  };
+
   const rowCells = (row: DataRow, kind: "body" | "subtotal" | "totals") => {
     const clickable = kind === "body" && !!(row.dimension && row.value && crossFilter?.enabled);
     const on = clickable && (crossFilter?.filters[row.dimension!] ?? []).includes(row.value!);
     return (
       <>
-        {model.columns.map((column, index) => (
-          <td key={column.id}
-              className={`${cellClasses(column, index, kind)} ${column.kind !== "dimension" && Number(row.values[index]) < 0 ? "text-negative" : ""}`}>
-            {index === 0 && clickable ? (
-              <button type="button" tabIndex={0}
-                      aria-pressed={on}
-                      aria-label={`${column.label}: ${display(row.values[index], column)}`}
-                      onClick={(event) => { event.stopPropagation(); crossFilter?.toggle(
-                        row.dimension!, row.value!, event.ctrlKey || event.metaKey); }}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter" && event.key !== " ") return;
-                        event.preventDefault();
-                        crossFilter?.toggle(row.dimension!, row.value!, event.ctrlKey || event.metaKey);
-                      }}
-                      className="min-h-tap w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-                {display(row.values[index], column)}
-              </button>
-            ) : display(row.values[index], column)}
-          </td>
-        ))}
+        {model.columns.map((column, index) => {
+          const change = kind === "totals"
+            ? (column.metricId ? model.totalsChanges?.[column.metricId] : undefined)
+            : (column.metricId ? row.changes?.[column.metricId] : undefined);
+          return (
+            <td key={column.id}
+                className={`${cellClasses(column, index, kind)} ${column.kind !== "dimension" && Number(row.values[index]) < 0 ? "text-negative" : ""}`}>
+              {index === 0 && clickable ? (
+                <button type="button" tabIndex={0}
+                        aria-pressed={on}
+                        aria-label={`${column.label}: ${display(row.values[index], column)}`}
+                        onClick={(event) => { event.stopPropagation(); crossFilter?.toggle(
+                          row.dimension!, row.value!, event.ctrlKey || event.metaKey); }}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return;
+                          event.preventDefault();
+                          crossFilter?.toggle(row.dimension!, row.value!, event.ctrlKey || event.metaKey);
+                        }}
+                        className="min-h-tap w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+                  {display(row.values[index], column)}
+                </button>
+              ) : column.compare === "variation"
+                ? variation(change, column)
+                : display(row.values[index], column)}
+            </td>
+          );
+        })}
       </>
     );
   };
 
+  const compareAvailable = view.comparison_available
+    ?? (view.type === "kpis" || view.type === "trend" ? comparison : undefined);
   return (
     <div className="flex min-h-0 flex-col gap-3" data-card-data-table="">
+      {compareAvailable && onTableCompareChange ? (
+        <TableCompareSwitch comparison={compareAvailable} checked={tableCompare}
+                            onChange={onTableCompareChange} />
+      ) : null}
       <TableToolbar
         query={query}
         onQuery={(value) => { setQuery(value); setPage(0); }}

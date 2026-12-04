@@ -120,6 +120,7 @@ Paso a paso, con el archivo detrás de cada paso y el diagrama: [docs/es/RENDERI
 | Temas como datos: una biblioteca de tokens que un autor puede traer dentro de un proyecto y aplicar a un reporte | [047](specs/047-themes-as-data/spec.md), [051](specs/051-theme-application/spec.md) |
 | Parámetros y filtros como una sola hoja en la página del reporte | [053](specs/053-parameters-sheet/spec.md) |
 | Comandos de voz: di el período, la comparación, los filtros, una tarjeta o la tabla — solo cambia la vista, se concede por usuario, con topes y auditoría | [069](specs/069-voice-commands/spec.md) |
+| Las tablas comparan con el período anterior: unión de filas, anterior/Δ/Δ %, totales, interruptor por usuario y diseño para teléfono | [072](specs/072-table-period-comparison/spec.md) |
 | Ingreso con Google, con reglas de dominio y asignación de rol | [054](specs/054-google-signin-rbac/spec.md) |
 | Compartir: enlaces de solo lectura que expiran, envío por correo a cualquier lista de direcciones, envíos programados | [018](specs/018-dashboard-sharing/spec.md), [058](specs/058-mailing-lists/spec.md) |
 | Español e inglés, modo oscuro, exportación a PDF y CSV | [022](specs/022-i18n-en-es/spec.md), [006](specs/006-dark-mode/spec.md) |

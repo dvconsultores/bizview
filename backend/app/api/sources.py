@@ -24,13 +24,13 @@ from app.db import DB
 from app.engine import direct
 from app.engine.extract import ExtractError
 from app.engine.runner import _safe_message
-from app.errors import ApiError, not_found
+from app.errors import ApiError, is_timeout_text, not_found
 from app.i18n import M
 from app.models import ApiToken, AppUser, SourceSampleRequest
 from app.services import audit
 from app.sources import describe as describer
 from app.sources import samples as sample_service
-from app.sources import schemas, service, structure_ai
+from app.sources import schemas, service, structure_jobs
 from app.sources import structure as structure_service
 
 router = APIRouter(prefix="/api/sources")
@@ -169,7 +169,7 @@ def describe_bi_database(request: Request,
     except direct.DirectError as e:
         raise direct.api_error(e) from None
     except Exception:
-        raise ApiError(503, "source_error", M("sources.bi_unreadable")) from None
+        raise ApiError(424, "source_error", M("sources.bi_unreadable")) from None
 
 
 @router.get("/{name}/describe")
@@ -188,9 +188,9 @@ def describe_source(name: str, request: Request, path: str | None = None,
         return describer.describe(src.kind, src.settings, secrets, get_settings(), path,
                                   name=src.name)
     except ExtractError as e:
-        raise ApiError(502, "source_error", _safe_message(e, secrets)) from None
+        raise ApiError(424, "source_error", _safe_message(e, secrets)) from None
     except Exception as e:
-        raise ApiError(502, "source_error", _safe_message(e, secrets)) from None
+        raise ApiError(424, "source_error", _safe_message(e, secrets)) from None
 
 
 # --- feature 052: the structure pack, its generation, the sample requests ----------------------
@@ -228,7 +228,12 @@ def _source_by_name(db: Session, name: str):
 
 
 def _source_error(e: Exception, secrets: dict) -> ApiError:
-    return ApiError(502, "source_error", _safe_message(e, secrets))
+    # 071: 502/504 belong to gateways, which rewrite their body. A source we could not read is a
+    # handled product failure and must reach the screen with its message.
+    message = _safe_message(e, secrets)
+    if is_timeout_text(message):
+        return ApiError(408, "source_timeout", message)
+    return ApiError(424, "source_error", message)
 
 
 def _pack(db: Session, src, path: str | None = None) -> dict:
@@ -299,30 +304,48 @@ def source_structure_pack(name: str, _: AppUser = Depends(require_superuser), db
     return _pack_document(db, _source_by_name(db, name))
 
 
-@router.post("/{name}/structure/generate")
+@router.post("/{name}/structure/generate", status_code=202)
 def generate_structure(name: str, request: Request,
                        actor: AppUser = Depends(require_superuser),
                        _: Auth = Depends(recent_reauth), db: Session = DB):
-    """One internal pass: scan, AI, verify, save. The super user types nothing (052, FR-004)."""
+    """Queue one internal pass: scan, AI, verify, save (052, 071).
+
+    A 30-tab sheet makes this a 70-90 s run. The request only creates the durable job and answers
+    `202`; the integration worker owns the run, and the tab polls its status. A second click while
+    one is queued/running returns that same job instead of starting another.
+    """
     src = _source_by_name(db, name)
     if not get_settings().ai_enabled:
         raise ApiError(409, "ai_not_configured", M("sourceStructure.ai_off"),
                        extra={"ai": {"action": "admin_ai"}})
-    try:
-        result = structure_ai.generate(db, src, get_settings())
-    except ApiError:
-        raise
-    except Exception as e:                 # an unreachable source, a refused credential, ...
-        raise _source_error(e, service.secrets_of(src)) from None
-    pack = result["pack"]
-    audit.record(db, "source_structure_generated", actor_id=actor.id, ip=client_ip(request),
-                 # counts only: `tokens` is in the guard's secret vocabulary, so it nests under
-                 # `usage` — the audit records what a run cost, never what it read.
-                 detail={"source": src.name, "model": pack["generator"].get("model"),
-                         "tables": len(pack.get("tables") or []),
-                         "dropped": len(pack.get("dropped") or []),
-                         "usage": {"total": pack["generator"].get("tokens", 0)}})
-    return {**result, "previous": dict(src.structure_pack_prev or {}) or None}
+    if get_settings().ai_structure_tokens <= 0:
+        raise ApiError(429, "ai_structure_ceiling", M("sourceStructure.ai_ceiling"),
+                       extra={"ai": {"cap": get_settings().ai_structure_tokens}})
+    if src.kind == "soap":
+        raise ApiError(422, "validation", M("sourceStructure.ai_unsupported"),
+                       fields={"kind": "unsupported"})
+    active = structure_jobs.active(db, src.id)
+    if active is not None:
+        return {"job": active.id, "status": active.status}
+    job = structure_jobs.create(db, src, actor_id=actor.id, ip=client_ip(request))
+    return {"job": job.id, "status": job.status}
+
+
+@router.get("/{name}/structure/generate/{job_id}")
+def generation_status(name: str, job_id: int, _: AppUser = Depends(require_superuser),
+                      db: Session = DB):
+    """The job's state; a failed run carries the same error envelope the card renders."""
+    src = _source_by_name(db, name)
+    return structure_jobs.to_json(structure_jobs.get(db, src.id, job_id))
+
+
+@router.post("/{name}/structure/generate/{job_id}/cancel")
+def cancel_generation(name: str, job_id: int, _: AppUser = Depends(require_superuser),
+                      db: Session = DB):
+    """Stop waiting for a run: a queued job is finished now, a running one at its next check."""
+    src = _source_by_name(db, name)
+    job = structure_jobs.get(db, src.id, job_id)
+    return structure_jobs.to_json(structure_jobs.cancel(db, job))
 
 
 @router.put("/{name}/structure/notes")

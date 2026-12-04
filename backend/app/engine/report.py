@@ -640,7 +640,7 @@ def _ranking_metrics(view: dict) -> list[str]:
 
 
 def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
-                 *, session=None, full: bool = False) -> dict:
+                 *, session=None, full: bool = False, table_compare: bool = True) -> dict:
     mids = _ranking_metrics(view)
     mid = mids[0]
     secondary = mids[1] if len(mids) > 1 else None
@@ -657,28 +657,50 @@ def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict
         group.append(("filter_key", _filter_expr(ctx, did)))
     rows = aggregate(ctx, mids, sel.current, filters, tz, group=group, order_metric=mid,
                      limit=limit + 1, session=session)
-    truncated = len(rows) > limit
-    rows = rows[:limit]
+    # Feature 072: the direct-read payload is also the source of its table dialog. Only that
+    # `full` request unions both periods; the chart's own payload keeps its current rows.
+    compare_table = full and comparison_enabled(view, sel, table_compare)
     prev: dict = {}
     previous_total = None
-    if sel.previous:
+    if compare_table:
+        previous_rows = aggregate(ctx, mids, sel.previous, filters, tz, group=group,
+                                  order_metric=mid, limit=limit + 1, session=session)
+        rows = _union_order(_union_rows(rows, previous_rows, group, mids), mids)
+        previous_total = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
+    elif sel.previous and not full:
         if rows:
             prev = {row["key"]: row for row in aggregate(
                 ctx, mids, sel.previous, filters, tz, group=group,
                 keys=[r["key"] for r in rows], session=session)}
         previous_total = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
+    truncated = len(rows) > limit
+    rows = rows[:limit]
     total = aggregate(ctx, mids, sel.current, filters, tz, session=session)[0]
-    items = [{"key": _json_key(r["key"]),
-              **({"filter": _json_key(r["filter_key"])} if keyed else {}),
-              "value": r[mid],
-              "share": _share(r[mid], total.get(mid)),
-              **({"secondary_value": r[secondary],
-                  "secondary_share": _share(r[secondary], total.get(secondary))}
-                 if secondary else {}),
-              "previous": prev.get(r["key"], {}).get(mid) if sel.previous else None,
-              "change": periods.change(r[mid], prev.get(r["key"], {}).get(mid))
-              if sel.previous else None}
-             for r in rows]
+
+    def _item(r: dict) -> dict:
+        item = {"key": _json_key(r["key"]),
+                **({"filter": _json_key(r["filter_key"])} if keyed else {}),
+                "value": r[mid],
+                "share": _share(r[mid], total.get(mid)),
+                **({"secondary_value": r[secondary],
+                    "secondary_share": _share(r[secondary], total.get(secondary))}
+                   if secondary else {})}
+        if compare_table:
+            item["previous"] = r.get(f"{COMPARISON_PREVIOUS}{mid}")
+            item["change"] = periods.change(r.get(mid), r.get(f"{COMPARISON_PREVIOUS}{mid}"))
+            if secondary:
+                item["previous_secondary"] = r.get(f"{COMPARISON_PREVIOUS}{secondary}")
+                item["secondary_change"] = periods.change(
+                    r.get(secondary), r.get(f"{COMPARISON_PREVIOUS}{secondary}"))
+            item["previous_by_metric"] = {
+                m: r.get(f"{COMPARISON_PREVIOUS}{m}") for m in mids}
+        else:
+            item["previous"] = prev.get(r["key"], {}).get(mid) if sel.previous else None
+            item["change"] = (periods.change(r[mid], prev.get(r["key"], {}).get(mid))
+                              if sel.previous else None)
+        return item
+
+    items = [_item(r) for r in rows]
     m = ctx.metrics[mid]
     dim = ctx.dimensions[did]
     title_en = None
@@ -694,12 +716,16 @@ def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict
            **{f"dimension_{k}": v for k, v in _en(dim, "label").items()},
            "format": m.get("format", "number"), "items": items, "truncated": truncated,
            "total": {x: total.get(x) for x in mids}}
+    if full:
+        # The direct-read payload is the table dialog's source; the switch must stay visible even
+        # when the reader turned the comparison off (`comparison_available`).
+        out.update(_comparison_fields(view, sel, table_compare))
     if secondary:
         sm = ctx.metrics[secondary]
         out.update({"secondary": secondary, "secondary_label": sm["label"],
                     **{f"secondary_{k}": v for k, v in _en(sm, "label").items()},
                     "secondary_format": sm.get("format", "number")})
-    if sel.previous:
+    if sel.previous and (compare_table or not full):
         out["previous_total"] = {x: (previous_total or {}).get(x) for x in mids}
     # Feature 067: the truncation caption needs the selection's size, not the drawn rows.
     if truncated and not full:
@@ -708,7 +734,7 @@ def view_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict
 
 
 def view_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
-               *, session=None, full: bool = False) -> dict:
+               *, session=None, full: bool = False, table_compare: bool = True) -> dict:
     mids = _view_metrics(view)
     for mid in mids:
         render_errors.check_format(ctx.metrics[mid].get("format"), metric=mid,
@@ -719,8 +745,18 @@ def view_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, 
     limit = FULL_VIEW_LIMIT if full else (view.get("limit") or 100)
     if ctx.direct is not None:
         limit = min(limit, ctx.direct.max_rows)
-    rows = aggregate(ctx, mids, sel.current, filters, tz, group=group,
-                     order_metric=mids[0], limit=limit + 1, session=session)
+    # Feature 072: the row set is the union of both periods. Each period is one aggregate; the
+    # limit is applied after the union, never to each side before joining.
+    compare = comparison_enabled(view, sel, table_compare)
+    if compare:
+        current_rows = aggregate(ctx, mids, sel.current, filters, tz, group=group,
+                                 order_metric=mids[0], limit=limit + 1, session=session)
+        previous_rows = aggregate(ctx, mids, sel.previous, filters, tz, group=group,
+                                  order_metric=mids[0], limit=limit + 1, session=session)
+        rows = _union_order(_union_rows(current_rows, previous_rows, group, mids), mids)
+    else:
+        rows = aggregate(ctx, mids, sel.current, filters, tz, group=group,
+                         order_metric=mids[0], limit=limit + 1, session=session)
     truncated = len(rows) > limit
     rows = rows[:limit]
     total = aggregate(ctx, mids, sel.current, filters, tz, session=session)[0]
@@ -736,16 +772,20 @@ def view_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, 
            "columns": columns,
            "truncated": truncated,
            "total": {m: total.get(m) for m in mids},
+           **_comparison_fields(view, sel, table_compare),
            "rows": [
                {**{k: _json_key(v) if k in view["dimensions"] else v
                   for k, v in r.items() if not k.startswith("__key_")},
                 **{f"__key_{d}": _json_key(r[f"__key_{d}"]) for d in keyed}}
                for r in rows]}
-    if sel.previous:
+    if compare:
         previous = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
         out["previous_total"] = {m: previous.get(m) for m in mids}
     if truncated and not full:
-        out["row_count"] = count_rows(ctx, sel.current, filters, tz, group, session=session)
+        out["row_count"] = (count_union_rows(ctx, sel.current, sel.previous, filters, tz, group,
+                                             session=session)
+                            if compare else
+                            count_rows(ctx, sel.current, filters, tz, group, session=session))
     return out
 
 
@@ -760,6 +800,126 @@ def view_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, 
 TABLE_MAX_ROWS = 50_000
 TABLE_DEFAULT_SIZE = 50
 TABLE_MAX_SIZE = 500
+
+# Feature 072: the comparison columns of a table. They are part of the row payload (never one query
+# per row) and their ids are what the dialog sorts by.
+COMPARISON_PREVIOUS = "__previous_"
+COMPARISON_DIFFERENCE = "__difference_"
+COMPARISON_VARIATION = "__variation_"
+
+
+def _comparison_meta(sel: periods.Selection) -> dict | None:
+    """The active comparison, in the payload shape the web and the PDF label headers from."""
+    if sel.previous is None:
+        return None
+    return {"mode": sel.compare, "previous": sel.previous.to_json()}
+
+
+def comparison_enabled(view: dict, sel: periods.Selection, table_compare: bool) -> bool:
+    """Feature 072: a view compares when the report compares, the reader keeps the switch on and
+    the view does not opt out with `compare: false`."""
+    return (bool(sel.previous) and table_compare and view.get("compare") is not False)
+
+
+def _comparison_fields(view: dict, sel: periods.Selection, table_compare: bool) -> dict:
+    """`comparison_available` keeps the switch visible when it is off; `comparison` means the
+    payload really carries the previous figures."""
+    meta = _comparison_meta(sel)
+    if meta is None or view.get("compare") is False:
+        return {}
+    out: dict = {"comparison_available": meta}
+    if table_compare:
+        out["comparison"] = meta
+    return out
+
+
+def _group_key(row: dict, group: list[tuple[str, sql.Composable]]) -> tuple:
+    return tuple(row.get(name) for name, _ in group)
+
+
+def _zero(value):
+    return 0 if value is None else value
+
+
+def _with_comparison(row: dict | None, previous: dict | None,
+                     mids: list[str]) -> dict:
+    """One row of the union: current and previous values plus `Δ` and `Δ %` for every metric.
+
+    A metric missing from one period is `0` for that period, which is what makes a product that
+    only sold before the current period appear with current `0` and variation `-100 %`."""
+    out = dict(row or {})
+    for mid in mids:
+        current = _zero(out.get(mid))
+        before = _zero((previous or {}).get(mid))
+        change = periods.change(current, before)
+        out[mid] = current
+        out[f"{COMPARISON_PREVIOUS}{mid}"] = before
+        out[f"{COMPARISON_DIFFERENCE}{mid}"] = current - before
+        out[f"{COMPARISON_VARIATION}{mid}"] = None if change["new"] else change["pct"]
+    return out
+
+
+def _union_rows(current_rows: list[dict], previous_rows: list[dict],
+                group: list[tuple[str, sql.Composable]], mids: list[str]) -> list[dict]:
+    """Full outer union on the dimension key, current rows keeping the engine's order.
+
+    The union is done here, in the engine, over the two period aggregates — one query per period,
+    never one query per row."""
+    keyed: dict[tuple, list[dict | None]] = {}
+    order: list[tuple] = []
+    for row in current_rows:
+        key = _group_key(row, group)
+        if key not in keyed:
+            keyed[key] = [row, None]
+            order.append(key)
+        else:
+            keyed[key][0] = row
+    for row in previous_rows:
+        key = _group_key(row, group)
+        if key in keyed:
+            keyed[key][1] = row
+        else:
+            keyed[key] = [None, row]
+            order.append(key)
+    out = []
+    for key in order:
+        current, previous = keyed[key]
+        if current is None:
+            # The dimension values of the key are the row's identity; the metrics start at 0.
+            current = {name: value for (name, _), value in zip(group, key, strict=False)}
+        out.append(_with_comparison(current, previous, mids))
+    return out
+
+
+def _union_order(rows: list[dict], mids: list[str]) -> list[dict]:
+    """The inline table keeps the engine's default order (primary metric, descending)."""
+    rows.sort(key=lambda row: (row.get(mids[0]) is None, -(row.get(mids[0]) or 0)))
+    return rows
+
+
+def count_union_rows(ctx: Context, current: periods.Range, previous: periods.Range,
+                     filters: dict, tz: str,
+                     group: list[tuple[str, sql.Composable]], *, session=None) -> int:
+    """How many distinct dimension values the union of both periods has (the caption's `M`)."""
+    if not group or previous is None:
+        return 0
+
+    def side(r: periods.Range) -> sql.Composed:
+        parts = [sql.SQL("{} AS {}").format(expr, sql.Identifier(f"k{i}"))
+                 for i, (_, expr) in enumerate(group)]
+        return sql.SQL("SELECT {} FROM {} WHERE {} GROUP BY {}").format(
+            sql.SQL(", ").join(parts), _from(ctx), _where(ctx, r, filters),
+            sql.SQL(", ").join(sql.SQL(str(i + 1)) for i in range(len(group))))
+
+    keys = sql.SQL(", ").join(sql.Identifier(f"k{i}") for i in range(len(group)))
+    stmt = sql.SQL("SELECT count(*) FROM ({}) AS c FULL OUTER JOIN ({}) AS p USING ({})").format(
+        side(current), side(previous), keys)
+    if session is not None:
+        rows = session.query(stmt, tz)
+    else:
+        with ctx.runner.session() as s:
+            rows = s.query(stmt, tz)
+    return int(rows[0][0]) if rows else 0
 
 
 def _fold(value) -> str:
@@ -855,7 +1015,7 @@ def _subtotal(ctx: Context, mids: list[str], rows: list[dict]) -> dict[str, floa
 
 def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
                     *, page: int, size: int, sort: str | None, direction: str, q: str,
-                    session=None) -> dict:
+                    session=None, table_compare: bool = True) -> dict:
     mids = _ranking_metrics(view)
     mid = mids[0]
     secondary = mids[1] if len(mids) > 1 else None
@@ -864,13 +1024,18 @@ def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: d
     group = [("key", _dim(ctx, did))]
     if keyed:
         group.append(("filter_key", _filter_expr(ctx, did)))
+    compare = comparison_enabled(view, sel, table_compare)
     rows = aggregate(ctx, mids, sel.current, filters, tz, group=group, order_metric=mid,
                      limit=TABLE_MAX_ROWS + 1, session=session)
+    if compare:
+        previous_rows = aggregate(ctx, mids, sel.previous, filters, tz, group=group,
+                                  order_metric=mid, limit=TABLE_MAX_ROWS + 1, session=session)
+        rows = _union_rows(rows, previous_rows, group, mids)
     truncated = len(rows) > TABLE_MAX_ROWS
     rows = rows[:TABLE_MAX_ROWS]
     total = aggregate(ctx, mids, sel.current, filters, tz, session=session)[0]
     previous_total = (aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
-                      if sel.previous else None)
+                      if compare else None)
     entries = [{"key": _json_key(row["key"]),
                 **({"filter": _json_key(row["filter_key"])} if keyed else {}),
                 "row": row} for row in rows]
@@ -880,12 +1045,14 @@ def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: d
                    if needle in _fold(entry["key"])
                    or (keyed and needle in _fold(entry.get("filter")))]
     sort_id = sort or mid
+    comparison_ids = {f"{prefix}{m}" for prefix in (COMPARISON_PREVIOUS, COMPARISON_DIFFERENCE,
+                                                   COMPARISON_VARIATION) for m in mids}
 
     def value_of(entry: dict):
         row = entry["row"]
         if sort_id in ("key", did, "dimension"):
             return entry["key"]
-        if sort_id in mids:
+        if sort_id in mids or sort_id in comparison_ids:
             return row.get(sort_id)
         for prefix in ("__share_", "pct_"):
             if sort_id.startswith(prefix) and sort_id[len(prefix):] in mids:
@@ -896,11 +1063,6 @@ def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: d
     ordered = _ordered(entries, value_of, direction)
     row_count = len(ordered)
     page_rows = ordered[(page - 1) * size: page * size]
-    prev: dict = {}
-    if sel.previous and page_rows:
-        prev = {row["key"]: row for row in aggregate(
-            ctx, mids, sel.previous, filters, tz, group=group,
-            keys=[entry["key"] for entry in page_rows], session=session)}
     items = [{"key": entry["key"],
               **({"filter": entry["filter"]} if keyed else {}),
               "value": entry["row"].get(mid),
@@ -908,9 +1070,19 @@ def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: d
               **({"secondary_value": entry["row"].get(secondary),
                   "secondary_share": _share(entry["row"].get(secondary), total.get(secondary))}
                  if secondary else {}),
-              "previous": prev.get(entry["key"], {}).get(mid) if sel.previous else None,
-              "change": periods.change(entry["row"].get(mid), prev.get(entry["key"], {}).get(mid))
-              if sel.previous else None}
+              "previous": entry["row"].get(f"{COMPARISON_PREVIOUS}{mid}") if compare else None,
+              "change": periods.change(entry["row"].get(mid),
+                                       entry["row"].get(f"{COMPARISON_PREVIOUS}{mid}"))
+              if compare else None,
+              **({"previous_secondary":
+                  entry["row"].get(f"{COMPARISON_PREVIOUS}{secondary}"),
+                  "secondary_change": periods.change(
+                      entry["row"].get(secondary),
+                      entry["row"].get(f"{COMPARISON_PREVIOUS}{secondary}"))}
+                 if compare and secondary else {}),
+              **({"previous_by_metric": {
+                  m: entry["row"].get(f"{COMPARISON_PREVIOUS}{m}") for m in mids}}
+                 if compare else {})}
              for entry in page_rows]
     m = ctx.metrics[mid]
     dim = ctx.dimensions[did]
@@ -926,6 +1098,7 @@ def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: d
                  **{f"dimension_{k}": v for k, v in _en(dim, "label").items()},
                  "format": m.get("format", "number"), "items": items,
                  "total": {x: total.get(x) for x in mids},
+                 **_comparison_fields(view, sel, table_compare),
                  "row_count": row_count, "page": page, "size": size,
                  "sort": sort_id, "dir": direction, "q": q}
     if secondary:
@@ -933,7 +1106,7 @@ def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: d
         out.update({"secondary": secondary, "secondary_label": sm["label"],
                     **{f"secondary_{k}": v for k, v in _en(sm, "label").items()},
                     "secondary_format": sm.get("format", "number")})
-    if sel.previous:
+    if compare:
         out["previous_total"] = {x: (previous_total or {}).get(x) for x in mids}
     if needle:
         out["subtotal"] = _subtotal(ctx, mids, [entry["row"] for entry in entries])
@@ -944,14 +1117,20 @@ def _dialog_ranking(ctx: Context, view: dict, sel: periods.Selection, filters: d
 
 def _dialog_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
                   *, page: int, size: int, sort: str | None, direction: str, q: str,
-                  session=None) -> dict:
+                  session=None, table_compare: bool = True) -> dict:
     mids = _view_metrics(view)
     dims = list(view["dimensions"])
     keyed = [d for d in dims if ctx.dimensions[d].get("key")]
     group = [(d, _dim(ctx, d)) for d in dims]
     group += [(f"__key_{d}", _filter_expr(ctx, d)) for d in keyed]
+    compare = comparison_enabled(view, sel, table_compare)
     rows = aggregate(ctx, mids, sel.current, filters, tz, group=group, order_metric=mids[0],
                      limit=TABLE_MAX_ROWS + 1, session=session)
+    if compare:
+        previous_rows = aggregate(ctx, mids, sel.previous, filters, tz, group=group,
+                                  order_metric=mids[0], limit=TABLE_MAX_ROWS + 1,
+                                  session=session)
+        rows = _union_rows(rows, previous_rows, group, mids)
     truncated = len(rows) > TABLE_MAX_ROWS
     rows = rows[:TABLE_MAX_ROWS]
     total = aggregate(ctx, mids, sel.current, filters, tz, session=session)[0]
@@ -962,10 +1141,12 @@ def _dialog_table(ctx: Context, view: dict, sel: periods.Selection, filters: dic
                    if any(needle in _fold(entry["row"].get(d)) for d in dims)
                    or any(needle in _fold(entry["row"].get(f"__key_{d}")) for d in keyed)]
     sort_id = sort or mids[0]
+    comparison_ids = {f"{prefix}{m}" for prefix in (COMPARISON_PREVIOUS, COMPARISON_DIFFERENCE,
+                                                   COMPARISON_VARIATION) for m in mids}
 
     def value_of(entry: dict):
         row = entry["row"]
-        if sort_id in dims or sort_id in mids:
+        if sort_id in dims or sort_id in mids or sort_id in comparison_ids:
             return row.get(sort_id)
         for prefix in ("__share_", "pct_"):
             if sort_id.startswith(prefix):
@@ -987,13 +1168,14 @@ def _dialog_table(ctx: Context, view: dict, sel: periods.Selection, filters: dic
     out: dict = {"type": "table", **_view_id(view), "title": view.get("title"),
                  **_en(view, "title"), "columns": columns,
                  "total": {m: total.get(m) for m in mids},
+                 **_comparison_fields(view, sel, table_compare),
                  "rows": [{**{k: _json_key(v) if k in dims else v
                               for k, v in row.items() if not k.startswith("__key_")},
                            **{f"__key_{d}": _json_key(row[f"__key_{d}"]) for d in keyed}}
                           for row in page_rows],
                  "row_count": row_count, "page": page, "size": size,
                  "sort": sort_id, "dir": direction, "q": q}
-    if sel.previous:
+    if compare:
         previous = aggregate(ctx, mids, sel.previous, filters, tz, session=session)[0]
         out["previous_total"] = {m: previous.get(m) for m in mids}
     if needle:
@@ -1005,13 +1187,16 @@ def _dialog_table(ctx: Context, view: dict, sel: periods.Selection, filters: dic
 
 def dialog_table(ctx: Context, view: dict, sel: periods.Selection, filters: dict, tz: str,
                  *, page: int = 1, size: int = TABLE_DEFAULT_SIZE, sort: str | None = None,
-                 direction: str = "desc", q: str = "", session=None) -> dict:
+                 direction: str = "desc", q: str = "", session=None,
+                 table_compare: bool = True) -> dict:
     """One page of a `ranking`/`table` view's complete result (feature 067)."""
     if view.get("type") == "ranking":
         return _dialog_ranking(ctx, view, sel, filters, tz, page=page, size=size, sort=sort,
-                               direction=direction, q=q, session=session)
+                               direction=direction, q=q, session=session,
+                               table_compare=table_compare)
     return _dialog_table(ctx, view, sel, filters, tz, page=page, size=size, sort=sort,
-                         direction=direction, q=q, session=session)
+                         direction=direction, q=q, session=session,
+                         table_compare=table_compare)
 
 
 def dialog_table_from_payload(ctx: Context, payload: dict, view: dict, *,
@@ -1036,9 +1221,23 @@ def dialog_table_from_payload(ctx: Context, payload: dict, view: dict, *,
     needle = _fold(q) if q else ""
     if built.get("type") == "ranking":
         mids = [built["metric"]] + ([built["secondary"]] if built.get("secondary") else [])
-        entries = [{"key": item.get("key"), "item": item,
-                    "row": {m: (item.get("value") if m == built["metric"]
-                                else item.get("secondary_value")) for m in mids}}
+        def _row(item: dict) -> dict:
+            row = {m: (item.get("value") if m == built["metric"]
+                       else item.get("secondary_value")) for m in mids}
+            previous = item.get("previous_by_metric") or {}
+            for metric in mids:
+                before = previous.get(metric)
+                if before is None:
+                    before = item.get("previous") if metric == built["metric"] else None
+                before = 0 if before is None else before
+                current = row.get(metric) or 0
+                change = periods.change(current, before)
+                row[f"{COMPARISON_PREVIOUS}{metric}"] = before
+                row[f"{COMPARISON_DIFFERENCE}{metric}"] = current - before
+                row[f"{COMPARISON_VARIATION}{metric}"] = None if change["new"] else change["pct"]
+            return row
+
+        entries = [{"key": item.get("key"), "item": item, "row": _row(item)}
                    for item in built.get("items") or []]
         if needle:
             entries = [entry for entry in entries if needle in _fold(entry["key"])
@@ -1047,10 +1246,15 @@ def dialog_table_from_payload(ctx: Context, payload: dict, view: dict, *,
         metric = _sort_metric(ctx, sort_id, mids)
         total = built.get("total") or {}
 
+        comparison_ids = {f"{prefix}{m}" for prefix in (
+            COMPARISON_PREVIOUS, COMPARISON_DIFFERENCE, COMPARISON_VARIATION) for m in mids}
+
         def value_of(entry: dict):
             row = entry["row"]
             if sort_id in ("key", "dimension") or sort_id == built.get("dimension"):
                 return entry["key"]
+            if sort_id in comparison_ids:
+                return row.get(sort_id)
             if sort_id.startswith(("__share_", "pct_")):
                 return _share(row.get(metric), total.get(metric))
             return row.get(metric)
@@ -1075,10 +1279,12 @@ def dialog_table_from_payload(ctx: Context, payload: dict, view: dict, *,
                    or any(needle in _fold(entry["row"].get(f"__key_{d}")) for d in dims)]
     sort_id = sort or (mids[0] if mids else "")
     total = built.get("total") or {}
+    comparison_ids = {f"{prefix}{m}" for prefix in (COMPARISON_PREVIOUS, COMPARISON_DIFFERENCE,
+                                                   COMPARISON_VARIATION) for m in mids}
 
     def value_of(entry: dict):
         row = entry["row"]
-        if sort_id in dims or sort_id in mids:
+        if sort_id in dims or sort_id in mids or sort_id in comparison_ids:
             return row.get(sort_id)
         for prefix in ("__share_", "pct_"):
             if sort_id.startswith(prefix) and sort_id[len(prefix):] in mids:
@@ -1659,11 +1865,16 @@ def _kpis_one_by_one(ctx: Context, view: dict, sel: periods.Selection, filters: 
 
 
 def _run_view(ctx: Context, vdef: dict, sel: periods.Selection, filters: dict, tz: str,
-              reference: str | None, *, session=None, full: bool = False) -> dict:
+              reference: str | None, *, session=None, full: bool = False,
+              table_compare: bool = True) -> dict:
     """One view, never the whole dashboard: a failure becomes that view's error card (FR-006)."""
     try:
         if full and vdef["type"] in ("ranking", "table"):
-            return VIEWS[vdef["type"]](ctx, vdef, sel, filters, tz, session=session, full=True)
+            return VIEWS[vdef["type"]](ctx, vdef, sel, filters, tz, session=session, full=True,
+                                       table_compare=table_compare)
+        if vdef["type"] in ("ranking", "table"):
+            return VIEWS[vdef["type"]](ctx, vdef, sel, filters, tz, session=session,
+                                       table_compare=table_compare)
         return VIEWS[vdef["type"]](ctx, vdef, sel, filters, tz, session=session)
     except RenderError as exc:
         if (exc.code == render_errors.METRIC_ERROR and vdef["type"] == "kpis"
@@ -1731,18 +1942,21 @@ def _sort_facts(ctx: Context, vdefs: list[dict], views: list[dict], sel: periods
 
 
 def _run_views(ctx: Context, sel: periods.Selection, filters: dict, tz: str,
-               reference: str | None = None, full: bool = False) -> list[dict]:
+               reference: str | None = None, full: bool = False,
+               table_compare: bool = True) -> list[dict]:
     vdefs = [v for v in ctx.definition["views"] if v.get("type") in VIEWS]
     if ctx.direct is not None:
         with ctx.runner.session() as s:
-            views = [_run_view(ctx, v, sel, filters, tz, reference, session=s, full=full)
+            views = [_run_view(ctx, v, sel, filters, tz, reference, session=s, full=full,
+                               table_compare=table_compare)
                      for v in vdefs]
             _sort_facts(ctx, vdefs, views, sel, filters, tz, session=s)
         _mark_empty(ctx, views, tz)
         return views
     with ThreadPoolExecutor(max_workers=min(PARALLEL_VIEWS, max(len(vdefs), 1))) as pool:
         views = list(pool.map(
-            lambda v: _run_view(ctx, v, sel, filters, tz, reference, full=full), vdefs))
+            lambda v: _run_view(ctx, v, sel, filters, tz, reference, full=full,
+                                table_compare=table_compare), vdefs))
     # A routed (rollup) payload that lost its table is not a dashboard with five cards: the raw
     # path is the answer, and `_raw_on_missing` handles it (feature 005 rollups, 038).
     if ctx.rollup is not None:
@@ -1804,7 +2018,8 @@ def source_view_id(ctx: Context, component_id: str | None) -> str | None:
         if isinstance(component, dict) and component.get("id") == component_id:
             view = component.get("view")
             return view if isinstance(view, str) else None
-    index = component_id[len(VIEW_CARD_PREFIX):] if component_id.startswith(VIEW_CARD_PREFIX) else ""
+    index = (component_id[len(VIEW_CARD_PREFIX):]
+             if component_id.startswith(VIEW_CARD_PREFIX) else "")
     if index.isdigit():
         vdefs = [v for v in definition.get("views") or [] if v.get("type") in VIEWS]
         position = int(index)
@@ -1816,7 +2031,8 @@ def source_view_id(ctx: Context, component_id: str | None) -> str | None:
 
 def cross_views(ctx: Context, sel: periods.Selection, filters: dict, tz: str, *,
                 reference: str | None = None,
-                sources: dict[str, str] | None = None) -> dict:
+                sources: dict[str, str] | None = None,
+                table_compare: bool = True) -> dict:
     """Feature 063: extra payload views for cross-filtering.
 
     `source_views[dimension][view id]` is the view of the card that was clicked, computed with
@@ -1842,7 +2058,8 @@ def cross_views(ctx: Context, sel: periods.Selection, filters: dict, tz: str, *,
     for view_id, dims in owned.items():
         vdef = next(v for v in vdefs if v["id"] == view_id)
         kept = {key: value for key, value in filters.items() if key not in dims}
-        view = _run_view(ctx, vdef, sel, kept, tz, reference)
+        view = _run_view(ctx, vdef, sel, kept, tz, reference,
+                         table_compare=table_compare)
         for dim in dims:
             source_views.setdefault(dim, {})[view_id] = view
     ignore: dict[str, dict] = {}
@@ -1850,13 +2067,16 @@ def cross_views(ctx: Context, sel: periods.Selection, filters: dict, tz: str, *,
     if any(dim not in sheets for dim in filters):
         sheet_filters = {key: value for key, value in filters.items() if key in sheets}
         for vdef in vdefs:
-            ignore[vdef["id"]] = _run_view(ctx, vdef, sel, sheet_filters, tz, reference)
+            ignore[vdef["id"]] = _run_view(ctx, vdef, sel, sheet_filters, tz, reference,
+                                           table_compare=table_compare)
     return {**({"source_views": source_views} if source_views else {}),
             **({"ignore_views": ignore} if ignore else {})}
 
 
 def run_views(ctx: Context, sel: periods.Selection, filters: dict, tz: str, *,
-              reference: str | None = None, full: bool = False) -> list[dict]:
+              reference: str | None = None, full: bool = False,
+              table_compare: bool = True) -> list[dict]:
     """Views are independent: computed in parallel (each on its own pooled connection)."""
     reference = reference or render_reference()
-    return _raw_on_missing(ctx, lambda c: _run_views(c, sel, filters, tz, reference, full))
+    return _raw_on_missing(ctx, lambda c: _run_views(c, sel, filters, tz, reference, full,
+                                                     table_compare))

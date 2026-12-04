@@ -17,6 +17,7 @@ import { ReportMetaLine } from "../components/report/ReportMetaLine";
 import { ReportParamsPanel } from "../components/report/ReportParamsPanel";
 import { ReportSheet } from "../components/report/ReportSheet";
 import { ReportViews } from "../components/report/ReportViews";
+import { useTableCompare, withTableCompare } from "../lib/tableCompare";
 import { LegalLinks } from "../components/LegalLinks";
 import { Spinner } from "../components/Spinner";
 import { useBranding } from "../config/BrandingContext";
@@ -97,6 +98,8 @@ function WidgetDocument({
   const report = definition?.report ?? null;
   const options = definition?.widget ?? null;
   const branding = useBranding();
+  // Feature 072: a widget has no account, so the switch is remembered per widget report.
+  const [tableCompare, setTableCompare] = useTableCompare(null, report?.id ?? "");
   // Feature 065: a share link or a widget has no viewer preference — the report, then the
   // installation, exactly as the PDF resolves it.
   const textSize = resolveTextSize(null, report?.appearance?.text_size, branding.text_size);
@@ -214,7 +217,9 @@ function WidgetDocument({
 
   const incompleteCustom = applied ? isIncompleteCustom(applied) : false;
   const query =
-    applied && report && !incompleteCustom ? selectionQuery(applied, report) : null;
+    applied && report && !incompleteCustom
+      ? withTableCompare(selectionQuery(applied, report), tableCompare)
+      : null;
 
   useEffect(() => {
     if (!report || query === null) return;
@@ -413,7 +418,11 @@ function WidgetDocument({
               <span className="sr-only">{t.common.loading}</span>
             </div>
           )}
-          {data && <ReportViews data={data} def={report} onViewAsTable={openTable} />}
+          {data && (
+            <ReportViews data={data} def={report} onViewAsTable={openTable}
+                         tableCompare={tableCompare}
+                         onTableCompareChange={setTableCompare} />
+          )}
         </ReportArea>
 
         {/* FR-023: the installation's legal pages stay reachable; nothing else leads into the product. */}
@@ -446,7 +455,9 @@ function WidgetDocument({
           {remote ? (
             <RemoteDataTable remote={remote}
                              options={{ component: tableCard.component, def: report }}
-                             currency={report.currency} hideExport={!options.pdf} />
+                             currency={report.currency} hideExport={!options.pdf}
+                             tableCompare={tableCompare}
+                             onTableCompareChange={setTableCompare} />
           ) : (
             <CardDataTable
               view={tableCard.view}
@@ -462,6 +473,10 @@ function WidgetDocument({
               }}
               currency={report.currency}
               hideExport={!options.pdf}
+              comparison={data.selection.previous && data.selection.compare !== "none"
+                ? { mode: data.selection.compare, previous: data.selection.previous } : undefined}
+              tableCompare={tableCompare}
+              onTableCompareChange={setTableCompare}
             />
           )}
         </CardDialog>

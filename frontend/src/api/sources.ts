@@ -2,7 +2,8 @@
 import { api, ApiError, askReauth, qs } from "./client";
 import { currentLocale, t } from "../i18n/live";
 import type {
-  GenerateResult,
+  GenerationJob,
+  GenerationState,
   SampleRequest,
   SampleRun,
   SourceKind,
@@ -31,37 +32,54 @@ export const sourcesApi = {
   ) => api.post<SampleRequest>(`${base(name)}/samples`, body),
   deleteSample: (name: string, id: number) => api.del(`${base(name)}/samples/${id}`),
   runSample: (name: string, id: number) => api.post<SampleRun>(`${base(name)}/samples/${id}/run`),
-  /** The generator: one POST, cancellable. The client's JSON helper has no signal, so this is raw. */
+  /** Feature 071: queue the generation; the request answers `202 {job}` at once. */
   generate: (name: string, signal?: AbortSignal) =>
     generate(`${base(name)}/structure/generate`, signal),
+  /** Poll the durable job (queued | running | done | failed). */
+  generationStatus: (name: string, job: number) =>
+    api.get<GenerationState>(`${base(name)}/structure/generate/${job}`),
+  /** Stop the run: a queued job finishes now, a running one at its next check. */
+  cancelGeneration: (name: string, job: number) =>
+    api.post<GenerationState>(`${base(name)}/structure/generate/${job}/cancel`),
 };
 
-/** POST that may take minutes: step-up, redacted errors and an abort that stops waiting. */
-async function generate(path: string, signal?: AbortSignal, retried = false): Promise<GenerateResult> {
-  const res = await fetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Accept": "application/json", "Accept-Language": currentLocale(),
-               "X-Requested-With": "fetch" },
-    signal,
-  });
-  if (res.status === 204) return undefined as unknown as GenerateResult;
+/** POST that queues a job: step-up and redacted errors, with the same fallbacks as `api`. */
+async function generate(path: string, signal?: AbortSignal, retried = false): Promise<GenerationJob> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Accept": "application/json", "Accept-Language": currentLocale(),
+                 "X-Requested-With": "fetch" },
+      signal,
+    });
+  } catch (err) {
+    if ((err as { name?: string })?.name === "AbortError") throw err;
+    throw new ApiError(0, "network", t.errors.network);
+  }
+  if (res.status === 204) return undefined as unknown as GenerationJob;
   let data: any = null;
   try {
     data = await res.json();
   } catch {
-    /* non-JSON body */
+    /* non-JSON body: a proxy replaced the origin's answer */
   }
   if (!res.ok) {
     const e = data?.error ?? {};
-    const err = new ApiError(res.status, e.code ?? "error", e.message ?? t.common.unexpected,
+    // 071: Cloudflare turns an origin 502 into `error code: 502` (plain text). The shared client
+    // already says "server" for 5xx; the generator also says what to do about a long sheet.
+    const gateway = !e.code && (res.status === 502 || res.status === 503 || res.status === 504);
+    const message = e.message
+      ?? (gateway ? t.errors.gateway : res.status >= 500 ? t.errors.server : t.common.unexpected);
+    const err = new ApiError(res.status, e.code ?? (gateway ? "gateway" : "error"), message,
                             e.fields ?? {}, e.retry_after_seconds, e);
     if (res.status === 403 && err.code === "reauth_required" && !retried && !signal?.aborted) {
       if (await askReauth()) return generate(path, signal, true);
     }
     throw err;
   }
-  return data as GenerateResult;
+  return data as GenerationJob;
 }
 
 export type { SourceKind };

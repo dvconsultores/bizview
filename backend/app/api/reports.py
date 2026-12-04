@@ -105,7 +105,7 @@ def _cached(db: Session, ctx: engine.Context, key: str, version: str, kind: str,
 
 
 def _table_data(db: Session, ctx: engine.Context, pairs: list[tuple[str, str]],
-                sel, filters) -> dict:
+                sel, filters, table_compare: bool = True) -> dict:
     """Feature 067: one page of a ranking/table view's complete result for the table dialog.
 
     The dialog never inherits the chart's cut: `limit` and `top_n` are ignored here. Direct reports
@@ -122,13 +122,17 @@ def _table_data(db: Session, ctx: engine.Context, pairs: list[tuple[str, str]],
     own = {dimension for dimension, card in sources.items() if owner and card == owner}
     shown = {dimension: values for dimension, values in filters.items() if dimension not in own}
     if ctx.direct is not None:
-        key = engine.selection_hash(sel, shown, f"table:{owner or ''}") + ":table"
-        payload = direct.cached_data(db, ctx, sel, shown, key, tz, full=True)
+        key = engine.selection_hash(sel, shown, f"table:{owner or ''}") + ":table:c072"
+        if not table_compare:
+            key += ":tc0"
+        payload = direct.cached_data(db, ctx, sel, shown, key, tz, full=True,
+                                     table_compare=table_compare)
         table = engine.dialog_table_from_payload(ctx, payload, view, page=page, size=size,
                                                  sort=sort, direction=direction, q=q)
     else:
         table = engine.dialog_table(engine.routed(db, ctx), view, sel, shown, tz,
-                                    page=page, size=size, sort=sort, direction=direction, q=q)
+                                    page=page, size=size, sort=sort, direction=direction, q=q,
+                                    table_compare=table_compare)
     return {"selection": sel.to_json(), "filters": filters,
             "render_reference": engine.render_reference(),
             "freshness": {"updated_at": updated, "data_version": version},
@@ -141,15 +145,25 @@ def _data(db: Session, ctx: engine.Context, params: Iterable[tuple[str, str]]) -
     # Feature 064's `full=1` (kept for API compatibility) asks the same payload without the view's
     # own cut. Feature 067's dialog uses `table=1` instead, which the engine pages itself.
     full = any(key == "full" and value in ("1", "true") for key, value in pairs)
+    # Feature 072: the reader's table switch. It only changes the table columns; the cards keep
+    # comparing, so it is not a change of the report's comparison mode.
+    table_compare = not any(key == "table_compare" and value in ("0", "false", "no")
+                            for key, value in pairs)
     sel, filters = engine.selection(ctx, pairs, _today())
     # Feature 067: the table dialog's own payload, computed and paged by the engine.
     if any(key == "table" and value in ("1", "true") for key, value in pairs):
-        return _table_data(db, ctx, pairs, sel, filters)
+        return _table_data(db, ctx, pairs, sel, filters, table_compare)
     # Feature 063b: which card keeps its unfiltered-by-own-dimension data is part of the payload,
     # so it is part of the cache key; without a source the key is the one 063 always used.
     sources = engine.source_components(pairs)
-    key = engine.selection_hash(sel, filters, json.dumps(sources, sort_keys=True) if sources else "")
+    key = engine.selection_hash(
+        sel, filters, json.dumps(sources, sort_keys=True) if sources else "")
+    # Feature 072: the payload shape changed (comparison columns), so old cache rows must not be
+    # reused; `data_version` invalidation itself is unchanged.
+    key += ":c072"
     key += ":full" if full else ""
+    if not table_compare:
+        key += ":tc0"
     if ctx.direct is not None:
         # 048: a `materialize: daily` report reads the figures the worker stored, and says so.
         if not full and snapshot.is_daily(ctx.definition):
@@ -159,7 +173,8 @@ def _data(db: Session, ctx: engine.Context, params: Iterable[tuple[str, str]]) -
                 payload = snapshot.labelled(stored["payload"], stored["day"])
                 fr = payload.get("freshness") or {}
                 return {**payload, "etag": f'"{fr.get("data_version")}-{key}-snap"'}
-        payload = direct.cached_data(db, ctx, sel, filters, key, tz, full=full)
+        payload = direct.cached_data(db, ctx, sel, filters, key, tz, full=full,
+                                     table_compare=table_compare)
         fr = payload.get("freshness") or {}
         etag = (f'"{fr.get("data_version")}-{key}-stale"' if fr.get("stale")
                 else f'"{fr.get("data_version")}-{key}"')
@@ -173,8 +188,10 @@ def _data(db: Session, ctx: engine.Context, params: Iterable[tuple[str, str]]) -
             "selection": sel.to_json(), "filters": filters,
             "render_reference": reference,
             "freshness": {"updated_at": updated, "data_version": version},
-            "views": engine.run_views(routed, sel, filters, tz, reference=reference, full=full),
-            **engine.cross_views(routed, sel, filters, tz, reference=reference, sources=sources),
+            "views": engine.run_views(routed, sel, filters, tz, reference=reference, full=full,
+                                      table_compare=table_compare),
+            **engine.cross_views(routed, sel, filters, tz, reference=reference, sources=sources,
+                                 table_compare=table_compare),
         }
 
     payload = _cached(db, ctx, key, version, "data", build, looked_up=True, hit=hit)

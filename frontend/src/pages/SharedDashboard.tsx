@@ -14,6 +14,7 @@ import { ReportParamsPanel } from "../components/report/ReportParamsPanel";
 import { ReportSheet } from "../components/report/ReportSheet";
 import { ReportArea } from "../components/report/ReportArea";
 import { ReportViews } from "../components/report/ReportViews";
+import { useTableCompare, withTableCompare } from "../lib/tableCompare";
 import { CardDialog } from "../components/report/CardDialog";
 import { CardDataTable } from "../components/report/CardDataTable";
 import { RemoteDataTable, type TableRemote } from "../components/report/RemoteDataTable";
@@ -113,6 +114,8 @@ export function SharedDashboard() {
       sharedState.status === "ok" ? sharedState.shared.report : null,
     [sharedState],
   );
+  // Feature 072: a share link has no account, so the switch is remembered for this link's report.
+  const [tableCompare, setTableCompare] = useTableCompare(null, report?.id ?? "");
 
   const applied = useMemo(
     () => (report ? parseSelection(params, report) : null),
@@ -216,7 +219,7 @@ export function SharedDashboard() {
   const incompleteCustom = applied ? isIncompleteCustom(applied) : false;
   const query =
     applied && report && !incompleteCustom
-      ? selectionQuery(applied, report)
+      ? withTableCompare(selectionQuery(applied, report), tableCompare)
       : null;
 
   useEffect(() => {
@@ -444,7 +447,11 @@ export function SharedDashboard() {
                 <span className="sr-only">{t.common.loading}</span>
               </div>
             )}
-            {data && <ReportViews data={data} def={report} onViewAsTable={openTable} />}
+            {data && (
+              <ReportViews data={data} def={report} onViewAsTable={openTable}
+                           tableCompare={tableCompare}
+                           onTableCompareChange={setTableCompare} />
+            )}
           </ReportArea>
         </div>
       </PageContainer>
@@ -464,7 +471,9 @@ export function SharedDashboard() {
           {remote ? (
             <RemoteDataTable remote={remote}
                              options={{ component: tableCard.component, def: report }}
-                             currency={report.currency} hideExport={!report.pdf} />
+                             currency={report.currency} hideExport={!report.pdf}
+                             tableCompare={tableCompare}
+                             onTableCompareChange={setTableCompare} />
           ) : (
             <CardDataTable
               view={tableCard.view}
@@ -478,6 +487,10 @@ export function SharedDashboard() {
               }}
               currency={report.currency}
               hideExport={!report.pdf}
+              comparison={data.selection.previous && data.selection.compare !== "none"
+                ? { mode: data.selection.compare, previous: data.selection.previous } : undefined}
+              tableCompare={tableCompare}
+              onTableCompareChange={setTableCompare}
             />
           )}
         </CardDialog>

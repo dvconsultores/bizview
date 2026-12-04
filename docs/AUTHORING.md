@@ -418,6 +418,39 @@ layout:
          top_n: 10, negatives: hide}
 ```
 
+## Compare a table with the previous period (feature 072)
+
+When the report's comparison is anything other than `none`, every table shows the comparison
+period: the **View as table** dialog of any card and every `table` component. Charts keep their
+current geometry. For each metric the table prints, in this order, the current value, the
+comparison value (header labelled with its month or range, e.g. `Unidades (oct 2026)`), the
+difference `Δ` and the variation `Δ %`; the share columns of feature 067 stay and are computed on
+the current period only. A variation is green when it goes the good way and red when it does not
+(`better: lower` is honoured), always with an arrow; a metric with no previous value says
+**Nuevo**, and both zero says `—`.
+
+The rows are the **full outer union** of both periods: a product sold only before the current
+period appears with current `0` and `−100 %`. Every active filter, parameter and cross-filter
+applies to both periods; the comparison shifts only the dates. Totals are printed for current,
+previous and `Δ`, and the variation of the totals is computed from the totals, never by summing
+row percentages; a non-additive metric (`formula`, a distinct count) is recomputed over the whole
+selection for each period. Every new column sorts, the limit applies after the union and the
+caption says `Mostrando N de M filas` when it cuts.
+
+A switch in the table header, **Comparar con período anterior** / **Comparar con año anterior**,
+is on by default, hidden when the report does not compare, and remembered per user and report.
+A view can opt out:
+
+```yaml
+views:
+  - {id: detalle, type: table, dimensions: [producto], metrics: [unidades, monto], compare: false}
+```
+
+Under 640 px the first column is sticky, a segmented control picks one metric, the table shows
+current, previous and `Δ %` for it, and `Δ` plus the share columns open with a row tap. CSV carries
+the comparison columns with the period in the header; the PDF table keeps current, previous and
+`Δ %` (and `Δ` when the width allows).
+
 ## Compare with another period (feature 065)
 
 `compare.allowed` and `compare.default` accept `none`, `previous_period`, `previous_year`,

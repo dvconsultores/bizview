@@ -35,7 +35,7 @@ from app.models import (
     WorkspaceVersion,
 )
 from app.security import crypto
-from app.sources import bi_ready
+from app.sources import bi_ready, structure_jobs
 from app.telegram import service as telegram
 from app.telegram.poller import TelegramPoller
 from app.voice import audit as voice_audit
@@ -181,6 +181,23 @@ class Worker:
         for request_id, iid, kind, user_id in taken:
             self.pool.submit(self._manual, request_id, iid, kind, user_id)
 
+    def take_structure_jobs(self) -> None:
+        """Feature 071: pick the queued structure-generation rows and run them in this pool."""
+        try:
+            with get_sessionmaker().begin() as db:
+                ids = structure_jobs.claim_queued(db)
+        except Exception:
+            log.exception("structure job claim failed")
+            return
+        for job_id in ids:
+            self.pool.submit(self._run_structure_job, job_id)
+
+    def _run_structure_job(self, job_id: int) -> None:
+        try:
+            structure_jobs.process(job_id)
+        except Exception:
+            log.exception("structure job %s crashed", job_id)
+
     def _manual(self, request_id: int, integration_id: str, kind: str, user_id: int | None):
         try:
             with get_sessionmaker()() as db:
@@ -303,6 +320,13 @@ class Worker:
         except Exception:
             log.exception("worker sweep failed; continuing")
         try:
+            with get_sessionmaker().begin() as db:
+                swept = structure_jobs.sweep_orphaned(db)
+            if swept:
+                log.info("structure job sweep: %d orphaned runs marked failed", swept)
+        except Exception:
+            log.exception("structure job sweep failed; continuing")
+        try:
             removed = transform.sweep_spill_dir()
             if removed:
                 log.info("removed %d stale transform spill folders", removed)
@@ -317,6 +341,7 @@ class Worker:
                 self.reload()
                 self.rollups_tick()
                 self.take_requests()
+                self.take_structure_jobs()
                 self.telegram_housekeeping()
                 self.housekeeping()
                 self.email_subscriptions_tick()

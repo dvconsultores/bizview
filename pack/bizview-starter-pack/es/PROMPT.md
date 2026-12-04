@@ -95,6 +95,12 @@ e `incremental:` (`window_days`, `full_rebuild_cron`, `mode`). Un dataset con ve
   única. En un componente, `cross_filter: false` lo deja inerte e `ignore` lo mantiene con los
   totales. Si la etiqueta visible no es única, declara la dimensión con `{label, sql, key}`: se filtra
   por `key` y se muestra `sql`.
+- **Comparación dentro de las tablas (072)**: con una comparación activa, toda tabla (el diálogo
+  «Ver como tabla» y cada componente `table`) muestra por métrica el período, la comparación
+  (`Unidades (oct 2026)`), `Δ` y `Δ %`, con las filas de ambos períodos unidas, totales de cada
+  período y variación calculada con los totales. Un interruptor en la cabecera viene encendido y se
+  recuerda por usuario y reporte; `compare: false` en una vista `table` lo apaga solo ahí. En el
+  teléfono se elige una métrica y el resto se abre con un toque en la fila.
 - **Ver como tabla (064)**: cada tarjeta ofrece sus filas con búsqueda, orden, copia y CSV, y
   `?tabla=<id>` abre esa tabla. Está activo por defecto; `interactions: {data_table: false}` lo
   apaga y `data_table: false` lo oculta en un componente.

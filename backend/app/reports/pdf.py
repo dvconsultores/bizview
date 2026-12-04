@@ -18,7 +18,13 @@ from app.config import get_settings
 from app.i18n import M, current, localized, t, use_locale
 from app.reports.numbers import fmt, fmt_change, fmt_date
 from app.reports.palette import ReportPalette, resolve
-from app.reports.pdf_layout import DEFAULT_MARGINS, page_setup, pdf_document, render_layout
+from app.reports.pdf_layout import (
+    DEFAULT_MARGINS,
+    _with_comparison_columns,
+    page_setup,
+    pdf_document,
+    render_layout,
+)
 
 log = logging.getLogger("app.reports")
 
@@ -306,7 +312,7 @@ def render(definition: dict, payload: dict, *, organization: str, product: str,
                 story += [Paragraph(escape(view_title), st["h2"]),
                           _table([head, *rows], widths, pal, numeric_from=2)]
             elif view["type"] == "table":
-                cols = view["columns"]
+                cols = _with_comparison_columns(view["columns"], view)
                 dims = sum(1 for c in cols if c["kind"] == "dimension")
                 rows = [[localized(c, "label") or c["label"] for c in cols]] + [
                     [Paragraph(

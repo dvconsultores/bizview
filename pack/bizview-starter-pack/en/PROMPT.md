@@ -93,6 +93,12 @@ windowed dataset filters with `:window_start` and `:window_end` and declares bot
   single-selection click. On one component, `cross_filter: false` makes it inert and `ignore` keeps
   it on the company totals. If the display label is not unique, declare the dimension as `{label,
   sql, key}`: filter by `key`, show `sql`.
+- **Comparison inside tables (072)**: with a comparison on, every table (the «View as table»
+  dialog and every `table` component) shows per metric the current period, the comparison
+  (`Units (Oct 2026)`), `Δ` and `Δ %`, with the rows of both periods unioned, totals per period and
+  the variation computed from the totals. A header switch is on by default and remembered per user
+  and report; `compare: false` on a `table` view turns it off just there. On a phone one metric is
+  chosen and the rest opens with a row tap.
 - **View as table (064)**: every card offers its rows with search, sort, copy and CSV, and
   `?tabla=<id>` opens that table. It is on by default; `interactions: {data_table: false}` turns it
   off and `data_table: false` hides it on one component.

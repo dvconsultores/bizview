@@ -170,7 +170,8 @@ def clean(database):
         "report_cache, api_token, workspace_version, integration_control, share_link, "
         "email_delivery, email_send, email_subscription, image_cache, theme, "
         "direct_snapshot, project_limits, app_user, appearance_settings, "
-        "branding_logo_asset, branding_logo, voice_command, voice_usage, voice_settings "
+        "branding_logo_asset, branding_logo, voice_command, voice_usage, voice_settings, "
+        "source_structure_job "
         "RESTART IDENTITY CASCADE")
     sql("DELETE FROM dashboard")   # 046: the product ships no dashboard, so neither do tests
     # `theme` is truncated with the users that created themes, and the product's own five are what

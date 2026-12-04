@@ -115,8 +115,21 @@ def test_describe_failure_is_a_typed_error_without_the_host(su, monkeypatch):
 
     monkeypatch.setattr(describer, "describe", boom)
     r = su.get("/api/sources/ERP ventas/structure")
-    assert r.status_code == 502 and r.json()["error"]["code"] == "source_error"
+    assert r.status_code == 424 and r.json()["error"]["code"] == "source_error"
     assert "203.0.113.9" not in r.text
+
+
+def test_a_source_timeout_is_408_source_timeout(su, monkeypatch):
+    from app.engine.extract import ExtractError
+
+    create(su, PG)
+
+    def slow(*_a, **_kw):
+        raise ExtractError("la fuente no respondió: timed out")
+
+    monkeypatch.setattr(describer, "describe", slow)
+    r = su.get("/api/sources/ERP ventas/structure")
+    assert r.status_code == 408 and r.json()["error"]["code"] == "source_timeout"
 
 
 # --- notes and flags ----------------------------------------------------------------------
@@ -231,7 +244,7 @@ def test_running_a_sample_that_fails_keeps_the_line_without_secrets(su, faked_de
     sample = su.post("/api/sources/coinmarketcap/samples",
                      json={"name": "listados", "path": "v1/listings"}).json()
     r = su.post(f"/api/sources/coinmarketcap/samples/{sample['id']}/run")
-    assert r.status_code == 502 and r.json()["error"]["code"] == "source_error"
+    assert r.status_code == 424 and r.json()["error"]["code"] == "source_error"
     assert sql("SELECT last_error FROM source_sample_request")[0][0]
 
 

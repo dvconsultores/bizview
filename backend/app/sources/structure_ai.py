@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from bizview_cli.structure import (
@@ -29,7 +30,8 @@ from sqlalchemy.orm import Session
 
 from app.ai import AIError, get_provider, state
 from app.config import Settings
-from app.errors import ApiError
+from app.engine.extract import Cancelled
+from app.errors import ApiError, is_timeout_text
 from app.i18n import M
 from app.models import DataSource
 from app.sources import structure_scan
@@ -38,9 +40,15 @@ from app.sources.connectors import registry
 log = logging.getLogger("app.structure_ai")
 
 PROMPT_FILE = Path(__file__).parent.parent / "ai" / "prompts" / "structure_enrich.md"
-MAX_CHUNKS = 6
+#: 071: 30 worksheets are 30 tables of one schema; every one of them fits in one provider call
+#: only in theory. Batching keeps each answer short (and lets a run of many tabs finish at all).
+MAX_CHUNKS = 40
+SHEET_TABLES_PER_CHUNK = 8
 #: Characters of one chunk's scan: small enough that a model answers in one go.
 MAX_CHUNK_CHARS = 45_000
+#: The scan is mostly names; ~4 characters per token is the estimate used only to spot a single
+#: table that cannot fit at all, never to trim a normal run.
+CHARS_PER_TOKEN = 4
 
 _JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.M)
 
@@ -52,19 +60,31 @@ def prompt() -> str:
 # --- chunking -----------------------------------------------------------------------------
 
 
-def chunks(scan: dict) -> list[dict]:
-    """The scan cut per schema or per endpoint, so one model call never sees everything."""
+def chunks(scan: dict, *, ceiling: int | None = None) -> list[dict]:
+    """The scan cut into provider-sized pieces.
+
+    Feature 071: a Google Sheets scan is cut **by tab, in batches**, not by schema. All worksheets
+    share the schema `sheets`, so the old rule put 30 tables in one answer that came back
+    truncated (Step 0). Empty tabs never travel. `ceiling` is the run's token budget: only a
+    single tab that alone exceeds it is refused here, because that is the one case no batching can
+    fix.
+    """
     head = {key: scan.get(key) for key in ("source", "kind", "generated_at", "notes", "bi_ready")}
+    tables = [table for table in scan.get("tables") or []
+              if not table.get("empty") and table.get("columns")]
     pieces: list[dict] = []
-    if scan.get("tables"):
-        by_schema: dict[str, list] = {}
-        for table in scan["tables"]:
-            by_schema.setdefault(str(table.get("schema") or "public"), []).append(table)
-        for schema, tables in by_schema.items():
-            pieces.append({"scope": f"esquema {schema}",
-                           "tables": tables,
-                           "relations": [r for r in scan.get("relations") or []
-                                         if r["from"].startswith(f"{schema}.")]})
+    if tables:
+        if scan.get("kind") == "sheets":
+            pieces.extend(_sheet_pieces(scan, tables, head, ceiling))
+        else:
+            by_schema: dict[str, list] = {}
+            for table in tables:
+                by_schema.setdefault(str(table.get("schema") or "public"), []).append(table)
+            for schema, group in by_schema.items():
+                pieces.append({"scope": f"esquema {schema}",
+                               "tables": group,
+                               "relations": [r for r in scan.get("relations") or []
+                                             if r["from"].startswith(f"{schema}.")]})
     for endpoint in scan.get("endpoints") or []:
         if endpoint.get("error") or not endpoint.get("shape"):
             continue
@@ -77,15 +97,66 @@ def chunks(scan: dict) -> list[dict]:
     out: list[dict] = []
     for piece in pieces:
         body = json.dumps(piece, ensure_ascii=False)
-        if len(body) > MAX_CHUNK_CHARS:            # cut by table, never mid-object
-            for table in piece.get("tables") or []:
-                single = {**piece, "tables": [table]}
-                out.append({**head, **single})
-            if not piece.get("tables"):
-                out.append({**head, **piece})
+        if len(body) > MAX_CHUNK_CHARS and piece.get("tables"):   # cut by table, never mid-object
+            for table in piece["tables"]:
+                _guard_table(table, ceiling)
+                out.append({**head, **{**piece, "tables": [table]}})
         else:
+            for table in piece.get("tables") or []:
+                _guard_table(table, ceiling)
             out.append({**head, **piece})
     return out[:MAX_CHUNKS]
+
+
+def _sheet_pieces(scan: dict, tables: list[dict], head: dict,
+                  ceiling: int | None) -> list[dict]:
+    """One piece per batch of worksheets, bounded by count and by the answer it will produce."""
+    relations = scan.get("relations") or []
+    pieces: list[dict] = []
+    batch: list[dict] = []
+    for table in tables:
+        _guard_table(table, ceiling)
+        candidate = [*batch, table]
+        size = len(json.dumps({"tables": candidate}, ensure_ascii=False))
+        if batch and (len(candidate) > SHEET_TABLES_PER_CHUNK
+                      or size > MAX_CHUNK_CHARS * 2 // 3):
+            pieces.append(_sheet_piece(batch, relations, f"hojas: {names_of(batch)}"))
+            batch = [table]
+        else:
+            batch = candidate
+    if batch:
+        pieces.append(_sheet_piece(batch, relations, f"hojas: {names_of(batch)}"))
+    return pieces
+
+
+def names_of(tables: list[dict]) -> str:
+    names = [str(t.get("name")) for t in tables]
+    return ", ".join(names[:4]) + ("…" if len(names) > 4 else "")
+
+
+def _sheet_piece(tables: list[dict], relations: list[dict], scope: str) -> dict:
+    names = {str(t.get("name")) for t in tables}
+    return {"scope": scope, "tables": tables,
+            "relations": [r for r in relations if _relation_on(r, names)]}
+
+
+def _relation_on(relation: dict, names: set[str]) -> bool:
+    for side in (relation.get("from"), relation.get("to")):
+        head = str(side or "").split(".", 1)[0]
+        if head in names:
+            return True
+    return False
+
+
+def _guard_table(table: dict, ceiling: int | None) -> None:
+    """Only a single tab too big for the whole run is a ceiling failure (FR-5)."""
+    if not ceiling or ceiling <= 0:
+        return
+    size = len(json.dumps(table, ensure_ascii=False))
+    if size / CHARS_PER_TOKEN > ceiling:
+        raise ApiError(429, "ai_structure_ceiling", M("sourceStructure.ai_structure_ceiling"),
+                       extra={"ai": {"cap": ceiling, "action": None,
+                                     "table": str(table.get("name") or "")}})
 
 
 # --- the model call -----------------------------------------------------------------------
@@ -129,9 +200,11 @@ def _parse(text: str) -> dict:
 # --- enrich -------------------------------------------------------------------------------
 
 
-def enrich(scan: dict, settings: Settings) -> tuple[dict, dict]:
+def enrich(scan: dict, settings: Settings,
+           cancel: Callable[[], bool] | None = None) -> tuple[dict, dict]:
     """One call per chunk; returns the merged document and the usage of the run."""
     provider = get_provider(settings)
+    _check_cancel(cancel)
     doc: dict = {"source": scan["source"], "kind": scan["kind"],
                  "generated_at": scan["generated_at"],
                  "generator": {"mode": "ai", "model": settings.ai_model_effective,
@@ -140,7 +213,8 @@ def enrich(scan: dict, settings: Settings) -> tuple[dict, dict]:
                  "suggested_metrics": [], "dropped": []}
     usage = {"tokens": 0, "chunks": 0, "incomplete": []}
     seen_tables: set[str] = set()
-    for chunk in chunks(scan):
+    for chunk in chunks(scan, ceiling=settings.ai_structure_tokens):
+        _check_cancel(cancel)
         if usage["tokens"] >= settings.ai_structure_tokens:
             usage["incomplete"].append(str(chunk.get("scope")))
             continue
@@ -160,6 +234,11 @@ def enrich(scan: dict, settings: Settings) -> tuple[dict, dict]:
     if usage["incomplete"]:
         doc["generator"]["incomplete"] = usage["incomplete"]
     return doc, usage
+
+
+def _check_cancel(cancel: Callable[[], bool] | None) -> None:
+    if cancel is not None and cancel():
+        raise Cancelled()
 
 
 def _answer(chunk: dict, provider):
@@ -334,36 +413,55 @@ def _relation_ok(relation: dict, by_id: dict[str, set[str]]) -> bool:
 # --- the run ------------------------------------------------------------------------------
 
 
-def generate(db: Session, source: DataSource, app: Settings) -> dict:
-    """Scan → enrich → verify → save, returning the pack. Raises the typed error of a failed run."""
+def generate(db: Session, source: DataSource, app: Settings, *,
+             cancel: Callable[[], bool] | None = None) -> dict:
+    """Scan → enrich → verify → save, returning the pack. Raises the typed error of a failed run.
+
+    Feature 071: a handled failure is never a `502`/`504` — those statuses are what gateways
+    rewrite. The caller (the job worker) stores the same envelope for the card.
+    """
     if source.kind == registry.SOAP:
         raise ApiError(422, "validation", M("sourceStructure.ai_unsupported"),
                        fields={"kind": "unsupported"})
     if app.ai_structure_tokens <= 0:
         raise ApiError(429, "ai_structure_ceiling", M("sourceStructure.ai_ceiling"),
                        extra={"ai": {"cap": app.ai_structure_tokens}})
-    scan = structure_scan.scan(db, source, app)
+    _check_cancel(cancel)
+    scan = structure_scan.scan(db, source, app, cancel=cancel)
+    _check_cancel(cancel)
     try:
-        doc, usage = enrich(scan, app)
+        doc, usage = enrich(scan, app, cancel=cancel)
     except AIError as e:
         log.warning("structure generation failed: %s (%s)", e.code, e.detail or "-")
         state.record_error(e.code, e.detail, app.ai_model_effective)
-        raise ApiError(502, f"ai_{e.code}", M(f"ai.error.{e.code}"),
-                       extra={"ai": {"code": e.code, "action": e.action}}) from None
+        if _is_timeout(e):
+            raise ApiError(408, "ai_timeout", M("sourceStructure.ai_timeout"),
+                           extra={"ai": {"code": "timeout", "action": "retry",
+                                         "detail": e.detail or ""}}) from None
+        raise ApiError(424, f"ai_{e.code}", M(f"ai.error.{e.code}"),
+                       extra={"ai": {"code": e.code, "action": e.action,
+                                     "detail": e.detail or ""}}) from None
     state.record_ok(doc["generator"].get("model"))
     verified = verify(doc, scan)
     if not verified["tables"]:
         # Nothing survived the check: an empty pack would look like "this source has nothing".
-        raise ApiError(502, "ai_provider_error", M("sourceStructure.ai_empty"),
-                       extra={"ai": {"code": "provider_error", "action": None,
+        raise ApiError(424, "ai_provider_error", M("sourceStructure.ai_empty"),
+                       extra={"ai": {"code": "provider_error", "action": "retry",
+                                     "empty": True,
                                      "dropped": verified.get("dropped", [])[:20]}})
     verified["notes"] = _merge_notes(source.notes, str(doc.get("notes") or ""))
     problems = validate_enriched(verified)
     if problems:
         log.warning("generated pack invalid: %s", "; ".join(problems[:5]))
-        raise ApiError(502, "ai_provider_error", M("sourceStructure.ai_invalid"),
-                       extra={"ai": {"code": "provider_error", "action": None,
+        raise ApiError(424, "ai_provider_error", M("sourceStructure.ai_invalid"),
+                       extra={"ai": {"code": "provider_error", "action": "retry",
+                                     "invalid": True,
                                      "problems": problems[:20]}}) from None
     source.structure_pack_prev = dict(source.structure_pack or {})
     source.structure_pack = verified
     return {"pack": verified, "usage": usage, "markdown": enriched_markdown(verified)}
+
+
+def _is_timeout(error: AIError) -> bool:
+    """A provider timeout is a product `ai_timeout`, not the generic provider-down answer."""
+    return error.code == "provider_down" and is_timeout_text(error.detail)

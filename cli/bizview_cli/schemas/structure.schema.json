@@ -15,7 +15,7 @@
     },
     "kind": {
       "description": "Tipo de la fuente.",
-      "enum": ["postgresql", "rest", "supabase", "soap"]
+      "enum": ["postgresql", "mysql", "mssql", "sqlite", "bigquery", "sheets", "rest", "supabase", "soap"]
     },
     "generated_at": {
       "description": "Cuándo se produjo este paquete (ISO 8601, UTC).",

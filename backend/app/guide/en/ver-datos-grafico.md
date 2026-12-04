@@ -30,6 +30,12 @@ new permissions.
    not just the page.
 8. In a maximized card the **Chart | Table** switch moves between the drawing and the data.
 
+With a comparison on, the table also shows the **previous period** for every metric: the header
+says what it compares with (`Units (Oct 2026)`), the difference `Δ` and the variation `Δ %`, and the
+rows are the union of both periods — a product sold only in October appears with `0` and `−100 %`.
+A switch in the header, **Compare with previous period**, turns it off and is remembered for your
+account. On a phone you pick one metric and `Δ` plus the shares open with a row tap.
+
 ## Options
 
 - `?tabla=<card id>` opens the table directly and can be shared.

@@ -39,3 +39,21 @@ Gráfico | Tabla
 Chart | Table
 participación
 share
+# 071: labels of the source connection form (served by the backend, not the frontend catalogue).
+Fila de encabezados
+Filas para inferir tipos
+Peticiones simultáneas
+Tiempo máximo
+Header row
+Rows used to infer types
+Concurrent requests
+Timeout
+# 069: a value explained in the voice guide, not a screen label.
+1,5 segundos de silencio
+1.5 seconds of silence
+# 072: the table comparison switch is built from the active comparison's label.
+período anterior
+Comparar con período anterior
+año anterior
+previous period
+Compare with previous period

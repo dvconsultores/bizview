@@ -14,6 +14,7 @@ The scan is what the AI sees and what every name in the AI's answer is checked a
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from bizview_cli.structure import suggest
@@ -37,7 +38,8 @@ MAX_ENUM_VALUES = 5
 DATE_NAME = re.compile(r"(date|time|updated|created|at|fecha|hora)", re.I)
 
 
-def scan(db: Session, source: DataSource, app: Settings, *, run_samples: bool = True) -> dict:
+def scan(db: Session, source: DataSource, app: Settings, *, run_samples: bool = True,
+         cancel: Callable[[], bool] | None = None) -> dict:
     """The source as the AI may see it: names, types, shapes and formats."""
     out: dict = {"source": source.name, "kind": source.kind,
                  "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -46,6 +48,7 @@ def scan(db: Session, source: DataSource, app: Settings, *, run_samples: bool = 
                  "truncated": False, "tables": [], "endpoints": [], "relations": [],
                  "operations": [], "openapi": None}
     secrets = _secrets(source)
+    _check_cancel(cancel)
     if registry.is_sql(source.kind):
         structure = describer.describe(source.kind, source.settings, secrets, app,
                                        date_ranges=True, name=source.name)
@@ -63,16 +66,25 @@ def scan(db: Session, source: DataSource, app: Settings, *, run_samples: bool = 
         return out
 
     if registry.capabilities(source.kind).tables:      # Google Sheets: a worksheet is a table
-        structure = describer.describe(source.kind, source.settings, secrets, app)
+        module = registry.module(source.kind)
+        # 071: the scan is the slow half of a 30-tab sheet; it must be able to stop between tabs.
+        structure = module.describe(source.settings, secrets, app, cancel=cancel)
         out["tables"] = structure.get("tables") or []
         out["truncated"] = bool(structure.get("truncated"))
         return out
 
     settings, http_secrets = sample_service.rest_of(source, secrets)
     out["endpoints"] = _endpoints(db, source, settings, http_secrets, app,
-                                  run_samples=run_samples)
+                                  run_samples=run_samples, cancel=cancel)
     out["openapi"] = _openapi(settings, http_secrets, app)
     return out
+
+
+def _check_cancel(cancel: Callable[[], bool] | None) -> None:
+    if cancel is not None and cancel():
+        from app.engine.extract import Cancelled
+
+        raise Cancelled()
 
 
 def _secrets(source: DataSource) -> dict:
@@ -103,7 +115,7 @@ def _foreign_key_relations(tables: list[dict]) -> list[dict]:
 
 
 def _endpoints(db: Session, source: DataSource, settings: dict, secrets: dict, app: Settings,
-               *, run_samples: bool) -> list[dict]:
+               *, run_samples: bool, cancel: Callable[[], bool] | None = None) -> list[dict]:
     """One entry per endpoint worth describing: the test path and every saved sample."""
     seen: dict[str, dict] = {}
     test_path = str(settings.get("test_path") or "").strip()
@@ -117,6 +129,7 @@ def _endpoints(db: Session, source: DataSource, settings: dict, secrets: dict, a
         candidates.append({"path": sample.path, "params": sample.params or {},
                            "name": sample.name})
     for item in candidates:
+        _check_cancel(cancel)
         if item["path"] in seen:
             continue
         entry = {"path": item["path"], "params": item["params"], "name": item["name"],

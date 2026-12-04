@@ -133,4 +133,4 @@ def test_describe_rest_shape(rest_source):
     assert "Secreto" not in r.text
     assert rest_source.requests[0]["path"] == "/v1/customers"
     assert c.get("/api/sources/API/describe",
-                 params={"path": "http://evil.test/x"}).status_code == 502
+                 params={"path": "http://evil.test/x"}).status_code == 424

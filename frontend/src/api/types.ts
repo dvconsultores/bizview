@@ -401,6 +401,12 @@ export interface Change {
   new: boolean;
 }
 
+/** Feature 072: the comparison a table payload can be labelled with. */
+export interface ReportComparison {
+  mode: CompareMode;
+  previous: Range;
+}
+
 export interface KpiItem {
   metric: string;
   label: string;
@@ -468,6 +474,11 @@ interface DerivedViewFacts {
   error?: RenderErrorCard;
   /** Feature 038: the period has no data; the tile says «Sin datos» instead of failing. */
   empty?: RenderErrorCard;
+  /** Feature 072: the report compares and this view may show it; keeps the switch visible when the
+   * reader turned it off. */
+  comparison_available?: ReportComparison;
+  /** Feature 072: present when the payload really carries the comparison columns. */
+  comparison?: ReportComparison;
 }
 
 export type ReportView =
@@ -498,6 +509,10 @@ export type ReportView =
         secondary_share?: number | null;
         previous: number | null;
         change: Change | null;
+        /** Feature 072: the comparison figures of each metric, keyed by metric id. */
+        previous_by_metric?: Record<string, number | null>;
+        previous_secondary?: number | null;
+        secondary_change?: Change | null;
       }[];
       /** Feature 067: the engine's safety cap cut the list, or an in-memory payload still carries
        * its old `limit` cut; the dialog normally shows the complete, paged selection. */
@@ -563,6 +578,9 @@ export interface ReportTablePayload {
     subtotal?: Record<string, number | null>;
     /** Feature 067: the safety cap (50 000 rows) was reached; the web says so. */
     truncated?: boolean;
+    /** Feature 072: the comparison columns and their period label. */
+    comparison_available?: ReportComparison;
+    comparison?: ReportComparison;
     row_count: number;
     page: number;
     size: number;
@@ -1746,6 +1764,8 @@ export interface StructureColumn {
   nullable: boolean;
   personal?: boolean;
   range?: { min: string | null; max: string | null };
+  /** Feature 071: a structure hint such as `parece_monto`; never a cell value. */
+  hint?: string;
 }
 export interface StructureTable {
   schema?: string;
@@ -1755,6 +1775,10 @@ export interface StructureTable {
   primary_key?: string[];
   foreign_keys?: { column: string; references: string }[];
   columns: StructureColumn[];
+  /** Feature 071: notes the scan found for this tab (header problems, empty, unreadable). */
+  notes?: string[];
+  empty?: boolean;
+  error?: string | null;
 }
 export interface StructureSamplePayload {
   name: string;
@@ -1812,6 +1836,8 @@ export interface StructureField {
   path?: string;
   type: string;
   semantic?: string;
+  /** Feature 071: `parece_monto` and similar structural hints; never a value. */
+  hint?: string;
   unit?: string | null;
   units?: "iso8601" | "epoch_s" | "epoch_ms" | null;
   nullable?: boolean | null;
@@ -1878,6 +1904,44 @@ export interface GenerateResult {
   usage: { tokens: number; chunks: number; incomplete: string[] };
   markdown: string;
   previous: GeneratedPack | null;
+}
+
+/** Feature 071: the durable generation job the tab polls. */
+export type GenerationStatus = "queued" | "running" | "done" | "failed";
+
+export interface GenerationJob {
+  job: number;
+  status: GenerationStatus;
+}
+
+export interface GenerationError {
+  code: string;
+  message: string;
+  key?: string;
+  params?: Record<string, unknown>;
+  fields?: Record<string, string>;
+  ai?: {
+    code?: string;
+    action?: "admin_ai" | "retry" | null;
+    dropped?: string[];
+    problems?: string[];
+    empty?: boolean;
+    invalid?: boolean;
+    cap?: number;
+    detail?: string;
+    table?: string;
+  };
+}
+
+export interface GenerationState {
+  id: number;
+  status: GenerationStatus;
+  created_at?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  cancel_requested?: boolean;
+  result?: GenerateResult;
+  error?: GenerationError;
 }
 export interface SampleRequest {
   id: number;

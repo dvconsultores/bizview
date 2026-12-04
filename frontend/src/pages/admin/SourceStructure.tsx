@@ -2,10 +2,11 @@ import {
   AlertTriangle, ChevronRight, Download, Plus, RefreshCw, Sparkles, Trash2, X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import { sourcesApi } from "../../api/sources";
 import type {
-  DataSource, GeneratedPack, GeneratedTable, SampleRequest, StructureState,
+  DataSource, GeneratedPack, GeneratedTable, GenerationState, SampleRequest, StructureState,
 } from "../../api/types";
 import { Alert } from "../../components/Alert";
 import { Badge } from "../../components/Badge";
@@ -54,8 +55,8 @@ function FieldTable({ table }: { table: GeneratedTable }) {
   const t = useT();
   const T = t.admin.sourceStructure;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[32rem] text-left text-sm">
+    <div className="w-full">
+      <table className="w-full table-fixed text-left text-sm">
         <thead className="text-xs uppercase tracking-wide text-ink-soft">
           <tr>
             <th className="py-1 pr-3 font-semibold">{T.column}</th>
@@ -75,6 +76,7 @@ function FieldTable({ table }: { table: GeneratedTable }) {
               </td>
               <td className="break-words py-2 pr-3 text-ink-muted">
                 {field.type}
+                {field.hint ? ` · ${field.hint}` : ""}
                 {field.unit ? ` · ${field.unit}` : ""}
                 {field.units ? ` · ${field.units}` : ""}
               </td>
@@ -206,7 +208,7 @@ function GeneratedView({ pack, query }: { pack: GeneratedPack; query: string }) 
           <ul className="flex flex-wrap gap-1.5">
             {pack.dropped.map((item) => (
               <li key={item}
-                  className="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
+                  className="max-w-full break-all rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
                 {item}
               </li>
             ))}
@@ -254,7 +256,9 @@ function ScanView({ state, query, onChanged, onError }:
                     <span className="min-w-0 flex-1 break-words font-medium text-ink">
                       {table.name}
                     </span>
-                    <span className="ml-2 flex shrink-0 items-center gap-1.5">
+                    <span className="ml-2 flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                      {table.empty ? <Badge tone="gray">{T.emptyTab}</Badge> : null}
+                      {table.error ? <Badge tone="amber">{T.unreadableTab}</Badge> : null}
                       {table.estimated_rows != null ? (
                         <span className="text-xs text-ink-muted">
                           {T.rows(table.estimated_rows)}
@@ -265,8 +269,17 @@ function ScanView({ state, query, onChanged, onError }:
                       </span>
                     </span>
                   </summary>
-                  <div className="overflow-x-auto px-3 pb-3">
-                    <table className="w-full min-w-[34rem] text-left text-sm">
+                  <div className="min-w-0 px-3 pb-3">
+                    {table.notes?.length ? (
+                      <div className="mb-2 break-words rounded-card bg-warning-soft p-2 text-xs text-warning-deep">
+                        <p className="font-semibold">{T.tabNotes}</p>
+                        <ul className="list-disc space-y-0.5 pl-4">
+                          {table.notes.map((note) => <li key={note}>{note}</li>)}
+                        </ul>
+                      </div>
+                    ) : null}
+                    {table.columns.length ? (
+                    <table className="w-full table-fixed text-left text-sm">
                       <thead className="text-xs uppercase tracking-wide text-ink-soft">
                         <tr>
                           <th className="py-1 pr-3 font-semibold">{T.column}</th>
@@ -282,7 +295,12 @@ function ScanView({ state, query, onChanged, onError }:
                             <td className="break-words py-2 pr-3 font-medium text-ink">
                               {column.name}
                             </td>
-                            <td className="break-words py-2 pr-3 text-ink-muted">{column.type}</td>
+                            <td className="break-words py-2 pr-3 text-ink-muted">
+                              {column.type}
+                              {column.hint
+                                ? ` · ${column.hint === "parece_monto" ? T.amountHint : column.hint}`
+                                : ""}
+                            </td>
                             <td className="py-2 pr-3 text-ink-muted">
                               {column.nullable ? T.nullable : "—"}
                             </td>
@@ -319,6 +337,7 @@ function ScanView({ state, query, onChanged, onError }:
                         ))}
                       </tbody>
                     </table>
+                    ) : <p className="text-sm text-ink-soft">{T.emptyTab}</p>}
                   </div>
                 </details>
               </li>
@@ -459,6 +478,107 @@ function RestSamples({ sourceName, samples, onChanged, onError }:
   );
 }
 
+function FailureList({ title, items, collapsed = false }:
+  { title: string; items: string[]; collapsed?: boolean }) {
+  const list = (
+    <ul className="mt-1 max-h-52 list-disc space-y-1 overflow-y-auto break-words pl-5 text-xs">
+      {items.map((item, index) => (
+        <li key={`${index}-${item}`} className="break-all">{item}</li>
+      ))}
+    </ul>
+  );
+  if (!collapsed) {
+    return (
+      <div className="mt-2 min-w-0">
+        <p className="text-xs font-semibold">{title}</p>
+        {list}
+      </div>
+    );
+  }
+  return (
+    <details className="mt-2 min-w-0">
+      <summary className="cursor-pointer break-words text-xs font-semibold">{title}</summary>
+      {list}
+    </details>
+  );
+}
+
+/**
+ * Feature 071: every handled failure gets a sentence and an action. The provider's own message
+ * (when it exists) is kept under a collapsible detail; the generic «Ocurrió un error inesperado.»
+ * is not used here.
+ */
+function GenerationFailure({ error, sourceId, onRetry }:
+  { error: ApiError; sourceId: number; onRetry: () => void }) {
+  const t = useT();
+  const T = t.admin.sourceStructure;
+  const ai = (error.details?.ai ?? {}) as {
+    dropped?: string[]; problems?: string[]; empty?: boolean; invalid?: boolean;
+    cap?: number; detail?: string; action?: string | null; code?: string;
+  };
+  const retry = <Button variant="secondary" onClick={onRetry}>{T.abortRetry}</Button>;
+  let message = error.message;
+  let extra: ReactNode = null;
+  let action: ReactNode = retry;
+  const link = (href: string, text: string) => (
+    <a className="inline-flex min-h-tap items-center font-semibold text-accent underline" href={href}>
+      {text}
+    </a>
+  );
+
+  if (error.code === "ai_not_configured") {
+    message = T.errAiOff;
+    action = <div className="flex flex-wrap gap-3">{link("/admin/ia", T.goAiSettings)}{retry}</div>;
+  } else if (error.code === "ai_structure_ceiling") {
+    if ((ai.cap ?? 0) <= 0) {
+      message = T.ceilingOff;
+    } else {
+      message = T.errCeiling(ai.cap ?? 0);
+      extra = <p className="mt-1 break-words text-xs">{T.errCeilingHelp}</p>;
+    }
+  } else if (error.code === "ai_timeout") {
+    message = T.errAiTimeout;
+  } else if (error.code === "source_timeout") {
+    message = T.errSourceTimeout;
+    action = <div className="flex flex-wrap gap-3">
+      {link(`/admin/fuentes/${sourceId}?tab=conexion`, T.goConnection)}{retry}
+    </div>;
+  } else if (error.code === "source_error") {
+    message = T.errSource(error.message);
+    action = <div className="flex flex-wrap gap-3">
+      {link(`/admin/fuentes/${sourceId}?tab=conexion`, T.goConnection)}{retry}
+    </div>;
+  } else if (error.code === "ai_provider_error") {
+    if (ai.empty) {
+      message = T.errAiEmpty;
+      if (ai.dropped?.length) {
+        extra = <FailureList title={T.errDroppedTitle} items={ai.dropped} />;
+      }
+    } else if (ai.invalid || ai.problems?.length) {
+      message = T.errAiInvalid;
+      if (ai.problems?.length) {
+        extra = <FailureList title={T.errProblemsTitle} items={ai.problems} collapsed />;
+      }
+    } else {
+      message = ai.detail ? T.errAiProvider(ai.detail) : error.message;
+    }
+  } else if (error.code.startsWith("ai_")) {
+    if (ai.detail) {
+      extra = <FailureList title={T.errProviderDetail} items={[ai.detail]} collapsed />;
+    }
+    if (ai.action === "admin_ai") {
+      action = <div className="flex flex-wrap gap-3">{link("/admin/ia", T.goAiSettings)}{retry}</div>;
+    }
+  }
+
+  return (
+    <Alert tone="error" action={action}>
+      <p className="break-words">{message}</p>
+      {extra}
+    </Alert>
+  );
+}
+
 const STAGES = ["scan", "ai", "verify"] as const;
 
 export function SourceStructure({ source }: { source: DataSource }) {
@@ -470,13 +590,17 @@ export function SourceStructure({ source }: { source: DataSource }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState<"scan" | "ai" | "verify" | null>(null);
-  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [generationError, setGenerationError] = useState<ApiError | null>(null);
   const [diff, setDiff] = useState<ReturnType<typeof diffPacks> | null>(null);
   const [samples, setSamples] = useState<SampleRequest[]>([]);
   const [notes, setNotes] = useState("");
   const [query, setQuery] = useState("");
   const [savingNotes, setSavingNotes] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  const jobRef = useRef<number | null>(null);
+  const pollRef = useRef<number | null>(null);
+  const stageRef = useRef<number | null>(null);
+  const cancelledRef = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -497,32 +621,118 @@ export function SourceStructure({ source }: { source: DataSource }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  /** The job's error body is the same envelope the old route answered; make it an `ApiError`. */
+  const jobError = (error?: Record<string, unknown>): ApiError => {
+    const body = (error ?? {}) as Record<string, unknown>;
+    return new ApiError(
+      424,
+      String(body.code ?? "error"),
+      String(body.message ?? t.common.unexpected),
+      (body.fields as Record<string, string> | undefined) ?? {},
+      undefined,
+      body,
+    );
+  };
+
+  const stopTimers = () => {
+    if (pollRef.current != null) window.clearTimeout(pollRef.current);
+    if (stageRef.current != null) window.clearInterval(stageRef.current);
+    pollRef.current = null;
+    stageRef.current = null;
+  };
+
+  const finishFailure = (err: ApiError) => {
+    stopTimers();
+    setGenerating(null);
+    setGenerationError(err);
+  };
+
+  const finishSuccess = async (result: NonNullable<GenerationState["result"]>) => {
+    stopTimers();
+    setGenerating(null);
+    setDiff(diffPacks(result.previous, result.pack));
+    await load();
+    toast(T.generatedOk);
+  };
+
+  const poll = async (job: number) => {
+    try {
+      const state = await sourcesApi.generationStatus(source.name, job);
+      if (cancelledRef.current) {
+        stopTimers();
+        setGenerating(null);
+        return;
+      }
+      if (state.status === "done" && state.result) {
+        await finishSuccess(state.result);
+        return;
+      }
+      if (state.status === "failed") {
+        finishFailure(jobError(state.error as unknown as Record<string, unknown>));
+        return;
+      }
+      pollRef.current = window.setTimeout(() => void poll(job), 2_000);
+    } catch (err) {
+      finishFailure(err instanceof ApiError ? err : new ApiError(0, "network", t.errors.network));
+    }
+  };
+
   const generate = async () => {
     setGenerationError(null);
     setDiff(null);
     setGenerating("scan");
-    const controller = new AbortController();
-    abort.current = controller;
-    // One request runs the whole pipeline; these stages are what the server does, shown as progress.
+    cancelledRef.current = false;
+    stopTimers();
+    // The server owns the run; these stages are shown as progress while the job is polled.
     let step = 0;
-    const tick = window.setInterval(() => {
+    stageRef.current = window.setInterval(() => {
       step = Math.min(step + 1, STAGES.length - 1);
       setGenerating(STAGES[step]);
     }, 2_500);
+    const controller = new AbortController();
+    abort.current = controller;
     try {
-      const result = await sourcesApi.generate(source.name, controller.signal);
-      setDiff(diffPacks(result.previous, result.pack));
-      await load();
-      toast(T.generatedOk);
+      const queued = await sourcesApi.generate(source.name, controller.signal);
+      jobRef.current = queued.job;
+      if (cancelledRef.current) {
+        // The cancel button was pressed while the request was in flight: stop the job it created.
+        await sourcesApi.cancelGeneration(source.name, queued.job).catch(() => undefined);
+        stopTimers();
+        setGenerating(null);
+        return;
+      }
+      if (queued.status === "done" || queued.status === "failed") {
+        await poll(queued.job);
+        return;
+      }
+      await poll(queued.job);
     } catch (err) {
-      setGenerationError(controller.signal.aborted ? T.cancelled
-        : err instanceof ApiError ? err.message : t.common.unexpected);
+      if (controller.signal.aborted) {
+        stopTimers();
+        setGenerating(null);
+        return;
+      }
+      finishFailure(err instanceof ApiError ? err : new ApiError(0, "network", t.errors.network));
     } finally {
-      window.clearInterval(tick);
-      setGenerating(null);
       abort.current = null;
     }
   };
+
+  const cancel = async () => {
+    cancelledRef.current = true;
+    stopTimers();
+    setGenerating(null);
+    setGenerationError(null);
+    toast(T.cancelled);
+    if (jobRef.current != null) {
+      await sourcesApi.cancelGeneration(source.name, jobRef.current).catch(() => undefined);
+    }
+  };
+
+  useEffect(() => () => {
+    stopTimers();
+    abort.current?.abort();
+  }, []);
 
   const saveNotes = async () => {
     setSavingNotes(true);
@@ -599,12 +809,15 @@ export function SourceStructure({ source }: { source: DataSource }) {
                    style={{ width: `${(STAGES.indexOf(generating) + 1) * 33}%` }} />
             </div>
             <Button variant="ghost" size="sm" icon={<X className="h-4 w-4" aria-hidden />}
-                    onClick={() => abort.current?.abort()}>
+                    onClick={() => void cancel()}>
               {T.cancel}
             </Button>
           </div>
         ) : null}
-        {generationError ? <Alert tone="error">{generationError}</Alert> : null}
+        {generationError ? (
+          <GenerationFailure error={generationError} sourceId={source.id}
+                             onRetry={() => void generate()} />
+        ) : null}
         {diff ? (
           <div className="space-y-1 rounded-card bg-surface-2 p-3 text-sm" data-diff>
             <p className="font-semibold text-ink">{T.diffTitle}</p>
@@ -668,9 +881,10 @@ export function SourceStructure({ source }: { source: DataSource }) {
               <EmptyState title={T.soapEmpty}>{T.soapEmpty}</EmptyState>
             )}
           </section>
-        ) : state?.scan?.structure.kind === "postgresql" ? (
+        ) : state?.scan && (state.scan.structure.tables?.length ?? 0) > 0 ? (
           <>
             <Alert tone="info">{T.scanOnly}</Alert>
+            {/* 071: a Sheets scan shows its tabs and their notes before the first generation. */}
             <ScanView state={state} query={query} onChanged={() => void load()}
                       onError={setActionError} />
           </>

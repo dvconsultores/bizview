@@ -21,7 +21,9 @@ VIEW_IDS = ("resumen", "diaria", "producto")
 def _named(definition: dict) -> dict:
     """The view ids the layout binds to, declared by the schema (`id` is optional)."""
     for view, vid in zip(definition["views"], VIEW_IDS, strict=False):
-        view.setdefault("id", vid)
+        # The fixture report already names its views; this test binds them by the ids its layout
+        # uses, so the three blocks resolve to the same three payload views (R7's indirection).
+        view["id"] = vid
     return definition
 
 

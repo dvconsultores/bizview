@@ -1,5 +1,6 @@
 import type { ReportView } from "../api/types";
 import { t } from "../i18n/live";
+import { comparisonRangeLabel } from "./comparison";
 import { localized } from "./labels";
 
 export type CsvValue = string | number | boolean | Date | null | undefined;
@@ -128,6 +129,29 @@ export function viewCsvTable(view: ReportView): CsvTable | null {
   // Feature 038: a view that failed (or has no data) has nothing to export.
   if (view.error || view.empty) return null;
   if (view.type === "table") {
+    // Feature 072: the comparison columns travel with the export, labelled with their period.
+    const comparison = view.comparison;
+    if (comparison) {
+      const label = comparisonRangeLabel(comparison.previous);
+      const columns: CsvColumn[] = [];
+      for (const column of view.columns) {
+        columns.push({ id: column.id, label: localized(column, "label") });
+        if (column.kind === "metric") {
+          columns.push({ id: `__previous_${column.id}`,
+                         label: t.reportParams.dataTable.previousMetric(
+                           localized(column, "label"), label) });
+          columns.push({ id: `__difference_${column.id}`,
+                         label: t.reportParams.dataTable.differenceColumn });
+          columns.push({ id: `__variation_${column.id}`,
+                         label: t.reportParams.dataTable.variationColumn });
+        }
+      }
+      return {
+        title: localized(view, "title") ?? t.reportParams.detailTitle,
+        columns,
+        rows: view.rows,
+      };
+    }
     return {
       title: localized(view, "title") ?? t.reportParams.detailTitle,
       columns: view.columns.map((column) => ({ id: column.id, label: localized(column, "label") })),

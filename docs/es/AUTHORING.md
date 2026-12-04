@@ -431,6 +431,39 @@ layout:
          top_n: 10, negatives: hide}
 ```
 
+## Comparar una tabla con el período anterior (feature 072)
+
+Cuando la comparación del reporte es distinta de `none`, toda tabla muestra el período de
+comparación: el diálogo **Ver como tabla** de cualquier tarjeta y cada componente `table`. Los
+gráficos conservan su geometría. Por cada métrica la tabla muestra, en este orden, el valor del
+período, el valor de la comparación (cabecera con su mes o rango, p. ej. `Unidades (oct 2026)`) la
+diferencia `Δ` y la variación `Δ %`; las columnas de participación de la feature 067 se mantienen y
+se calculan solo con el período actual. La variación es verde cuando va en el sentido bueno y roja
+cuando no (`better: lower` se respeta), siempre con una flecha; una métrica sin valor anterior dice
+**Nuevo** y ambas en cero dicen `—`.
+
+Las filas son la **unión completa** de ambos períodos: un producto vendido solo antes del período
+aparece con el valor actual `0` y `−100 %`. Todos los filtros, parámetros y cross-filtros activos se
+aplican igual a los dos períodos; la comparación solo desplaza las fechas. Hay totales del período,
+de la comparación y `Δ`, y la variación de los totales se calcula con los totales, nunca sumando
+porcentajes de filas; una métrica no aditiva (`formula`, un conteo distinto) se recalcula sobre toda
+la selección en cada período. Toda columna nueva ordena, el límite se aplica después de la unión y
+la leyenda dice `Mostrando N de M filas` cuando recorta.
+
+Un interruptor en la cabecera de la tabla, **Comparar con período anterior** / **Comparar con año
+anterior**, viene encendido por defecto, se oculta cuando el reporte no compara y se recuerda por
+usuario y reporte. Una vista puede apagarlo:
+
+```yaml
+views:
+  - {id: detalle, type: table, dimensions: [producto], metrics: [unidades, monto], compare: false}
+```
+
+Por debajo de 640 px la primera columna queda fija, un control segmentado elige una métrica, la
+tabla muestra el período, la comparación y `Δ %` de esa métrica, y `Δ` más las participaciones se
+abren con un toque en la fila. El CSV lleva las columnas de comparación con el período en la
+cabecera; la tabla del PDF conserva período, comparación y `Δ %` (y `Δ` si el ancho lo permite).
+
 ## Comparar con otro periodo (feature 065)
 
 `compare.allowed` y `compare.default` aceptan `none`, `previous_period`, `previous_year`,

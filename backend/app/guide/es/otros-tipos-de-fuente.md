@@ -35,8 +35,24 @@ Solo el **Superusuario**.
 - **Estructura**: muestra las tablas, las columnas y sus tipos; se guarda en un paquete que la IA
   de fuera lee para escribir la integración.
 - En Sheets, cada pestaña es una tabla y la primera fila son los encabezados.
+
 - En BigQuery, la consulta se ejecuta primero en seco: si leería más bytes que el tope, no se
   ejecuta y el run dice cuánto habría leído.
+
+### Hojas con varias filas de encabezado
+
+Si la hoja tiene títulos, subtítulos o celdas combinadas antes de la fila de nombres, cambia
+**Fila de encabezados** en la conexión y vuelve a mirar **Estructura** antes de generar. El escaneo
+lee solo la fila de encabezados y las **Filas para inferir tipos** de cada pestaña, respeta
+**Peticiones simultáneas** y aplica **Tiempo máximo** a cada pestaña: una pestaña lenta o rota se
+lista con su error y no detiene las demás.
+
+Los encabezados vacíos o repetidos no son un error: se nombran `columna_1`, `nombre` y `nombre_2`,
+y la pestaña muestra la nota «Encabezados vacíos o repetidos en la fila N» para que corrijas la
+hoja. Las pestañas vacías se listan como vacías y no se envían a la IA. Una columna con importes
+escritos como texto («$470,75», «Bs.S5.000,00») se marca `text` con la pista `parece_monto`; los
+valores de las celdas nunca salen de la instalación.
+
 
 ## Problemas frecuentes
 

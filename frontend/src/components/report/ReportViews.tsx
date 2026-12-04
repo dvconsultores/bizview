@@ -29,6 +29,9 @@ interface CardProps {
   onViewAsTable?: (id: string, options?: TableOpenOptions) => void;
   /** Feature 056b: this card is the one the dialog draws. */
   maximized?: boolean;
+  /** Feature 072: the report page's persisted table comparison switch. */
+  tableCompare?: boolean;
+  onTableCompareChange?: (enabled: boolean) => void;
 }
 
 /** Feature 063: a default card keeps its own dimension while it is cross-filtered.
@@ -52,7 +55,8 @@ export function sourceView(view: ReportView, data: ReportData, crossFilter?: Cro
 
 /** One payload view as a card; `id` is what the full-screen dialog needs to find it again. */
 function ViewCard({ index, view, card }: { index: number; view: ReportView; card: CardProps }) {
-  const { data, def, kpiSize = "normal", csvBase, crossFilter, onMaximize, onViewAsTable, maximized } = card;
+  const { data, def, kpiSize = "normal", csvBase, crossFilter, onMaximize, onViewAsTable, maximized,
+    tableCompare, onTableCompareChange } = card;
   const shown = sourceView(view, data, crossFilter);
   const compared = !!data.selection.previous;
   const id = `${VIEW_CARD_PREFIX}${index}`;
@@ -86,12 +90,14 @@ function ViewCard({ index, view, card }: { index: number; view: ReportView; card
     <DataTable view={shown} currency={def.currency}
                csvFileBase={kpiSize === "normal" ? csvBase : undefined}
                onMaximize={maximize} onViewAsTable={table} maximized={maximized}
-               crossFilter={scoped} />
+               crossFilter={scoped} tableCompare={tableCompare}
+               onTableCompareChange={onTableCompareChange}
+               metricBetter={(id) => def.metrics[id]?.better ?? "higher"} />
   );
 }
 
 /** The views of a report payload, shared by the report screen, the TV layout and the preview. */
-export function ReportViews({ data, def, kpiSize = "normal", csvBase, params, crossFilter, onMaximize, onViewAsTable }: CardProps) {
+export function ReportViews({ data, def, kpiSize = "normal", csvBase, params, crossFilter, onMaximize, onViewAsTable, tableCompare, onTableCompareChange }: CardProps) {
   const t = useT();
 
   // Feature 026: a declared layout composes the dashboard; without one the payload order stands.
@@ -107,11 +113,14 @@ export function ReportViews({ data, def, kpiSize = "normal", csvBase, params, cr
         crossFilter={crossFilter}
         onMaximize={onMaximize}
         onViewAsTable={onViewAsTable}
+        tableCompare={tableCompare}
+        onTableCompareChange={onTableCompareChange}
       />
     );
   }
 
-  const card = { data, def, kpiSize, csvBase, params, crossFilter, onMaximize, onViewAsTable };
+  const card = { data, def, kpiSize, csvBase, params, crossFilter, onMaximize, onViewAsTable,
+    tableCompare, onTableCompareChange };
   return (
     <>
       {data.views.map((view, index) => {

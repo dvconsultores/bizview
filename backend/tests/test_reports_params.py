@@ -1,11 +1,8 @@
 """Tests for multi-value report filters and the filter-options search (feature 012, task 002)."""
 import re
-from urllib.parse import quote
-
-from types import SimpleNamespace
 from datetime import date
-
-import pytest
+from types import SimpleNamespace
+from urllib.parse import quote
 
 from app.engine import report as engine
 from app.reports import pdf
@@ -41,6 +38,7 @@ def _cross_ctx(filters=("product",)):
             "layout": {"web": {"components": [
                 {"id": "marcas_unidades", "type": "bar", "view": "productos"},
                 {"id": "marcas_monto", "type": "table", "view": "detalle"},
+                {"id": "clientes", "type": "bar", "view": "clientes"},
             ]}},
         },
         dimensions={"product": {"label": "Producto"}, "cliente": {"label": "Cliente"}},
@@ -63,7 +61,8 @@ def test_source_components_reads_the_data_request():
 def test_cross_views_without_a_source_filters_every_card(monkeypatch):
     ctx = _cross_ctx()
 
-    def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None):
+    def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None,
+             table_compare=True, full=False):
         return {"id": vdef["id"], "filters": filters}
 
     monkeypatch.setattr(engine, "_run_view", fake)
@@ -75,7 +74,8 @@ def test_cross_views_without_a_source_filters_every_card(monkeypatch):
 def test_cross_views_computes_the_source_of_the_clicked_card_only(monkeypatch):
     ctx = _cross_ctx()
 
-    def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None):
+    def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None,
+             table_compare=True, full=False):
         return {"id": vdef["id"], "filters": filters}
 
     monkeypatch.setattr(engine, "_run_view", fake)
@@ -101,7 +101,8 @@ def test_cross_views_drops_every_dimension_one_card_owns(monkeypatch):
     ctx = _cross_ctx(("product", "cliente"))
     calls = []
 
-    def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None):
+    def fake(ctx, vdef, sel, filters, tz, reference=None, *, session=None,
+             table_compare=True, full=False):
         calls.append((vdef["id"], filters))
         return {"id": vdef["id"], "filters": filters}
 
@@ -420,6 +421,7 @@ def test_a_truncated_ranking_and_full_rows(monkeypatch):
         return [{"m": 100}]
 
     monkeypatch.setattr(engine, "aggregate", fake_aggregate)
+    monkeypatch.setattr(engine, "count_rows", lambda *a, **k: 0)
     view = engine.view_ranking(ctx, {"metric": "m", "dimension": "product", "limit": 2},
                                selection, {}, "UTC")
     assert [item["key"] for item in view["items"]] == ["A", "B"]

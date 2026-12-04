@@ -81,6 +81,9 @@ export interface LayoutRendererProps {
   onMaximize?: (id: string) => void;
   /** Feature 064: opens the card's rows as a table; the screen owns `?tabla=`. */
   onViewAsTable?: (id: string, options?: TableOpenOptions) => void;
+  /** Feature 072: the report page's persisted table comparison switch. */
+  tableCompare?: boolean;
+  onTableCompareChange?: (enabled: boolean) => void;
   /** Feature 056b: the grid and its single cell stretch to the container (the dialog). */
   fill?: boolean;
   /** Feature 056b: the card is drawn inside the dialog: no own title, no menu, no chrome. */
@@ -97,6 +100,8 @@ export function LayoutRenderer({
   crossFilter,
   onMaximize,
   onViewAsTable,
+  tableCompare,
+  onTableCompareChange,
   fill = false,
   maximized = false,
 }: LayoutRendererProps) {
@@ -162,7 +167,9 @@ export function LayoutRenderer({
                        params={params} crossFilter={crossFilter} maximized={maximized}
                        onViewAsTable={tableAllowed ? openTable : undefined}
                        onViewNegatives={openNegatives}
-                       onMaximize={maximize} />
+                       onMaximize={maximize}
+                       tableCompare={tableCompare}
+                       onTableCompareChange={onTableCompareChange} />
           </CardActionsProvider>
         </div>
         );
@@ -214,6 +221,8 @@ function Component({
   onViewAsTable,
   onViewNegatives,
   maximized,
+  tableCompare,
+  onTableCompareChange,
 }: {
   component: WebComponent;
   data: ReportData;
@@ -227,6 +236,8 @@ function Component({
   /** Feature 067: the pie/donut negatives legend opens the complete table ascending. */
   onViewNegatives?: () => void;
   maximized?: boolean;
+  tableCompare?: boolean;
+  onTableCompareChange?: (enabled: boolean) => void;
 }) {
   const t = useT();
 
@@ -303,7 +314,9 @@ function Component({
     case "table":
       return <TableComponent component={component} view={view} def={def} csvBase={csvBase}
                              size={size} onMaximize={onMaximize} onViewAsTable={onViewAsTable}
-                             maximized={maximized} crossFilter={interactive} />;
+                             maximized={maximized} crossFilter={interactive}
+                             tableCompare={tableCompare}
+                             onTableCompareChange={onTableCompareChange} />;
     default:
       return (
         <ErrorCard code="layout_component_unknown" component={component.id} type={component.type}
@@ -713,6 +726,8 @@ function TableComponent({
   onViewAsTable,
   maximized,
   crossFilter,
+  tableCompare,
+  onTableCompareChange,
 }: {
   component: WebComponent;
   view: ReportView;
@@ -723,6 +738,8 @@ function TableComponent({
   onViewAsTable?: () => void;
   maximized?: boolean;
   crossFilter?: CrossFilterState;
+  tableCompare?: boolean;
+  onTableCompareChange?: (enabled: boolean) => void;
 }) {
   const t = useT();
   if (view.type !== "table") {
@@ -758,6 +775,9 @@ function TableComponent({
       onViewAsTable={onViewAsTable}
       maximized={maximized}
       crossFilter={crossFilter}
+      tableCompare={tableCompare}
+      onTableCompareChange={onTableCompareChange}
+      metricBetter={(id) => def.metrics[id]?.better ?? "higher"}
     />
   );
 }

@@ -14,7 +14,7 @@ from bizview_cli.structure import enriched_markdown, validate_enriched
 
 from app.ai import AIError, AIReply
 from app.sources import describe as describer
-from app.sources import structure_ai, structure_scan
+from app.sources import structure_ai, structure_jobs, structure_scan
 from tests.conftest import client, reauth, signed_in, sql
 
 HOST = "api.coinmarketcap.test"
@@ -121,7 +121,7 @@ def recorded(monkeypatch):
     monkeypatch.setattr(sample_service, "get_json", fake_get_json)
     # The tab's scan and `?mode=scan` go through the describe; answer it from the same recording.
     monkeypatch.setattr(describer, "describe", lambda kind, settings, secrets, app, path=None,
-                        write_probe=False, date_ranges=False: {
+                        write_probe=False, date_ranges=False, **kw: {
                             "kind": "rest", "path": "/v1/listings",
                             "shape": describer.shape(LISTINGS)})
     return seen
@@ -141,8 +141,49 @@ def source(su, recorded):
     return created.json()
 
 
-def generate(su):
-    return su.post("/api/sources/coinmarketcap/structure/generate")
+class GenerationResult:
+    """The job result in the shape the old synchronous route returned, so the stories stay read."""
+
+    def __init__(self, response, body: dict):
+        self.response = response
+        self.body = body
+
+    @property
+    def status_code(self) -> int:
+        if self.body.get("status") == "done":
+            return 200
+        code = str((self.body.get("error") or {}).get("code") or "")
+        if code == "ai_timeout":
+            return 408
+        if code == "ai_structure_ceiling":
+            return 429
+        if code == "cancelled":
+            return 409
+        return 424
+
+    @property
+    def text(self) -> str:
+        return json.dumps(self.json(), ensure_ascii=False)
+
+    def json(self) -> dict:
+        if self.body.get("status") == "done":
+            return self.body.get("result") or {}
+        return {"error": self.body.get("error") or {}}
+
+
+def generate(su, name: str = "coinmarketcap"):
+    """Queue a run, let this test's process take it, and return the finished job's result."""
+    from app.db import get_sessionmaker
+
+    queued = su.post(f"/api/sources/{name}/structure/generate")
+    assert queued.status_code == 202, queued.text
+    job = queued.json()["job"]
+    with get_sessionmaker().begin() as db:
+        assert job in structure_jobs.claim_queued(db)
+    structure_jobs.process(job)
+    response = su.get(f"/api/sources/{name}/structure/generate/{job}")
+    assert response.status_code == 200, response.text
+    return GenerationResult(response, response.json())
 
 
 # --- the happy path -----------------------------------------------------------------------
@@ -246,7 +287,7 @@ def test_a_rest_field_must_have_a_path_the_shape_proves(su, ai_on, monkeypatch, 
     monkeypatch.setattr(structure_ai, "get_provider", lambda s: FakeProvider([wrong]))
     r = generate(su)
     # every field was dropped, so the table had nothing left: the run refuses to save an empty pack
-    assert r.status_code == 502
+    assert r.status_code == 424
     assert r.json()["error"]["code"] == "ai_provider_error"
     assert sql("SELECT structure_pack FROM data_source")[0][0] == {}
 
@@ -270,7 +311,7 @@ def test_two_malformed_answers_fail_without_losing_the_previous_pack(su, ai_on, 
     monkeypatch.setattr(structure_ai, "get_provider",
                         lambda s: FakeProvider(["nada", "tampoco"]))
     r = generate(su)
-    assert r.status_code == 502 and r.json()["error"]["code"].startswith("ai_")
+    assert r.status_code == 424 and r.json()["error"]["code"].startswith("ai_")
     assert sql("SELECT structure_pack FROM data_source")[0][0] == good
 
 
@@ -291,7 +332,7 @@ def test_provider_errors_keep_the_035_vocabulary(su, ai_on, monkeypatch, source)
     monkeypatch.setattr(structure_ai, "get_provider",
                         lambda s: FakeProvider([AIError("no_credit", "sin saldo")]))
     r = generate(su)
-    assert r.status_code == 502 and r.json()["error"]["code"] == "ai_no_credit"
+    assert r.status_code == 424 and r.json()["error"]["code"] == "ai_no_credit"
     assert r.json()["error"]["ai"]["action"] == "admin_ai"
 
 
@@ -330,8 +371,9 @@ def test_the_token_ceiling_stops_chunking(su, ai_on, monkeypatch, source):
 
 def test_a_zero_ceiling_turns_the_button_off(su, ai_on, provider, source, monkeypatch):
     monkeypatch.setattr(ai_on, "ai_structure_tokens", 0)
-    r = generate(su)
+    r = su.post("/api/sources/coinmarketcap/structure/generate")
     assert r.status_code == 429 and r.json()["error"]["code"] == "ai_structure_ceiling"
+    assert r.json()["error"]["ai"]["cap"] == 0
 
 
 def test_generation_requires_a_super_user(admin, user, source):
@@ -345,6 +387,183 @@ def test_the_chat_is_gone(su, source):
     for method in ("get", "post", "delete"):
         r = getattr(su, method)("/api/sources/coinmarketcap/chat")
         assert r.status_code in (404, 405), (method, r.status_code)
+
+
+# --- feature 071: a 30-tab sheet end to end ---------------------------------------------------
+
+def test_thirty_tabs_one_empty_and_one_repeated_header_generate_a_pack(su, ai_on, monkeypatch):
+    """Acceptance 4: batches by tab, empty tabs excluded, both tab notes visible in the scan."""
+    from app.sources.connectors import sheets as sheets_conn
+
+    tabs = {f"T{i:02d}": [["fecha", "monto"], ["2026-12-01", f"{i},00"]] for i in range(30)}
+    tabs["T00"][1][1] = "SECRET-ROW-9931"
+    tabs["Vacía"] = []
+    tabs["Repetida"] = [["nombre", "nombre"], ["A", "B"]]
+
+    class Fake:
+        def __init__(self, title): self.title = title
+        def spreadsheets(self): return self
+        def get(self, spreadsheetId, includeGridData=False):
+            return _Exec({"sheets": [{"properties": {"title": title,
+                                                     "gridProperties": {"rowCount": 10}}}
+                                    for title in tabs]})
+        def values(self): return self
+        def get_values(self): pass
+        def values_get(self): pass
+
+    class Values:
+        def __init__(self, title): self.title = title
+        def get(self, spreadsheetId, range):
+            title = range.split("'!")[0].lstrip("'")
+            return _Exec({"values": tabs.get(title, [])})
+
+    class SheetService:
+        def __init__(self, title): self.title = title
+        def spreadsheets(self): return self
+        def get(self, spreadsheetId, includeGridData=False):
+            return _Exec({"sheets": [{"properties": {"title": title,
+                                                     "gridProperties": {"rowCount": 10}}}
+                                    for title in tabs]})
+        def values(self): return Values(self.title)
+
+    monkeypatch.setattr(sheets_conn, "client",
+                        lambda secrets, timeout=None: SheetService(""))
+
+    class SheetProvider:
+        name, model = "openai_compatible", "fake-model"
+        calls = 0
+        prompts: list[str] = []
+        def complete(self, prompt, *, system=None, max_tokens=1024, effort=None):
+            self.calls += 1
+            self.prompts.append(prompt)
+            body = prompt.split("Escaneo de la fuente (JSON):", 1)[1]
+            body = body.split("\n\nEsquema", 1)[0].strip()
+            scan = json.loads(body)
+            tables = [{"id": table["name"], "schema": "sheets", "row_is": "una fila",
+                       "fields": [{"name": c["name"], "type": c["type"]}
+                                  for c in table["columns"]]}
+                      for table in scan.get("tables") or []]
+            return AIReply(text=json.dumps({"tables": tables}), model=self.model,
+                           tokens_in=100, tokens_out=100)
+
+    provider = SheetProvider()
+    monkeypatch.setattr(structure_ai, "get_provider", lambda s: provider)
+    created = su.post("/api/sources", json={
+        "name": "R2BOX", "kind": "sheets",
+        "settings": {"url": "https://docs.google.com/spreadsheets/d/"
+                            "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit",
+                     "header_row": 1, "sample_rows": 10, "timeout_seconds": 5,
+                     "max_connections": 2},
+        "secrets": {"service_account": '{"client_email": "bi@test", "private_key": "x"}'}})
+    assert created.status_code == 201, created.text
+    r = generate(su, "R2BOX")
+    assert r.status_code == 200, r.text
+    pack = r.json()["pack"]
+    assert len(pack["tables"]) == 31
+    assert "Vacía" not in {t["id"] for t in pack["tables"]}
+    assert provider.calls > 1                      # all 30 tabs were not one answer
+    assert not any("SECRET-ROW-9931" in prompt for prompt in provider.prompts)
+    scan = su.get("/api/sources/R2BOX/structure/pack").json()["scan"]["structure"]["tables"]
+    notes = {t["name"]: (t.get("notes") or []) for t in scan}
+    assert "Encabezados vacíos o repetidos en la fila 1" in notes["Repetida"]
+    assert notes["Vacía"] and "Hoja vacía" in notes["Vacía"][0]
+    assert all(t.get("empty") for t in scan if t["name"] == "Vacía")
+
+
+class _Exec:
+    def __init__(self, value): self.value = value
+    def execute(self): return self.value
+
+
+# --- feature 071: the durable job ------------------------------------------------------------
+
+def test_generation_is_a_durable_job_and_one_at_a_time(su, ai_on, provider, source):
+    from app.db import get_sessionmaker
+
+    first = su.post("/api/sources/coinmarketcap/structure/generate")
+    assert first.status_code == 202, first.text
+    job = first.json()["job"]
+    again = su.post("/api/sources/coinmarketcap/structure/generate")
+    assert again.status_code == 202 and again.json()["job"] == job
+    status = su.get(f"/api/sources/coinmarketcap/structure/generate/{job}")
+    assert status.status_code == 200 and status.json()["status"] == "queued"
+    with get_sessionmaker().begin() as db:
+        assert job in structure_jobs.claim_queued(db)
+    structure_jobs.process(job)
+    done = su.get(f"/api/sources/coinmarketcap/structure/generate/{job}").json()
+    assert done["status"] == "done" and done["result"]["pack"]["tables"]
+    assert su.get("/api/sources/coinmarketcap/structure/generate/9999").status_code == 404
+
+
+def test_a_queued_job_can_be_cancelled_before_it_runs(su, ai_on, provider, source):
+    queued = su.post("/api/sources/coinmarketcap/structure/generate")
+    job = queued.json()["job"]
+    cancelled = su.post(f"/api/sources/coinmarketcap/structure/generate/{job}/cancel")
+    assert cancelled.status_code == 200
+    body = su.get(f"/api/sources/coinmarketcap/structure/generate/{job}").json()
+    assert body["status"] == "failed" and body["error"]["code"] == "cancelled"
+    # The worker never processes a job the super user already stopped.
+    from app.db import get_sessionmaker
+    with get_sessionmaker().begin() as db:
+        assert structure_jobs.claim_queued(db) == []
+
+
+def test_a_provider_timeout_is_ai_timeout_not_a_gateway(su, ai_on, monkeypatch, source):
+    monkeypatch.setattr(structure_ai, "get_provider",
+                        lambda s: FakeProvider([AIError("provider_down",
+                                                        "APITimeoutError: timed out")]))
+    r = generate(su)
+    assert r.status_code == 408
+    assert r.json()["error"]["code"] == "ai_timeout"
+    assert r.json()["error"]["ai"]["action"] == "retry"
+
+
+def test_an_empty_pack_carries_what_verification_dropped(su, ai_on, monkeypatch, source):
+    wrong = json.loads(json.dumps(ANSWER))
+    wrong["tables"][0]["fields"] = [{"name": "inventado", "path": "$.no.existe",
+                                     "type": "text"}]
+    monkeypatch.setattr(structure_ai, "get_provider", lambda s: FakeProvider([wrong]))
+    r = generate(su)
+    assert r.status_code == 424 and r.json()["error"]["code"] == "ai_provider_error"
+    assert r.json()["error"]["ai"]["dropped"]
+
+
+def test_an_invalid_pack_carries_the_problems(su, ai_on, monkeypatch, source):
+    broken = json.loads(json.dumps(ANSWER))
+    broken["tables"][0]["fields"][0].pop("type")  # a field's type is required by the schema
+    monkeypatch.setattr(structure_ai, "get_provider", lambda s: FakeProvider([broken]))
+    r = generate(su)
+    assert r.status_code == 424 and r.json()["error"]["code"] == "ai_provider_error"
+    assert r.json()["error"]["ai"]["problems"]
+
+
+def test_sheets_are_batched_by_tab_and_empty_tabs_never_travel():
+    tables = [{"schema": "sheets", "name": f"T{i}", "kind": "table",
+               "columns": [{"name": "a", "type": "string", "nullable": True}], "rows": 2}
+              for i in range(30)]
+    tables.append({"schema": "sheets", "name": "Vacía", "kind": "table", "columns": [],
+                   "empty": True})
+    scan = {"source": "R2BOX", "kind": "sheets", "generated_at": "2026-12-04T00:00:00Z",
+            "notes": "", "bi_ready": False, "tables": tables, "relations": []}
+    pieces = structure_ai.chunks(scan, ceiling=150_000)
+    assert 1 < len(pieces) <= structure_ai.MAX_CHUNKS
+    assert all(len(piece["tables"]) <= structure_ai.SHEET_TABLES_PER_CHUNK
+               for piece in pieces)
+    sent = json.dumps([piece["tables"] for piece in pieces])
+    assert "Vacía" not in sent and "T29" in sent
+
+
+def test_only_a_single_tab_over_the_ceiling_raises_it():
+    import pytest
+
+    table = {"schema": "sheets", "name": "Enorme", "kind": "table",
+             "columns": [{"name": f"c{i}", "type": "string", "nullable": True}
+                         for i in range(2000)], "rows": 2}
+    scan = {"source": "R2BOX", "kind": "sheets", "generated_at": "2026-12-04T00:00:00Z",
+            "notes": "", "bi_ready": False, "tables": [table], "relations": []}
+    with pytest.raises(Exception) as caught:
+        structure_ai.chunks(scan, ceiling=50)
+    assert caught.value.code == "ai_structure_ceiling"
 
 
 # --- PostgreSQL: relations the catalogue already knows ------------------------------------
@@ -379,7 +598,7 @@ def test_postgres_relations_come_from_the_catalogue(su, ai_on, monkeypatch, reco
         "relations": [], "suggested_metrics": []}
     monkeypatch.setattr(structure_ai, "get_provider", lambda s: FakeProvider([answer]))
     su.post("/api/sources", json=PG)
-    r = su.post("/api/sources/ERP ventas/structure/generate")
+    r = generate(su, "ERP ventas")
     assert r.status_code == 200, r.text
     relations = r.json()["pack"]["relations"]
     assert {"from": "ventas.orders.customer_id", "to": "customers.id", "kind": "many_to_one",

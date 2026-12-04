@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp } from "lucide-react";
-import type { ReportTablePayload, SortDirection, WebComponent } from "../../api/types";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
+import type { Change, ReportTablePayload, SortDirection, WebComponent } from "../../api/types";
 import { api, ApiError } from "../../api/client";
 import { useT } from "../../i18n";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
 import {
-  csvColumn, csvRow, formatCell, payloadTableModel, subtotalDataRow,
+  csvColumn, csvRow, formatCell, PREVIOUS_COLUMN,
+  payloadTableModel, subtotalDataRow, VARIATION_COLUMN,
   type DataColumn, type DataRow, type DataTableOptions,
 } from "../../lib/dataTable";
+import { changeTone, formatChange } from "../../lib/numbers";
+import { useNarrowViewport } from "../../lib/useNarrowViewport";
+import { SegmentedControl } from "../SegmentedControl";
 import type { CrossFilterState } from "./crossFilter";
+import { TableCompareSwitch } from "./TableCompareSwitch";
 import { TableToolbar } from "./TableToolbar";
 
 /** Feature 067: 50 rows a page; the dialog is never cut by the chart's `limit`. */
@@ -33,7 +38,8 @@ export interface TableRemote {
 }
 
 function withTableQuery(remote: TableRemote, page: number, size: number,
-                        sort: string | null, dir: SortDirection, q: string): string {
+                        sort: string | null, dir: SortDirection, q: string,
+                        tableCompare: boolean): string {
   const params = new URLSearchParams();
   params.set("table", "1");
   if (remote.view) params.set("view", remote.view);
@@ -44,6 +50,7 @@ function withTableQuery(remote: TableRemote, page: number, size: number,
   if (sort) params.set("sort", sort);
   params.set("dir", dir);
   if (q) params.set("q", q);
+  if (!tableCompare) params.set("table_compare", "0");
   const extra = params.toString();
   if (!remote.query) return `${remote.base}?${extra}`;
   return `${remote.base}${remote.query}${remote.query.includes("?") ? "&" : "?"}${extra}`;
@@ -60,12 +67,17 @@ export function RemoteDataTable({
   currency,
   crossFilter,
   hideExport = false,
+  tableCompare = true,
+  onTableCompareChange,
 }: {
   remote: TableRemote;
   options: DataTableOptions;
   currency: string;
   crossFilter?: CrossFilterState;
   hideExport?: boolean;
+  /** Feature 072: the reader's persisted table comparison switch. */
+  tableCompare?: boolean;
+  onTableCompareChange?: (enabled: boolean) => void;
 }) {
   const t = useT();
   const [payload, setPayload] = useState<ReportTablePayload | null>(null);
@@ -78,13 +90,16 @@ export function RemoteDataTable({
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState(false);
+  const narrow = useNarrowViewport();
+  const [metric, setMetric] = useState("");
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
 
   const fetchPage = useCallback(
     (nextPage: number, nextSize: number, nextSort: string | null,
-     nextDir: SortDirection, nextQuery: string) =>
+     nextDir: SortDirection, nextQuery: string, compare: boolean = tableCompare) =>
       api.get<ReportTablePayload>(
-        withTableQuery(remote, nextPage, nextSize, nextSort, nextDir, nextQuery)),
-    [remote],
+        withTableQuery(remote, nextPage, nextSize, nextSort, nextDir, nextQuery, compare)),
+    [remote, tableCompare],
   );
 
   useEffect(() => {
@@ -108,7 +123,7 @@ export function RemoteDataTable({
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [fetchPage, page, sort, dir, query, t.common.unexpected]);
+  }, [fetchPage, page, sort, dir, query, tableCompare, t.common.unexpected]);
 
   const model = useMemo(
     () => (payload ? payloadTableModel(payload, {
@@ -117,6 +132,30 @@ export function RemoteDataTable({
     }) : null),
     [payload, options, remote.component],
   );
+  const comparison = payload?.table.comparison;
+  const compareAvailable = payload?.table.comparison_available ?? comparison;
+  const compareOn = !!comparison && tableCompare;
+  const mobile = narrow && compareOn;
+  const metricColumns = model?.metrics ?? [];
+  const activeMetric = metricColumns.some((entry) => entry.id === metric)
+    ? metric : metricColumns[0]?.id ?? "";
+  const displayed = useMemo(() => {
+    if (!mobile || !model) return model?.columns ?? [];
+    const dims = model.columns.filter((column) => column.kind === "dimension");
+    const current = model.columns.find((column) => column.id === activeMetric);
+    const previous = model.columns.find(
+      (column) => column.id === `${PREVIOUS_COLUMN}${activeMetric}`);
+    const variation = model.columns.find(
+      (column) => column.id === `${VARIATION_COLUMN}${activeMetric}`);
+    return [...dims, current, previous, variation].filter(
+      (column): column is DataColumn => column !== undefined);
+  }, [mobile, model, activeMetric]);
+
+  useEffect(() => {
+    setMetric(metricColumns[0]?.id ?? "");
+    setExpanded(new Set());
+  }, [payload]);
+
   const totalRows = payload?.table.row_count ?? 0;
   const pageCount = Math.max(1, Math.ceil(totalRows / TABLE_PAGE_SIZE));
   const current = Math.min(page, pageCount);
@@ -143,7 +182,7 @@ export function RemoteDataTable({
     const rows: DataRow[] = [];
     let nextPage = 1;
     while (rows.length < totalRows && nextPage <= 1_000) {
-      const pagePayload = await fetchPage(nextPage, EXPORT_PAGE_SIZE, sort, dir, query);
+      const pagePayload = await fetchPage(nextPage, EXPORT_PAGE_SIZE, sort, dir, query, tableCompare);
       const pageModel = payloadTableModel(pagePayload, {
         ...options,
         component: remote.component ?? options.component,
@@ -153,7 +192,7 @@ export function RemoteDataTable({
       nextPage += 1;
     }
     return rows.slice(0, Math.max(totalRows, rows.length));
-  }, [fetchPage, totalRows, sort, dir, query, options, remote.component]);
+  }, [fetchPage, totalRows, sort, dir, query, options, remote.component, tableCompare]);
 
   const copy = async () => {
     if (!model) return;
@@ -191,23 +230,47 @@ export function RemoteDataTable({
   const cellClasses = (column: DataColumn, index: number, kind: "body" | "totals") =>
     `border-b border-line px-3 py-2 ${column.align === "right" ? "text-right tabular-nums" : "text-left"} ${index === 0 ? "sticky left-0 z-10 bg-surface" : ""} ${kind === "body" ? "" : "sticky bottom-0 z-20 bg-subtle font-semibold text-ink"}`;
 
-  const rowCells = (row: DataRow, kind: "body" | "totals") => (
+  const columnIndex = (column: DataColumn) => model?.columns.indexOf(column) ?? -1;
+
+  function variationCell(change: Change | undefined, column: DataColumn) {
+    if (!change) return "—";
+    const tone = changeTone(change, column.better ?? "higher");
+    const Icon = change.pct === null || tone === "flat" ? Minus
+      : change.pct > 0 ? ArrowUpRight : ArrowDownRight;
+    return (
+      <span className={`inline-flex items-center gap-1 ${
+        tone === "good" ? "text-chart-positive" : tone === "bad" ? "text-chart-negative"
+          : "text-ink-muted"}`}>
+        <Icon className="h-3.5 w-3.5" aria-hidden />
+        {formatChange(change)}
+      </span>
+    );
+  }
+
+  const rowCells = (row: DataRow, kind: "body" | "totals", columns: DataColumn[]) => (
     <>
-      {model?.columns.map((column, index) => {
+      {columns.map((column, index) => {
+        const source = columnIndex(column);
+        const value = source >= 0 ? row.values[source] : null;
+        const change = kind === "totals"
+          ? (column.metricId ? model?.totalsChanges?.[column.metricId] : undefined)
+          : (column.metricId ? row.changes?.[column.metricId] : undefined);
         const clickable = kind === "body" && !!(row.dimension && row.value && crossFilter?.enabled);
         const on = clickable && (crossFilter?.filters[row.dimension!] ?? []).includes(row.value!);
         return (
           <td key={column.id}
-              className={`${cellClasses(column, index, kind)} ${column.kind !== "dimension" && Number(row.values[index]) < 0 ? "text-negative" : ""}`}>
+              className={`${cellClasses(column, index, kind)} ${column.kind !== "dimension" && Number(value) < 0 ? "text-negative" : ""}`}>
             {index === 0 && clickable ? (
               <button type="button" tabIndex={0} aria-pressed={on}
-                      aria-label={`${column.label}: ${display(row.values[index], column)}`}
+                      aria-label={`${column.label}: ${display(value, column)}`}
                       onClick={(event) => { event.stopPropagation(); crossFilter?.toggle(
                         row.dimension!, row.value!, event.ctrlKey || event.metaKey); }}
                       className="min-h-tap w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-                {display(row.values[index], column)}
+                {display(value, column)}
               </button>
-            ) : display(row.values[index], column)}
+            ) : column.compare === "variation"
+              ? variationCell(change, column)
+              : display(value, column)}
           </td>
         );
       })}
@@ -216,6 +279,10 @@ export function RemoteDataTable({
 
   return (
     <div className="flex min-h-0 flex-col gap-3" data-card-data-table="" data-card-data-remote="">
+      {compareAvailable && onTableCompareChange ? (
+        <TableCompareSwitch comparison={compareAvailable} checked={tableCompare}
+                            onChange={onTableCompareChange} />
+      ) : null}
       <TableToolbar
         query={typed}
         onQuery={setTyped}
@@ -242,15 +309,26 @@ export function RemoteDataTable({
         </p>
       ) : null}
 
+      {mobile && metricColumns.length > 1 ? (
+        <div data-table-compare-metrics="">
+          <SegmentedControl
+            options={metricColumns.map((entry) => ({ value: entry.id, label: entry.label }))}
+            value={activeMetric}
+            onChange={setMetric}
+            label={t.reportParams.dataTable.compareMetric}
+          />
+        </div>
+      ) : null}
+
       <div className="min-h-0 overflow-auto rounded-lg border border-line" data-card-data-scroll="">
         <table className="w-full border-collapse text-sm">
           <thead className="sticky top-0 z-20 bg-surface">
             <tr>
-              {model?.columns.map((column) => {
+              {displayed.map((column) => {
                 const active = payload?.table.sort === column.id;
                 return (
                   <th key={column.id} scope="col"
-                      className={`whitespace-nowrap border-b border-line px-3 py-2 font-semibold text-ink-2 ${column.align === "right" ? "text-right" : "text-left"} ${column === model.columns[0] ? "sticky left-0 z-30 bg-surface" : ""}`}>
+                      className={`whitespace-nowrap border-b border-line px-3 py-2 font-semibold text-ink-2 ${column.align === "right" ? "text-right" : "text-left"} ${column === displayed[0] ? "sticky left-0 z-30 bg-surface" : ""}`}>
                     <button type="button" onClick={() => toggleSort(column.id)}
                             className="inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
                       {column.label}
@@ -266,19 +344,63 @@ export function RemoteDataTable({
             </tr>
           </thead>
           <tbody>
-            {model && model.rows.length > 0 ? model.rows.map((row) => {
+            {model && model.rows.length > 0 ? model.rows.map((row, index) => {
               const clickable = !!(row.dimension && row.value && crossFilter?.enabled);
               const on = clickable && (crossFilter?.filters[row.dimension!] ?? []).includes(row.value!);
+              const isOpen = mobile && expanded.has(index);
               return (
-                <tr key={row.id}
-                    onClick={(event) => clickable && crossFilter?.toggle(
-                      row.dimension!, row.value!, event.ctrlKey || event.metaKey)}
-                    className={`odd:bg-subtle/40 ${clickable ? "cursor-pointer hover:bg-subtle" : ""} ${on ? "bg-accent-soft" : ""}`}>
-                  {rowCells(row, "body")}
-                </tr>
+                <Fragment key={row.id}>
+                  <tr
+                    onClick={(event) => {
+                      if (mobile) {
+                        const target = event.target as Element;
+                        if (target.closest("button, a, input, select")) return;
+                        setExpanded((previous) => {
+                          const next = new Set(previous);
+                          if (next.has(index)) next.delete(index); else next.add(index);
+                          return next;
+                        });
+                        return;
+                      }
+                      if (clickable) crossFilter?.toggle(
+                        row.dimension!, row.value!, event.ctrlKey || event.metaKey);
+                    }}
+                    className={`odd:bg-subtle/40 ${mobile || clickable ? "cursor-pointer hover:bg-subtle" : ""} ${on ? "bg-accent-soft" : ""}`}>
+                    {rowCells(row, "body", displayed)}
+                  </tr>
+                  {isOpen ? (
+                    <tr data-table-compare-expanded="" className="bg-subtle/60">
+                      <td colSpan={displayed.length} className="px-3 py-3 text-xs text-ink-2">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1">
+                          {(() => {
+                            const difference = model.columns.find(
+                              (column) => column.id === `__difference_${activeMetric}`);
+                            if (!difference) return null;
+                            const source = columnIndex(difference);
+                            return (
+                              <span>
+                                <span className="font-semibold">{difference.label}:</span>{" "}
+                                {display(source >= 0 ? row.values[source] : null, difference)}
+                              </span>
+                            );
+                          })()}
+                          {model.columns.filter((column) => column.shareOf).map((column) => {
+                            const source = columnIndex(column);
+                            return (
+                              <span key={column.id}>
+                                <span className="font-semibold">{column.label}:</span>{" "}
+                                {display(source >= 0 ? row.values[source] : null, column)}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
               );
             }) : (
-              <tr><td colSpan={model?.columns.length ?? 1} className="px-3 py-6 text-center text-ink-muted">
+              <tr><td colSpan={displayed.length || 1} className="px-3 py-6 text-center text-ink-muted">
                 {loading ? t.common.loading : t.reportParams.dataTable.noRows}
               </td></tr>
             )}
@@ -286,10 +408,10 @@ export function RemoteDataTable({
           {model?.totals || subtotal ? (
             <tfoot className="border-t-2 border-line">
               {subtotal ? (
-                <tr data-card-data-subtotal="" className="bg-subtle">{rowCells(subtotal, "totals")}</tr>
+                <tr data-card-data-subtotal="" className="bg-subtle">{rowCells(subtotal, "totals", displayed)}</tr>
               ) : null}
               {model?.totals ? (
-                <tr data-card-data-totals="" className="bg-subtle">{rowCells(model.totals, "totals")}</tr>
+                <tr data-card-data-totals="" className="bg-subtle">{rowCells(model.totals, "totals", displayed)}</tr>
               ) : null}
             </tfoot>
           ) : null}

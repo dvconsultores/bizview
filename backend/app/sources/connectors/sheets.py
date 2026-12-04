@@ -7,6 +7,7 @@ in the registry, and `values.get` is the only call it makes.
 """
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
 
 from app.config import Settings
@@ -20,7 +21,11 @@ SCOPES = ("https://www.googleapis.com/auth/spreadsheets.readonly",
           "https://www.googleapis.com/auth/drive.metadata.readonly")
 RANGE_ROWS = 10_000
 SHEET_ID = re.compile(r"/spreadsheets/d/([A-Za-z0-9_-]{20,})")
-TYPES = ("string", "integer", "number", "date", "datetime", "bool")
+TYPES = ("string", "text", "integer", "number", "date", "datetime", "bool")
+#: 071: a column whose samples are all currency text is `text` + this hint, never a value.
+AMOUNT_HINT = "parece_monto"
+#: 071: a tab whose header row is empty/repeated gets this note, with the configured row number.
+HEADER_NOTE = "Encabezados vacíos o repetidos en la fila {row}"
 
 
 def _sdk():
@@ -66,10 +71,21 @@ def spreadsheet_id(url: str) -> str:
     raise ValueError("sources.sheets.bad_url")
 
 
-def client(secrets: dict):
+def client(secrets: dict, timeout: float | None = None):
+    """A Sheets service; `timeout` bounds each HTTP request of the tab scan (071).
+
+    The SDK builds an `AuthorizedHttp` around `httplib2.Http`; setting its `timeout` is the
+    supported per-request bound without adding a direct dependency on the transport packages.
+    """
     creds, _info = credentials(secrets)
     _, build = _sdk()
-    return build("sheets", "v4", credentials=creds, cache_discovery=False)
+    service = build("sheets", "v4", credentials=creds, cache_discovery=False)
+    if timeout:
+        try:
+            service._http.http.timeout = float(timeout)
+        except AttributeError:          # a test double or a future SDK without that wrapper
+            pass
+    return service
 
 
 def classify(error: BaseException) -> str:
@@ -152,33 +168,155 @@ def _infer(values: list[str]) -> str:
     return "string"
 
 
+def _looks_like_amount(value: str) -> bool:
+    """Currency text a person typed into a cell: `$470,75`, `Bs.S5.000,00`, `1.234,56`.
+
+    A plain number (`470.75`, `1234`) is not an amount: only a currency prefix or a thousands
+    grouping makes it one. The check reads the sample to type the column; the value is never kept.
+    """
+    text = str(value).strip()
+    if not text or not re.search(r"\d", text):
+        return False
+    prefix = re.match(r"[^\d]*", text).group(0)
+    if re.search(r"[A-Za-z$€£¥]", prefix):
+        return True
+    if re.search(r"\d{1,3}(?:[.,\s]\d{3})+", text):
+        return True
+    # `470,75`: a decimal comma without a thousands separator. `470.75` stays a number.
+    return bool(re.search(r"\d+,\d{1,2}\s*$", text))
+
+
+def _infer_detail(values: list[str]) -> tuple[str, str | None]:
+    clean = [str(value).strip() for value in values if str(value).strip()]
+    if clean and all(_looks_like_amount(value) for value in clean):
+        return "text", AMOUNT_HINT
+    return _infer(values), None
+
+
+def _header_names(header: list, header_row: int) -> tuple[list[str], list[str]]:
+    """Deterministic column names for empty/repeated header cells, plus the tab's note (071).
+
+    A merged header range reaches the API as one value followed by empty cells, so the empty-cell
+    rule is also the merged-cells rule. `columna_1` is a name a person can find in the sheet;
+    `nombre_2` is the second `nombre`, never a silent overwrite.
+    """
+    names: list[str] = []
+    seen: dict[str, int] = {}
+    empty = repeated = False
+    for index, label in enumerate(header):
+        text = str(label or "").strip()
+        if not text:
+            text = f"columna_{index + 1}"
+            empty = True
+        key = text.lower()
+        if key in seen:
+            seen[key] += 1
+            text = f"{text}_{seen[key]}"
+            repeated = True
+        else:
+            seen[key] = 1
+        names.append(text)
+    notes = [HEADER_NOTE.format(row=header_row)] if (empty or repeated) else []
+    return names, notes
+
+
+def _concurrency(settings: dict) -> int:
+    try:
+        value = int(settings.get("max_connections") or 2)
+    except (TypeError, ValueError):
+        value = 2
+    return max(1, min(value, 16))
+
+
+def _timeout(settings: dict) -> float:
+    try:
+        return max(1.0, float(settings.get("timeout_seconds") or 15))
+    except (TypeError, ValueError):
+        return 15.0
+
+
+def _empty_table(title: str, sheet: dict, header_row: int,
+                 notes: list[str] | None = None) -> dict:
+    return {"schema": "sheets", "name": title, "kind": "table", "columns": [],
+            "rows": max(0, int(sheet.get("rows") or 0) - header_row), "empty": True,
+            "notes": notes or ["Hoja vacía: no se envía a la IA."]}
+
+
+def _broken_table(title: str, error: BaseException, secrets: dict) -> dict:
+    message = sqlbase.safe(error, secrets)
+    return {"schema": "sheets", "name": title, "kind": "table", "columns": [], "rows": 0,
+            "empty": True, "error": message,
+            "notes": [f"No se pudo leer esta hoja: {message}"]}
+
+
+def _describe_sheet(service, sheet_id: str, sheet: dict, header_row: int, sample: int,
+                    secrets: dict) -> dict:
+    title = sheet["title"]
+    try:
+        rows = service.spreadsheets().values().get(
+            spreadsheetId=sheet_id,
+            range=f"'{title}'!A{header_row}:ZZ{header_row + sample}",
+        ).execute().get("values", [])
+    except Exception as e:                    # one tab never fails the whole spreadsheet
+        return _broken_table(title, e, secrets)
+    if not rows:
+        return _empty_table(title, sheet, header_row)
+    header, *samples = rows
+    if not any(str(cell or "").strip() for cell in header):
+        return _empty_table(title, sheet, header_row)
+    names, notes = _header_names(header, header_row)
+    columns = []
+    for index, name in enumerate(names):
+        column_samples = [row[index] for row in samples if index < len(row)]
+        column_type, hint = _infer_detail(column_samples)
+        column = {"name": name, "type": column_type, "nullable": True}
+        if hint:
+            column["hint"] = hint
+        columns.append(column)
+    return {"schema": "sheets", "name": title, "kind": "table", "columns": columns,
+            "rows": max(0, int(sheet.get("rows") or 0) - header_row), "empty": False,
+            "notes": notes}
+
+
 def describe(settings: dict, secrets: dict, app: Settings, *, path: str | None = None,
              write_probe: bool = False, date_ranges: bool = False,
-             name: str | None = None) -> dict:
-    """Each worksheet as a table: header row, inferred types, row count. Never the values."""
+             name: str | None = None, cancel=None) -> dict:
+    """Each worksheet as a table: header row, inferred types, row count. Never the values.
+
+    Feature 071: the scan is bounded per tab, `Peticiones simultáneas` tab requests run at a time,
+    and the per-request timeout applies to each tab. A slow or broken tab is listed with its error
+    and excluded from the AI request; it never aborts the scan.
+    """
+    from app.engine.extract import Cancelled
+
     sheet_id = spreadsheet_id(settings.get("url", ""))
     header_row = int(settings.get("header_row") or 1)
     sample = int(settings.get("sample_rows") or 200)
-    service = client(secrets)
-    tables = []
-    for sheet in _worksheets(service, sheet_id):
-        title = sheet["title"]
-        rows = service.spreadsheets().values().get(
-            spreadsheetId=sheet_id, range=f"'{title}'!A{header_row}:ZZ{header_row + sample}"
-        ).execute().get("values", [])
-        if not rows:
-            tables.append({"schema": "sheets", "name": title, "kind": "table", "columns": [],
-                           "rows": 0})
-            continue
-        header, *samples = rows
-        columns = []
-        for index, label in enumerate(header):
-            column_samples = [row[index] for row in samples if index < len(row)]
-            columns.append({"name": str(label or f"col{index + 1}").strip(),
-                            "type": _infer(column_samples), "nullable": True})
-        tables.append({"schema": "sheets", "name": title, "kind": "table", "columns": columns,
-                       "rows": max(0, sheet.get("rows", 0) - header_row)})
-    return {"kind": kind, "tables": tables, "truncated": False, "dialect": dialect_notes()}
+    timeout = _timeout(settings)
+    service = client(secrets, timeout=timeout)
+    worksheets = _worksheets(service, sheet_id)
+    tables: list[dict | None] = [None] * len(worksheets)
+
+    def check() -> None:
+        if cancel is not None and cancel():
+            raise Cancelled()
+
+    def one(index: int, sheet: dict) -> tuple[int, dict]:
+        check()
+        local = client(secrets, timeout=timeout)   # one service per thread: httplib2 is not shared
+        return index, _describe_sheet(local, sheet_id, sheet, header_row, sample, secrets)
+
+    check()
+    workers = min(_concurrency(settings), max(1, len(worksheets)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(one, index, sheet): index
+                   for index, sheet in enumerate(worksheets)}
+        for future in as_completed(futures):
+            check()
+            index, table = future.result()
+            tables[index] = table
+    return {"kind": kind, "tables": [table for table in tables if table is not None],
+            "truncated": False, "dialect": dialect_notes()}
 
 
 def dialect_notes() -> dict:
