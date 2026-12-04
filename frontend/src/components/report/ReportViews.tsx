@@ -1,7 +1,6 @@
-import { Maximize2, Table2 } from "lucide-react";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
 import { viewDataTable } from "../../lib/dataTable";
-import { CardMenu } from "./CardMenu";
+import { CardActionsProvider } from "./CardActions";
 import type { ReportData, ReportDefinition, ReportView } from "../../api/types";
 import { useT } from "../../i18n";
 import { localized } from "../../lib/labels";
@@ -115,70 +114,46 @@ export function ReportViews({ data, def, kpiSize = "normal", csvBase, params, cr
   const card = { data, def, kpiSize, csvBase, params, crossFilter, onMaximize, onViewAsTable };
   return (
     <>
-      {data.views.map((view, index) => (
-        <div key={index} className="relative h-full" data-view-id={`${VIEW_CARD_PREFIX}${index}`}
+      {data.views.map((view, index) => {
+        const id = `${VIEW_CARD_PREFIX}${index}`;
+        const title = ("title" in view && localized(view as { title?: string }, "title")) || t.reportParams.detailTitle;
+        // Convergence of 056/064: the toolbar lives in the card's own header, so it never spreads
+        // across the top-right corner nor covers the title.
+        const model = viewDataTable(sourceView(view, data, crossFilter), { def, filters: crossFilter?.filters });
+        const exportCsv = model ? () => downloadCsv(csvFileName(model.title), toCsv(
+          model.columns.map((column) => ({ id: column.id, label: column.label })),
+          model.rows.map((row) => Object.fromEntries(
+            model.columns.map((column, i) => [column.id, row.values[i]]))),
+        )) : undefined;
+        return (
+        <div key={index} className="relative h-full" data-view-id={id}
              tabIndex={onViewAsTable ? -1 : undefined}
              onDoubleClick={(event) => {
                const target = event.target as Element;
                if (def.interactions?.data_table === false
                  || target.closest('button, a, input, textarea, select, [role="button"]')) return;
-               onViewAsTable?.(`${VIEW_CARD_PREFIX}${index}`);
+               onViewAsTable?.(id);
              }}
              onKeyDown={(event) => {
                if (def.interactions?.data_table === false || (event.key !== "t" && event.key !== "T")) return;
                const target = event.target as Element;
                if (target.closest('input, textarea, select, [role="button"]')) return;
                event.preventDefault();
-               onViewAsTable?.(`${VIEW_CARD_PREFIX}${index}`);
+               onViewAsTable?.(id);
              }}>
-          <ViewCard index={index} view={view} card={card} />
-          {(onMaximize || onViewAsTable) ? (
-            <div className="absolute right-1 top-1 z-10 flex items-center gap-1 opacity-80 transition-opacity group-hover:opacity-100">
-              {(() => {
-                const model = viewDataTable(sourceView(view, data, crossFilter), { def, filters: crossFilter?.filters });
-                if (!model) return null;
-                const exportCsv = () => downloadCsv(csvFileName(model.title), toCsv(
-                  model.columns.map((column) => ({ id: column.id, label: column.label })),
-                  model.rows.map((row) => Object.fromEntries(
-                    model.columns.map((column, i) => [column.id, row.values[i]]))),
-                ));
-                if (view.type === "ranking" || view.type === "table") return null;
-                return <CardMenu title={model.title} onDownloadCsv={exportCsv}
-                                 onViewAsTable={onViewAsTable ? () => onViewAsTable(`${VIEW_CARD_PREFIX}${index}`) : undefined} />;
-              })()}
-              {onViewAsTable && def.interactions?.data_table !== false ? (
-                <button
-                  type="button"
-                  onClick={() => onViewAsTable(`${VIEW_CARD_PREFIX}${index}`)}
-                  aria-label={t.reportParams.dataTable.title(
-                    ("title" in view && localized(view as { title?: string }, "title"))
-                      || t.reportParams.detailTitle,
-                  )}
-                  title={t.reportParams.dataTable.action}
-                  data-table-action={`${VIEW_CARD_PREFIX}${index}`}
-                  className="hidden h-11 w-11 items-center justify-center rounded-lg text-ink-faint hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:inline-flex"
-                >
-                  <Table2 className="h-5 w-5" aria-hidden />
-                </button>
-              ) : null}
-              {onMaximize ? (
-                <button
-                  type="button"
-                  onClick={() => onMaximize(`${VIEW_CARD_PREFIX}${index}`)}
-                  aria-label={t.layout.maximize(
-                    ("title" in view && localized(view as { title?: string }, "title"))
-                      || t.reportParams.detailTitle,
-                  )}
-                  data-maximize={`${VIEW_CARD_PREFIX}${index}`}
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-faint hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                >
-                  <Maximize2 className="h-5 w-5" aria-hidden />
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+          <CardActionsProvider value={{
+            id,
+            title: model?.title ?? title,
+            onDownloadCsv: exportCsv,
+            onMaximize: onMaximize ? () => onMaximize(id) : undefined,
+            onViewAsTable: onViewAsTable && def.interactions?.data_table !== false
+              ? () => onViewAsTable(id) : undefined,
+          }}>
+            <ViewCard index={index} view={view} card={card} />
+          </CardActionsProvider>
         </div>
-      ))}
+        );
+      })}
     </>
   );
 }

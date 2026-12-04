@@ -89,6 +89,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **The card actions are one compact toolbar again, instead of three buttons scattered over the
+  corner**. The owner's evidence (2026-12-04, production `/r/ventas-marca`, desktop) was that «Ver
+  como tabla», «⋯» and «Ampliar» sat ~50 px apart across every card's top-right corner, and on KPI
+  cards they crowded the title. The actions were in fact two different things — an absolutely
+  positioned 44 px rail floating over the card, plus a `⋯` inside the table headers — and the header
+  only reserved the rail's width below 640 px, so on desktop the title ran under it. Every card now
+  draws the same **88 px toolbar in its own header**: 28 px squares, 2 px gap, 16 px icons, muted ink
+  with a hover/focus background, in the order **Ver como tabla · Ampliar · ⋯** with the menu last,
+  and a 44 px touch target carried by the button's `::after` (8 px above and below, 1 px sideways so
+  neighbouring targets touch but never overlap). The title keeps the remaining width (`min-w-0`, two
+  lines) and can no longer run under it; below a 260 px card width only `⋯` stays, because the menu
+  already offers the other two. Convergence of 056 and 064, recorded in
+  `specs/064-view-as-table/tasks.md`; the 068 overlap helper now treats the toolbar as a card part,
+  so a toolbar over a title fails the geometry suite.
+
 - **Voice commands send themselves when the reader stops speaking (069)**. The level meter now
   follows the room's noise floor instead of a single threshold, waits 1.5 s of silence after speech
   (or 8 s with no speech, which cancels instead of uploading silence), and resumes the analyser graph

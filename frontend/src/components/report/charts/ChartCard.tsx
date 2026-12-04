@@ -3,6 +3,7 @@ import { Card } from "../../Card";
 import { CHART_MIN_HEIGHT, useChartWidth } from "./chartScale";
 import { useChartHeight } from "./chartScale";
 import { surfaceClass } from "../layoutRoles";
+import { CardActionsSlot } from "../CardActions";
 import type { ChartSeries } from "./series";
 
 /** Card chrome and measured width shared by the layout's charts: `children` receives the width in
@@ -43,10 +44,14 @@ export function ChartCard({
     <Card className={`flex h-full min-h-0 flex-col ${maximized ? "border-0 p-0 shadow-none" : "p-5 sm:p-6"}`}
           data-card="" data-maximized={maximized ? "" : undefined}>
       {maximized ? null : (
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pr-[96px] sm:pr-0"
-             data-part="header">
-          <h2 className="line-clamp-2 min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{title}</h2>
-          {legend ? <div className="chart-legend-text-sm text-xs text-ink-muted">{legend}</div> : null}
+        <div className="flex items-start justify-between gap-2">
+          {/* Convergence of 056/064: the title keeps the remaining width (two lines, never under
+              the toolbar) and the compact actions sit beside it, in flow. */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1" data-part="header">
+            <h2 className="line-clamp-2 min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{title}</h2>
+            {legend ? <div className="chart-legend-text-sm text-xs text-ink-muted">{legend}</div> : null}
+          </div>
+          <CardActionsSlot />
         </div>
       )}
       <figure className={`flex flex-col ${maximized ? "min-h-0 flex-1" : "mt-[12px] flex-none sm:min-h-0 sm:flex-1"}`}>

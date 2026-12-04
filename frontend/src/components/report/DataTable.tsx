@@ -5,6 +5,7 @@ import { formatValue } from "../../lib/numbers";
 import { Card } from "../Card";
 import { Button } from "../Button";
 import { CardMenu } from "./CardMenu";
+import { CardActionsSlot, useCardActions } from "./CardActions";
 import { useT } from "../../i18n";
 import { localized } from "../../lib/labels";
 import { ReportImage, imageColumn } from "./ReportImage";
@@ -141,6 +142,9 @@ export function DataTable({
   maximized = false,
   crossFilter, onViewAsTable }: DataTableProps) {
   const t = useT();
+  // Convergence of 056/064: the card header renders the shared compact toolbar when the report
+  // surface provides one; a standalone table keeps its own ⋯ menu.
+  const actions = useCardActions();
   const [page, setPage] = useState(0);
   // Feature 065: every header sorts; `sort:` is only the initial order.
   const [order, setOrder] = useState<{ by: string; dir: SortDirection } | null>(sort ?? null);
@@ -206,9 +210,13 @@ export function DataTable({
     <Card className={maximized ? "flex h-full min-h-0 flex-col border-0 p-0 shadow-none" : undefined}
           data-card="" data-maximized={maximized ? "" : undefined}>
       {maximized ? null : (
-        <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3 pr-[96px]" data-part="header">
-          <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{heading}</h2>
-          {view.rows.length > 0 ? <CardMenu title={heading} onDownloadCsv={handleDownloadCsv} onMaximize={onMaximize} onViewAsTable={onViewAsTable} /> : null}
+        <div className="flex items-start justify-between gap-2 px-5 pt-5 pb-3">
+          <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]" data-part="header">{heading}</h2>
+          {/* Feature 056/064 convergence: one compact toolbar, the same one every card header uses. */}
+          {actions ? <CardActionsSlot />
+            : view.rows.length > 0
+              ? <CardMenu title={heading} onDownloadCsv={handleDownloadCsv} onMaximize={onMaximize} onViewAsTable={onViewAsTable} />
+              : null}
         </div>
       )}
       {/* Wide tables scroll inside the card, never the page. */}

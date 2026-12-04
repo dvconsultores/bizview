@@ -10,9 +10,13 @@ import { expect, type Page } from "@playwright/test";
  * the card.
  *
  * A 1 px tolerance absorbs sub-pixel rounding, borders and the device scale factor.
+ *
+ * Convergence of 056/064: `actions` is a part too. The toolbar used to be an absolutely positioned
+ * rail over the card corner while the header reserved its width with padding — a header box that
+ * extends under the toolbar still intersects it, so the check is what keeps the toolbar in flow.
  */
 const TOLERANCE = 1;
-const PARTS = "header,figure,legend,caption";
+const PARTS = "header,figure,legend,caption,actions";
 
 export async function cardOverlapViolations(page: Page): Promise<string[]> {
   return page.evaluate(({ tolerance, parts }) => {

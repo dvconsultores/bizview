@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Download, Maximize2, MoreVertical, Table2 } from "lucide-react";
 import { useT } from "../../i18n";
-import { iconButtonClass } from "../IconButton";
+import { CARD_ACTION_CLASS, CARD_ACTION_ICON } from "./cardActionClass";
 
 interface CardMenuProps {
   title: string;
@@ -76,13 +76,13 @@ export function CardMenu({ title, onDownloadCsv, onMaximize, onViewAsTable, clas
       <button
         ref={triggerRef}
         type="button"
-        className={iconButtonClass("neutral")}
+        className={CARD_ACTION_CLASS}
         aria-label={t.reportParams.cardMenu(title)}
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((v) => !v)}
       >
-        <MoreVertical aria-hidden className="h-5 w-5" />
+        <MoreVertical aria-hidden className={CARD_ACTION_ICON} />
       </button>
 
       {open ? (

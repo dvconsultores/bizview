@@ -8,7 +8,6 @@ import type {
   WebComponent,
   WebLayout,
 } from "../../api/types";
-import { Maximize2, Table2 } from "lucide-react";
 import { formatBucket } from "../../lib/numbers";
 import { cardTitle } from "../../lib/cardTitle";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
@@ -16,7 +15,7 @@ import { viewDataTable } from "../../lib/dataTable";
 import type { TableOpenOptions } from "../../lib/reportTable";
 import { localized } from "../../lib/labels";
 import { useT } from "../../i18n";
-import { CardMenu } from "./CardMenu";
+import { CardActionsProvider } from "./CardActions";
 import { DataTable } from "./DataTable";
 import { KpiGrid } from "./KpiGrid";
 import { FiltersBlock, SpacerBlock, TextBlock, type LayoutParamsWiring } from "./LayoutBlocks";
@@ -101,7 +100,6 @@ export function LayoutRenderer({
   fill = false,
   maximized = false,
 }: LayoutRendererProps) {
-  const t = useT();
   const components = layout.components ?? [];
   if (components.length === 0) return null;
 
@@ -114,7 +112,6 @@ export function LayoutRenderer({
         const model = shown ? viewDataTable(shown, { component, def, filters: crossFilter?.filters }) : null;
         const tableAllowed = !!model && !maximized && def.interactions?.data_table !== false
           && component.data_table !== false && !!onViewAsTable;
-        const ownMenu = component.type === "table";
         const exportCsv = () => {
           if (!model) return;
           downloadCsv(csvFileName(model.title), toCsv(
@@ -124,6 +121,16 @@ export function LayoutRenderer({
           ));
         };
         const openTable = tableAllowed ? () => onViewAsTable?.(component.id) : undefined;
+        const maximize = maximized ? undefined : onMaximize ? () => onMaximize(component.id) : undefined;
+        // Convergence of 056/064: one compact toolbar per card, rendered by the card's own header.
+        const actions = {
+          id: component.id,
+          title,
+          onDownloadCsv: model ? exportCsv : undefined,
+          onMaximize: maximize,
+          onViewAsTable: openTable,
+          maximized,
+        };
         // Feature 067: the caption's negatives sentence opens the table ascending, returns first.
         const openNegatives = tableAllowed
           ? () => onViewAsTable?.(component.id, { dir: "asc" })
@@ -150,41 +157,13 @@ export function LayoutRenderer({
             openTable();
           }}
         >
-          <Component component={component} data={data} def={def} size={size} csvBase={csvBase}
-                     params={params} crossFilter={crossFilter} maximized={maximized}
-                     onViewAsTable={tableAllowed ? openTable : undefined}
-                     onViewNegatives={openNegatives}
-                     onMaximize={maximized ? undefined : onMaximize ? () => onMaximize(component.id) : undefined} />
-          {!maximized && (tableAllowed || onMaximize || !ownMenu) && MAXIMIZABLE.has(component.type) ? (
-            // Feature 068: one rail, one tab order. Cards reserve its width (charts, KPI, tables) or
-            // a top band (tiles) below 640 px, so the ring can no longer cover these 44 px targets.
-            <span data-card-actions=""
-                  className="absolute right-1 top-1 z-10 flex items-center gap-1 opacity-80 transition-opacity group-hover/cell:opacity-100">
-              {tableAllowed ? (
-                <button type="button" onClick={openTable}
-                        aria-label={t.reportParams.dataTable.title(title)}
-                        title={t.reportParams.dataTable.action}
-                        data-table-action={component.id}
-                        className="hidden h-11 w-11 items-center justify-center rounded-lg text-ink-faint hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus sm:inline-flex">
-                  <Table2 className="h-5 w-5" aria-hidden />
-                </button>
-              ) : null}
-              {!ownMenu ? (
-                <CardMenu title={title} onDownloadCsv={exportCsv}
-                          onViewAsTable={openTable}
-                          onMaximize={onMaximize ? () => onMaximize(component.id) : undefined} />
-              ) : null}
-              {onMaximize ? (
-                <button type="button" onClick={() => onMaximize(component.id)}
-                        aria-label={t.layout.maximize(title)}
-                        title={t.layout.maximize(title)}
-                        data-maximize={component.id}
-                        className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-faint hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-                  <Maximize2 className="h-5 w-5" aria-hidden />
-                </button>
-              ) : null}
-            </span>
-          ) : null}
+          <CardActionsProvider value={actions}>
+            <Component component={component} data={data} def={def} size={size} csvBase={csvBase}
+                       params={params} crossFilter={crossFilter} maximized={maximized}
+                       onViewAsTable={tableAllowed ? openTable : undefined}
+                       onViewNegatives={openNegatives}
+                       onMaximize={maximize} />
+          </CardActionsProvider>
         </div>
         );
       })}
@@ -193,9 +172,6 @@ export function LayoutRenderer({
 }
 
 const TILE_TYPES = new Set(["gauge", "share", "index"]);
-
-/** Every card that draws data can be opened full screen; text, filters and spacers cannot. */
-const MAXIMIZABLE = new Set([...VIEW_TYPES, "asset"]);
 
 function clampSpan(component: WebComponent): number {
   const value = component.span;

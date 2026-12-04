@@ -3,6 +3,7 @@ import { csvFileName, downloadCsv, toCsv, viewCsvTable } from "../../lib/csv";
 import { formatValue } from "../../lib/numbers";
 import { Card } from "../Card";
 import { CardMenu } from "./CardMenu";
+import { CardActionsSlot, useCardActions } from "./CardActions";
 import { ChangeChip } from "./KpiGrid";
 import { useT } from "../../i18n";
 import { localized } from "../../lib/labels";
@@ -29,6 +30,9 @@ interface RankingTableProps {
 export function RankingTable({ view, currency, compared, better, csvFileBase, onMaximize,
                               maximized = false, crossFilter, onViewAsTable }: RankingTableProps) {
   const t = useT();
+  // Convergence of 056/064: the card header renders the shared compact toolbar when the report
+  // surface provides one; a standalone table keeps its own ⋯ menu.
+  const actions = useCardActions();
   const max = Math.max(0, ...view.items.map((i) => Math.abs(i.value ?? 0)));
 
   function handleDownloadCsv() {
@@ -42,9 +46,12 @@ export function RankingTable({ view, currency, compared, better, csvFileBase, on
     <Card className={maximized ? "flex h-full min-h-0 flex-col border-0 p-0 shadow-none" : "p-5 sm:p-6"}
           data-card="" data-maximized={maximized ? "" : undefined}>
       {maximized ? null : (
-        <div className="flex items-start justify-between gap-3 pr-[96px] sm:pr-0" data-part="header">
-          <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]">{localized(view, "title")}</h2>
-          {view.items.length > 0 ? <CardMenu title={localized(view, "title")} onDownloadCsv={handleDownloadCsv} onMaximize={onMaximize} onViewAsTable={onViewAsTable} /> : null}
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="min-w-0 text-card-title font-semibold text-ink [overflow-wrap:anywhere]" data-part="header">{localized(view, "title")}</h2>
+          {actions ? <CardActionsSlot />
+            : view.items.length > 0
+              ? <CardMenu title={localized(view, "title")} onDownloadCsv={handleDownloadCsv} onMaximize={onMaximize} onViewAsTable={onViewAsTable} />
+              : null}
         </div>
       )}
       {view.items.length === 0 ? (

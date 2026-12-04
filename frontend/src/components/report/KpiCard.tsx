@@ -7,6 +7,7 @@ import { Card } from "../Card";
 import { FitNumeral } from "../../lib/useFitText";
 import { Sparkline } from "./charts/Sparkline";
 import { ReportImage } from "./ReportImage";
+import { CardActionsSlot } from "./CardActions";
 
 /** Feature 030 FR-009: filled delta badges whose colours come from the palette preset. */
 const TONE = {
@@ -82,20 +83,25 @@ export function KpiCard({
           data-card="" data-kpi-card={item.metric}
           data-maximized={maximized ? "" : undefined}
           style={maximized ? undefined : { minHeight: KPI_MIN_HEIGHT }}>
-      <div className="flex items-center gap-3 pr-[96px] sm:pr-0" data-part="header">
-        <span
-          aria-hidden
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent"
-        >
-          {image ? (
-            <ReportImage set={image} name={item.metric} label={localized(item, "label")} size={40} />
-          ) : (
-            <Icon className="h-5 w-5" aria-hidden />
-          )}
-        </span>
-        <span className="kpi-label min-w-0 text-ink [overflow-wrap:anywhere]">
-          {localized(item, "label")}
-        </span>
+      {/* Convergence of 056/064: the icon and the label keep the row, the label takes what is left
+          (never under the toolbar) and the compact actions sit at the top-right. */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3" data-part="header">
+          <span
+            aria-hidden
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent"
+          >
+            {image ? (
+              <ReportImage set={image} name={item.metric} label={localized(item, "label")} size={40} />
+            ) : (
+              <Icon className="h-5 w-5" aria-hidden />
+            )}
+          </span>
+          <span className="kpi-label min-w-0 text-ink [overflow-wrap:anywhere]">
+            {localized(item, "label")}
+          </span>
+        </div>
+        <CardActionsSlot />
       </div>
 
       {/* Feature 065/067: the numeral is one design-system token in every step, never wrapped;
