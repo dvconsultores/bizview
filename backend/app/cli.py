@@ -49,6 +49,8 @@ def bootstrap(db: Session) -> str:
         raise ConfigError(str(exc)) from None
     sessions.purge_expired(db)
     audit.purge_older_than(db)
+    from app.voice.audit import purge as purge_voice_commands
+    purge_voice_commands(db, days=30)   # feature 069: transcripts are kept 30 days
     throttle.purge(db)
     from app.projects import fs as project_fs
     if not project_fs.check_dir():       # 020 plan: say it at start, not on the first create

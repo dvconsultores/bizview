@@ -34,7 +34,9 @@ APP_TABLES = {"alembic_version", "app_user", "audit_event", "dashboard", "dashbo
               # filter: every table the product creates belongs here.
               "mail_list", "mail_list_member", "dashboard_widget", "dashboard_widget_site",
               # 066: the installation logo lives in the BI database, next to the theme data.
-              "branding_logo", "branding_logo_asset"}
+              "branding_logo", "branding_logo_asset",
+              # 069: the voice settings, the monthly usage and the command/transcript store.
+              "voice_settings", "voice_usage", "voice_command"}
 
 
 def schema_tables():

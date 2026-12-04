@@ -17,6 +17,9 @@ ROOT_ENV = ROOT / ".env"
 VERSION_FILE = ROOT / "VERSION"
 
 AIProvider = Literal["none", "anthropic", "openai_compatible", "fake"]  # fake: test hooks only
+# Feature 069: speech is a separate provider surface (ASR/TTS), not the chat provider. `fake` is
+# only available to the e2e harness, like AIProvider's.
+VoiceProvider = Literal["none", "deepseek", "fake"]
 SecurityProfile = Literal["private", "internet"]
 IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
@@ -79,6 +82,15 @@ class Settings(BaseSettings):
     ai_structure_tokens: int = Field(default=150_000, ge=0)
     # Origin checks run inside this window (SQL/HTTP), on the explicit validate action only.
     origin_check_timeout_seconds: float = Field(default=20, ge=1, le=120)
+
+    # Feature 069: voice commands (optional, off). The key follows 052's rule: environment only,
+    # never returned. When VOICE_API_KEY is empty the installation's DeepSeek AI key is reused, so
+    # one key serves chat and speech.
+    voice_provider: VoiceProvider = "deepseek"
+    voice_api_key: SecretStr | None = None
+    voice_base_url: str = "https://api.deepseek.com"
+    voice_model: str = Field(default="deepseek-chat", max_length=100)
+    voice_timeout_seconds: float = Field(default=30, ge=1, le=120)
 
     # Email and share links (feature 018, amendment 2026-10-07): installation environment only,
     # like the AI settings; nothing about the SMTP server is stored in the database.
@@ -284,6 +296,25 @@ class Settings(BaseSettings):
             raise ValueError("AI_PROVIDER=fake is only available with BIZVIEW_TEST_HOOKS=1")
         return v
 
+    @field_validator("voice_provider", mode="before")
+    @classmethod
+    def _voice_provider_default(cls, v):
+        return v or "none"
+
+    @field_validator("voice_provider")
+    @classmethod
+    def _voice_fake_only_with_test_hooks(cls, v):
+        if v == "fake" and os.environ.get("BIZVIEW_TEST_HOOKS") != "1":
+            raise ValueError("VOICE_PROVIDER=fake is only available with BIZVIEW_TEST_HOOKS=1")
+        return v
+
+    @field_validator("voice_base_url")
+    @classmethod
+    def _voice_http_url(cls, v: str) -> str:
+        if not re.match(r"https?://[^\s/]+", v):
+            raise ValueError("VOICE_BASE_URL must start with http:// or https://")
+        return v.rstrip("/")
+
     @field_validator("security_profile", mode="before")
     @classmethod
     def _profile_default(cls, v):
@@ -478,6 +509,23 @@ class Settings(BaseSettings):
     @property
     def ai_enabled(self) -> bool:
         return self.ai_provider != "none" and not self.ai_missing
+
+    @property
+    def voice_key(self) -> SecretStr | None:
+        """The speech key: VOICE_API_KEY, else the installation's AI key (both DeepSeek)."""
+        return self.voice_api_key or self.ai_api_key
+
+    @property
+    def voice_key_configured(self) -> bool:
+        key = self.voice_key
+        return bool(key and key.get_secret_value().strip())
+
+    @property
+    def voice_available(self) -> bool:
+        """The provider can be reached: a provider chosen and a key present."""
+        if self.voice_provider == "none":
+            return False
+        return self.voice_key_configured
 
     @property
     def smtp_security_effective(self) -> str:

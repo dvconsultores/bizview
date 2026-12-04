@@ -46,6 +46,15 @@ def _check_scope(db: Session, definition: dict) -> None:
         raise ApiError(409, "direct_not_allowed", message)
 
 
+def report_context(db: Session, user: AppUser, report_id: str) -> engine.Context:
+    """The report a caller may read, with its definition and access checks (features 005/002).
+
+    Public since 069: the voice service resolves intents against exactly the same report the
+    dashboard renders and the user may open — no second access path.
+    """
+    return _context(db, user, report_id)
+
+
 def _context(db: Session, user: AppUser, report_id: str) -> engine.Context:
     version = workspace.active_for_reads(db)
     dash = db.scalar(select(Dashboard).where(Dashboard.report_id == report_id))

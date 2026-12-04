@@ -38,6 +38,7 @@ from app.security import crypto
 from app.sources import bi_ready
 from app.telegram import service as telegram
 from app.telegram.poller import TelegramPoller
+from app.voice import audit as voice_audit
 
 log = logging.getLogger("app.worker")
 MAX_PARALLEL = 4
@@ -207,6 +208,7 @@ class Worker:
             try:
                 with get_sessionmaker().begin() as db:
                     direct.prune_log(db)
+                    voice_audit.purge(db, days=30)   # feature 069: transcripts last 30 days
             except Exception:
                 log.exception("housekeeping pruning failed")
             self.last_housekeeping = now

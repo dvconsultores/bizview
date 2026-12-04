@@ -505,6 +505,45 @@ pack the external AI reads. One optional setting bounds a run:
 The internal prompt is data (`backend/app/ai/prompts/structure_enrich.md`) and Administración → IA
 shows it read-only, so an installation can see exactly what is asked of the provider.
 
+### Voice commands (optional)
+
+Voice is off by default at three levels: the installation toggle, the provider key, and the
+per-user grant. Everything works without it. The provider is DeepSeek speech (dictation and
+speech synthesis), reached only by the backend; the browser never sees the key.
+
+```ini
+VOICE_PROVIDER=deepseek
+VOICE_API_KEY=sk-...
+# VOICE_BASE_URL=https://api.deepseek.com
+# VOICE_MODEL=deepseek-chat          # only the model fallback of the interpreter
+# VOICE_TIMEOUT_SECONDS=30
+```
+
+`VOICE_API_KEY` may be left empty if the installation's DeepSeek `AI_API_KEY` is already set. The
+key is read from the environment and never returned by the API or shown in the interface.
+
+Then, as the super user, open **Administración → IA → Comandos de voz**: turn it on, choose the
+language (`auto`, Spanish, English), enable spoken replies if wanted (off by default), set the
+installation's monthly minutes (default 300) and, for desktop, «Mostrar también en escritorio».
+Each user then needs a grant in **Administración → Usuarios** (individually or for a whole role in
+one action). Granted users see the mic on phones and tablets, and can turn it off in Profile.
+
+Limits: 10 commands per user per 5 minutes then a 2-minute cool-down; clips over 20 s or 1 MiB are
+refused before upload; 300 minutes per installation and 30 minutes / 300 commands per user per month
+(the per-user limits are editable). When a cap is reached the mic is disabled with a clear message
+until next month.
+
+What leaves the installation: the audio clip and its transcript (every command), a catalogue of
+names only when the deterministic interpreter is not confident, and — only with spoken replies on —
+the one summary sentence Bizview builds from figures the reader already sees. Never credentials,
+dimension values, warehouse rows or user identities. Audio is not stored; transcripts are kept 30
+days for the super user to review misrecognitions, then deleted (storage can be switched off).
+
+DeepSeek documents Spanish and English for speech to text. Its text-to-speech language list does not
+include Spanish, although the real sample speaks it; spoken replies therefore spell numbers in words
+and, if a provider ever refuses the sentence, the command still applies and only the audio is
+skipped.
+
 ### Projects (Proyectos)
 
 A **BI project** is a folder `projects/<slug>/` on the backend volume (`PROJECTS_DIR`, default

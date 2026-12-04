@@ -119,6 +119,7 @@ Paso a paso, con el archivo detrás de cada paso y el diagrama: [docs/es/RENDERI
 | Un sistema de diseño compartido por pantallas, PDF y correos | [050](specs/050-ui-design-system/spec.md) |
 | Temas como datos: una biblioteca de tokens que un autor puede traer dentro de un proyecto y aplicar a un reporte | [047](specs/047-themes-as-data/spec.md), [051](specs/051-theme-application/spec.md) |
 | Parámetros y filtros como una sola hoja en la página del reporte | [053](specs/053-parameters-sheet/spec.md) |
+| Comandos de voz: di el período, la comparación, los filtros, una tarjeta o la tabla — solo cambia la vista, se concede por usuario, con topes y auditoría | [069](specs/069-voice-commands/spec.md) |
 | Ingreso con Google, con reglas de dominio y asignación de rol | [054](specs/054-google-signin-rbac/spec.md) |
 | Compartir: enlaces de solo lectura que expiran, envío por correo a cualquier lista de direcciones, envíos programados | [018](specs/018-dashboard-sharing/spec.md), [058](specs/058-mailing-lists/spec.md) |
 | Español e inglés, modo oscuro, exportación a PDF y CSV | [022](specs/022-i18n-en-es/spec.md), [006](specs/006-dark-mode/spec.md) |
@@ -140,6 +141,7 @@ Pensado para el móvil: cada pantalla funciona desde 320 px, WCAG 2.2 AA. Cómo 
 | Marca | `PRODUCT_NAME`, `ORGANIZATION_NAME`, `LOGO_URL`, `DEFAULT_LOCALE`, `TIMEZONE` |
 | Proyectos | `PROJECTS_DIR`, `PROJECT_MAX_MB`, `IMAGE_CACHE_DIR`, `IMAGE_CACHE_DAYS` |
 | IA (opcional, apagada por defecto, **solo ayuda**) | `AI_PROVIDER` (`none` / `anthropic` / `openai_compatible`), `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL` (cualquier endpoint compatible con OpenAI, incluidos modelos locales) |
+| Comandos de voz (opcionales, apagados por defecto, **solo vista**) | `VOICE_PROVIDER` (`deepseek`), `VOICE_API_KEY` (usa `AI_API_KEY` si está vacía), `VOICE_BASE_URL`, `VOICE_MODEL`, `VOICE_TIMEOUT_SECONDS`; se activan por instalación y se conceden por usuario |
 | Correo y compartir | `SMTP_*`, `EMAIL_ALLOWED_DOMAINS`, `SHARE_LINKS_ENABLED` |
 | Imágenes | `BIZVIEW_IMAGE_PREFIX`, `BIZVIEW_VERSION` |
 

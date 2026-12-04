@@ -59,10 +59,19 @@ export interface UserDashboard {
   granted?: boolean;
 }
 
+export interface UserVoice {
+  enabled: boolean;
+  self_disabled: boolean;
+  minutes_limit: number;
+  commands_limit: number;
+  usage?: { minutes: number; commands: number; cooldown_until: string | null };
+}
+
 export interface UserDetail {
   user: User;
   dashboards: UserDashboard[];
   telegram_linked?: boolean;
+  voice?: UserVoice;
 }
 
 export interface Page<T> {

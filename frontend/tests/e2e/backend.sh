@@ -8,6 +8,7 @@ export SUPER_USER_EMAIL=e2e-root@example.com SUPER_USER_PASSWORD=E2e-super-pass-
        PRODUCT_NAME="Bizview AI Powered" ORGANIZATION_NAME="Cliente Demo" LOGO_URL= \
        SECURITY_PROFILE=private DATABASE_URL_ORIGIN= ADMIN_ALLOWED_NETWORKS= TIMEZONE=America/Caracas \
        AI_PROVIDER=none AI_API_KEY= AI_MODEL= AI_BASE_URL= AI_VISION=true \
+       VOICE_PROVIDER=fake VOICE_API_KEY=e2e-voice-key VOICE_BASE_URL=https://api.deepseek.com \
        SMTP_HOST= SMTP_PORT= SMTP_SECURITY= SMTP_USER= SMTP_PASSWORD= SMTP_FROM= SMTP_FROM_NAME= \
        EMAIL_ALLOWED_DOMAINS= SHARE_LINKS_ENABLED=false \
        GOOGLE_AUTH_ENABLED=true GOOGLE_CLIENT_ID=e2e-client.apps.googleusercontent.com \

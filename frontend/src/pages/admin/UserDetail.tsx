@@ -2,7 +2,8 @@ import { Clock, KeyRound, ShieldOff, Unlink, Unlock, User as UserIcon, UserCheck
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "../../api/client";
-import type { Role, User, UserDashboard, UserDetail as Detail } from "../../api/types";
+import { voiceAdmin } from "../../api/voice";
+import type { Role, User, UserDashboard, UserDetail as Detail, UserVoice } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Alert } from "../../components/Alert";
 import { Breadcrumbs } from "../../components/Breadcrumbs";
@@ -141,6 +142,79 @@ function AccessForm({ userId, dashboards, canManage, onSaved }: { userId: number
         })}
       </ul>
       <Button onClick={save} loading={saving} disabled={!canManage || !changed} className="mt-4 w-full sm:w-auto">
+        {t.common.save}
+      </Button>
+    </div>
+  );
+}
+
+/** Feature 069: the administrator's grant and the user's two month caps. */
+function VoiceAccessForm({ userId, voice, canManage, onSaved }: {
+  userId: number;
+  voice: UserVoice;
+  canManage: boolean;
+  onSaved: (voice: UserVoice) => void;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const [enabled, setEnabled] = useState(voice.enabled);
+  const [minutes, setMinutes] = useState(String(voice.minutes_limit));
+  const [commands, setCommands] = useState(String(voice.commands_limit));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setEnabled(voice.enabled);
+    setMinutes(String(voice.minutes_limit));
+    setCommands(String(voice.commands_limit));
+  }, [voice]);
+  const changed = enabled !== voice.enabled
+    || Number(minutes) !== voice.minutes_limit
+    || Number(commands) !== voice.commands_limit;
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await voiceAdmin.setUserVoice(userId, {
+        enabled,
+        minutes_limit: Number(minutes),
+        commands_limit: Number(commands),
+      });
+      onSaved(res.voice as UserVoice);
+      toast(t.voice.users.saved);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t.common.unexpected);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="space-y-4">
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="font-medium text-ink">{t.voice.users.grant}</p>
+          <p className="text-sm text-ink-muted">{t.voice.users.grantHint}</p>
+          {voice.self_disabled ? (
+            <p className="mt-1 text-sm text-warning-deep">{t.voice.users.selfDisabled}</p>
+          ) : null}
+        </div>
+        <Switch checked={enabled} label={t.voice.users.grant} disabled={!canManage}
+                onChange={setEnabled} />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input label={t.voice.users.minutes} type="number" min={1} max={100000}
+               value={minutes} disabled={!canManage} onChange={(e) => setMinutes(e.target.value)} />
+        <Input label={t.voice.users.commands} type="number" min={1} max={100000}
+               value={commands} disabled={!canManage} onChange={(e) => setCommands(e.target.value)} />
+      </div>
+      {voice.usage ? (
+        <p className="text-sm text-ink-muted">
+          {t.voice.users.usage(voice.usage.minutes.toFixed(1), voice.usage.commands)}
+        </p>
+      ) : (
+        <p className="text-sm text-ink-muted">{t.voice.users.superuserOnly}</p>
+      )}
+      <Button onClick={save} loading={saving} disabled={!canManage || !changed}>
         {t.common.save}
       </Button>
     </div>
@@ -421,6 +495,17 @@ export function UserDetail() {
           />
         )}
       </Section>
+
+      {data.voice ? (
+        <Section title={t.voice.users.title}>
+          <VoiceAccessForm
+            userId={u.id}
+            voice={data.voice}
+            canManage={canManage}
+            onSaved={(voice) => setData((d) => (d ? { ...d, voice } : d))}
+          />
+        </Section>
+      ) : null}
 
       {canManage ? (
         <Card className="p-5 sm:p-6">

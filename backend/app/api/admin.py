@@ -5,7 +5,14 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, aliased
 
-from app.api.schemas import CreateUserIn, GrantsIn, ResetPasswordIn, UpdateUserIn, user_json
+from app.api.schemas import (
+    CreateUserIn,
+    GrantsIn,
+    ResetPasswordIn,
+    UpdateUserIn,
+    VoiceAccessIn,
+    user_json,
+)
 from app.auth import sessions
 from app.auth.deps import (
     Auth,
@@ -31,6 +38,7 @@ from app.models import (
 )
 from app.security import mfa
 from app.services import audit, dashboards, users
+from app.voice import settings as voice_settings
 from app.workspace import service as workspace_service
 
 router = APIRouter(prefix="/api/admin")
@@ -104,10 +112,41 @@ def create_user(body: CreateUserIn, request: Request, actor: AppUser = Depends(r
 
 
 @router.get("/users/{user_id}")
-def get_user(user_id: int, _: AppUser = Depends(require_admin), db: Session = DB):
+def get_user(user_id: int, actor: AppUser = Depends(require_admin), db: Session = DB):
     target = _target(db, user_id)
+    voice = {"enabled": bool(target.voice_enabled),
+             "self_disabled": bool(target.voice_self_disabled),
+             "minutes_limit": target.voice_minutes_limit,
+             "commands_limit": target.voice_commands_limit}
+    # The super user sees every user's minutes this month (feature 069); an administrator does not.
+    if actor.is_superuser:
+        voice["usage"] = voice_settings.usage_json(db, target.id)
     return {"user": user_json(target), "dashboards": _dashboards_for(db, target),
-            "telegram_linked": db.get(TelegramLink, target.id) is not None}
+            "telegram_linked": db.get(TelegramLink, target.id) is not None,
+            "voice": voice}
+
+
+@router.patch("/users/{user_id}/voice")
+def update_user_voice(user_id: int, body: VoiceAccessIn, request: Request,
+                      actor: AppUser = Depends(require_admin), db: Session = DB):
+    """Grant voice to one account and edit its two month caps (feature 069).
+
+    The same rule as every other user action: an administrator cannot touch a superuser or
+    themselves (`users.ensure_can_manage`), and the grant is audited.
+    """
+    target = _target(db, user_id)
+    users.ensure_can_manage(actor, target, "edit")
+    changes = body.model_dump(exclude_unset=True)
+    if "enabled" in changes and changes["enabled"] is not None:
+        target.voice_enabled = bool(changes["enabled"])
+    if changes.get("minutes_limit") is not None:
+        target.voice_minutes_limit = int(changes["minutes_limit"])
+    if changes.get("commands_limit") is not None:
+        target.voice_commands_limit = int(changes["commands_limit"])
+    audit.record(db, "voice_access_changed", actor_id=actor.id, target_id=target.id,
+                 ip=client_ip(request), detail={key: changes[key] for key in sorted(changes)})
+    db.flush()
+    return {"voice": voice_settings.access_json(db, target)}
 
 
 @router.patch("/users/{user_id}")

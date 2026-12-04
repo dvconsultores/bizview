@@ -2,6 +2,7 @@
 default schema, `public`; no schema is hard-coded."""
 import uuid
 from datetime import date, datetime, time
+from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     MetaData,
+    Numeric,
     SmallInteger,
     String,
     Text,
@@ -88,6 +90,9 @@ AUDIT_KINDS = (
     "widget_deleted",
     # 066 — the installation logo the super user set or removed
     "branding_logo_set", "branding_logo_removed",
+    # 069 — voice commands: the card, the grants and every attempt
+    "voice_settings_updated", "voice_access_changed", "voice_command",
+    "voice_transcripts_purged",
 )
 #: Audit kinds a database may already contain that the product no longer emits (feature 045
 #: removed the in-app authoring agent). They exist so historical rows stay readable and so the
@@ -134,6 +139,10 @@ GOOGLE_CONDITIONS = ("domain", "email", "group")     # `group` waits for a Works
 GOOGLE_ACCESS_MODES = ("none", "all_public", "list")
 THEMES = ("system", "light", "dark")
 LOCALES = ("es", "en")
+#: Feature 069: voice language, the engines and the outcomes of one command.
+VOICE_LANGUAGES = ("es", "en", "auto")
+VOICE_ENGINES = ("parser", "model", "none")
+VOICE_OUTCOMES = ("applied", "ambiguous", "refused", "error")
 TELEGRAM_PURPOSES = ("sign_in", "link")
 TELEGRAM_STATUSES = ("pending", "started", "approved", "refused", "expired", "consumed")
 EMAIL_SEND_STATUSES = ("queued", "sending", "sent", "partial", "failed")
@@ -199,6 +208,10 @@ class AppUser(Base):
                         name="text_size"),
         CheckConstraint("is_active OR NOT is_superuser", name="superuser_active"),
         CheckConstraint(_in("auth_provider", AUTH_PROVIDERS), name="auth_provider"),
+        CheckConstraint("voice_minutes_limit BETWEEN 1 AND 100000",
+                        name="voice_minutes_limit"),
+        CheckConstraint("voice_commands_limit BETWEEN 1 AND 100000",
+                        name="voice_commands_limit"),
         Index("uq_app_user_single_superuser", text("(true)"), unique=True,
               postgresql_where=text("is_superuser")),
         Index("ix_app_user_role_active", "role", "is_active"),
@@ -236,6 +249,11 @@ class AppUser(Base):
     # Feature 024: when this person accepted the one-time notice that an attached image
     # leaves the installation to the configured AI provider (null = not accepted yet).
     attachments_notice_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Feature 069: the administrator's grant, the user's own switch and the per-user month caps.
+    voice_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    voice_self_disabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    voice_minutes_limit: Mapped[int] = mapped_column(Integer, server_default=text("30"))
+    voice_commands_limit: Mapped[int] = mapped_column(Integer, server_default=text("300"))
 
 
 class UserSession(Base):
@@ -1412,3 +1430,86 @@ class ImageCache(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     status: Mapped[str] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class VoiceSettings(Base):
+    """The installation's voice-command configuration (feature 069). One row; absent = off.
+
+    The provider key is not here: like 052's AI key it lives in the environment
+    (`VOICE_API_KEY`, falling back to `AI_API_KEY`) and is never returned. Everything an
+    administrator can change from the card is a column, so no restart is needed."""
+
+    __tablename__ = "voice_settings"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton"),
+        CheckConstraint("provider IN ('deepseek')", name="voice_provider"),
+        CheckConstraint(_in("language", VOICE_LANGUAGES), name="voice_language"),
+        CheckConstraint("monthly_minutes BETWEEN 1 AND 100000", name="voice_monthly_minutes"),
+    )
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    provider: Mapped[str] = mapped_column(Text, server_default=text("'deepseek'"))
+    language: Mapped[str] = mapped_column(Text, server_default=text("'auto'"))
+    spoken_replies: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    monthly_minutes: Mapped[int] = mapped_column(Integer, server_default=text("300"))
+    desktop_visible: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    store_transcripts: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+
+
+class VoiceUsage(Base):
+    """One user's voice use in one installation month (feature 069): minutes, commands, cool-down.
+
+    `month_start` is the first day of the month in the installation time zone, the same `today`
+    the report engine uses, so a quota resets on the local calendar month."""
+
+    __tablename__ = "voice_usage"
+    __table_args__ = (
+        CheckConstraint("minutes >= 0", name="voice_minutes"),
+        CheckConstraint("commands >= 0", name="voice_commands"),
+        Index("ix_voice_usage_month", "month_start"),
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True)
+    month_start: Mapped[date] = mapped_column(Date, primary_key=True)
+    minutes: Mapped[Decimal] = mapped_column(Numeric(10, 3), server_default=text("0"))
+    commands: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class VoiceCommand(Base):
+    """One voice attempt (feature 069): audit, rate limit, concurrency and transcript store.
+
+    `finished_at IS NULL` marks a request in flight; a row older than the provider's 120 s ceiling
+    is stale (a crashed request) and ignored. Retention deletes rows older than 30 days; the audit
+    event written for the same attempt does not carry the transcript."""
+
+    __tablename__ = "voice_command"
+    __table_args__ = (
+        CheckConstraint(_in("engine", VOICE_ENGINES), name="voice_engine"),
+        CheckConstraint(_in("outcome", VOICE_OUTCOMES), name="voice_outcome"),
+        CheckConstraint("duration_ms >= 0", name="voice_duration"),
+        Index("ix_voice_command_user", "user_id", "occurred_at"),
+        Index("ix_voice_command_occurred", "occurred_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("app_user.id", ondelete="CASCADE"))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True),
+                                                  server_default=func.now())
+    report_id: Mapped[str | None] = mapped_column(Text)
+    duration_ms: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    engine: Mapped[str] = mapped_column(Text, server_default=text("'none'"))
+    intent: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    outcome: Mapped[str] = mapped_column(Text, server_default=text("'error'"))
+    transcript: Mapped[str | None] = mapped_column(Text)
+    choices: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    error: Mapped[str | None] = mapped_column(Text)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

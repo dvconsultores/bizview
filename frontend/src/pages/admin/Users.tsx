@@ -1,5 +1,5 @@
 import { BackLink } from "../../components/BackLink";
-import { ChevronRight, Plus, Search, UserPlus, Users as UsersIcon } from "lucide-react";
+import { ChevronRight, Headphones, Plus, Search, UserPlus, Users as UsersIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError, qs } from "../../api/client";
@@ -14,6 +14,9 @@ import { Input } from "../../components/Input";
 import { PageHeader } from "../../components/PageHeader";
 import { RoleBadge, StatusBadges } from "../../components/UserBadges";
 import { useT } from "../../i18n";
+import { useAuth } from "../../auth/AuthContext";
+import { voiceAdmin } from "../../api/voice";
+import { useToast } from "../../components/Toast";
 import { formatDateTime, initials } from "../../lib/format";
 
 type RoleFilter = "" | "admin" | "user";
@@ -54,8 +57,60 @@ function Chips<T extends string>({
   );
 }
 
+/** Feature 069: one audited bulk action for a whole role. */
+function VoiceBulkCard() {
+  const t = useT();
+  const toast = useToast();
+  const [role, setRole] = useState<"user" | "admin">("user");
+  const [saving, setSaving] = useState(false);
+  const run = async (enabled: boolean) => {
+    setSaving(true);
+    try {
+      const result = await voiceAdmin.grant(role, enabled);
+      toast(t.voice.users.bulkDone(result.count, enabled));
+    } catch {
+      toast(t.common.unexpected, "warning");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Card className="mb-5 p-4 sm:p-5">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+          <Headphones className="h-5 w-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-ink">{t.voice.users.bulkTitle}</p>
+          <p className="text-sm text-ink-muted">{t.voice.users.bulkHint}</p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="mb-1 block font-medium text-ink-2">{t.voice.users.bulkRole}</span>
+          <select
+            value={role}
+            onChange={(event) => setRole(event.target.value as "user" | "admin")}
+            className="min-h-tap rounded-xl border border-transparent bg-field px-3 text-base text-ink focus:ring-2 focus:ring-field-focus"
+          >
+            <option value="user">{t.roles.user}</option>
+            <option value="admin">{t.roles.admin}</option>
+          </select>
+        </label>
+        <Button variant="secondary" loading={saving} onClick={() => void run(true)}>
+          {t.voice.users.bulkOn}
+        </Button>
+        <Button variant="ghost" loading={saving} onClick={() => void run(false)}>
+          {t.voice.users.bulkOff}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 export function Users() {
   const t = useT();
+  const { user: me } = useAuth();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
@@ -120,6 +175,8 @@ export function Users() {
           ) : null
         }
       />
+
+      {me?.is_superuser ? <VoiceBulkCard /> : null}
 
       <Link
         to="/admin/usuarios/nuevo"

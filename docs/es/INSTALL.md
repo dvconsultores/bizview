@@ -524,6 +524,47 @@ guarda el paquete de estructura que lee la IA externa. Un ajuste opcional limita
 El prompt interno es dato (`backend/app/ai/prompts/structure_enrich.md`) y Administración → IA lo
 muestra en solo lectura, así que una instalación puede ver exactamente qué se le pide al proveedor.
 
+### Comandos de voz (opcional)
+
+La voz está apagada por defecto en tres niveles: el interruptor de la instalación, la clave del
+proveedor y el permiso de cada usuario. Todo funciona sin ella. El proveedor es la voz de DeepSeek
+(dictado y síntesis de voz) y solo lo alcanza el backend; el navegador nunca ve la clave.
+
+```ini
+VOICE_PROVIDER=deepseek
+VOICE_API_KEY=sk-...
+# VOICE_BASE_URL=https://api.deepseek.com
+# VOICE_MODEL=deepseek-chat          # solo el intérprete cuando el parser no entiende
+# VOICE_TIMEOUT_SECONDS=30
+```
+
+`VOICE_API_KEY` puede quedar vacía si la instalación ya tiene `AI_API_KEY` de DeepSeek. La clave se
+lee del entorno y nunca la devuelve la API ni se muestra en la interfaz.
+
+Después, como superusuario, abre **Administración → IA → Comandos de voz**: actívalos, elige el
+idioma (`auto`, español, inglés), habilita las respuestas habladas si quieres (apagadas por defecto),
+fija los minutos mensuales de la instalación (300 por defecto) y, para escritorio, «Mostrar también
+en escritorio». Cada usuario necesita además un permiso en **Administración → Usuarios** (individual
+o para un rol completo en una sola acción). Los usuarios con permiso ven el micrófono en teléfonos y
+tabletas, y pueden apagarlo en Perfil.
+
+Límites: 10 comandos por usuario cada 5 minutos y luego 2 minutos de espera; las grabaciones de más
+de 20 s o 1 MiB se rechazan antes de subirlas; 300 minutos por instalación y 30 minutos / 300
+comandos por usuario al mes (los límites por usuario son editables). Al alcanzar un tope, el
+micrófono se apaga con un mensaje claro hasta el próximo mes.
+
+Qué sale de la instalación: el audio y su transcripción (en cada comando), un catálogo solo de
+nombres cuando el intérprete determinista no está seguro y —solo con las respuestas habladas
+activas— la frase de resumen que Bizview construye con cifras que el lector ya ve. Nunca
+credenciales, valores de dimensiones, filas del almacén ni identidades de usuarios. El audio no se
+guarda; las transcripciones se conservan 30 días para que el superusuario revise reconocimientos y
+luego se borran (se puede desactivar el guardado).
+
+DeepSeek documenta español e inglés para el dictado. Su lista de idiomas de síntesis de voz no
+incluye el español, aunque la muestra real lo pronuncia; por eso las respuestas habladas escriben
+las cifras en palabras y, si el proveedor rechazara la frase, el comando se aplica igual y solo se
+omite el audio.
+
 ### Proyectos (la sección Proyectos)
 
 Un **proyecto BI** es una carpeta `projects/<slug>/` en el volumen del backend (`PROJECTS_DIR`, por

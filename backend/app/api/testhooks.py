@@ -557,3 +557,93 @@ def google_identity(body: dict):
     return {"ok": True, "email": _GOOGLE_IDENTITY["email"]}
 
 
+
+
+# --- feature 069: the deterministic ASR/TTS fake ---------------------------------------------
+
+@router.post("/api/test/voice/asr")
+def voice_fake_asr(body: dict):
+    from app.voice import provider as voice_provider
+
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(422, "text is required")
+    voice_provider.set_fake_transcript(text[:500])
+    return {"ok": True, "transcript": text[:500]}
+
+
+@router.post("/api/test/voice/reset")
+def voice_fake_reset():
+    from app.voice import provider as voice_provider
+
+    voice_provider.reset_fake()
+    return {"ok": True}
+
+
+@router.post("/api/test/voice/enable")
+def voice_test_enable(body: dict, db: Session = DB):
+    """Enable voice for one account and, optionally, desktop: e2e setup, never in images."""
+    from datetime import UTC, datetime
+
+    from app.models import AppUser, VoiceSettings
+
+    email = body.get("email")
+    user = db.scalar(select(AppUser).where(AppUser.email == email)) if email else None
+    if user is None:
+        raise HTTPException(404, "user not found")
+    row = db.get(VoiceSettings, 1)
+    if row is None:
+        row = VoiceSettings(id=1)
+        db.add(row)
+    row.enabled = True
+    row.provider = "deepseek"
+    row.language = "auto"
+    row.spoken_replies = bool(body.get("spoken_replies", False))
+    row.desktop_visible = bool(body.get("desktop_visible", False))
+    row.store_transcripts = True
+    user.voice_enabled = True
+    user.voice_self_disabled = False
+    db.commit()
+    return {"ok": True, "user": user.email, "at": datetime.now(UTC).isoformat()}
+
+
+@router.post("/api/test/voice/usage")
+def voice_test_usage(body: dict, db: Session = DB):
+    """Set one account's month usage and caps: e2e quota checks."""
+    from app.models import AppUser, VoiceUsage
+    from app.voice import settings as voice_settings
+
+    email = body.get("email")
+    user = db.scalar(select(AppUser).where(AppUser.email == email)) if email else None
+    if user is None:
+        raise HTTPException(404, "user not found")
+    if body.get("minutes_limit") is not None:
+        user.voice_minutes_limit = int(body["minutes_limit"])
+    if body.get("commands_limit") is not None:
+        user.voice_commands_limit = int(body["commands_limit"])
+    month = voice_settings.month_key()
+    row = db.get(VoiceUsage, (user.id, month))
+    if row is None:
+        row = VoiceUsage(user_id=user.id, month_start=month, minutes=0, commands=0)
+        db.add(row)
+    row.minutes = float(body.get("minutes", 0))
+    row.commands = int(body.get("commands", 0))
+    db.commit()
+    return {"ok": True, "minutes": float(row.minutes), "commands": row.commands}
+
+
+@router.post("/api/test/voice/disable")
+def voice_test_disable(body: dict, db: Session = DB):
+    """Turn voice off (installation or one account) for the absence tests."""
+    from app.models import AppUser, VoiceSettings
+
+    row = db.get(VoiceSettings, 1)
+    if row is not None:
+        row.enabled = False
+    email = body.get("email")
+    if email:
+        user = db.scalar(select(AppUser).where(AppUser.email == email))
+        if user is not None:
+            user.voice_enabled = False
+    db.commit()
+    return {"ok": True}

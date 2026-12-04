@@ -61,6 +61,11 @@ os.environ.update({
     # own values).
     "AI_PROVIDER": "none",
     "AI_API_KEY": "",
+    # Feature 069: the fake speech provider never touches the network; voice tests set their own
+    # installation/user rows. BIZVIEW_TEST_HOOKS lets the fake provider be selected.
+    "BIZVIEW_TEST_HOOKS": "1",
+    "VOICE_PROVIDER": "fake",
+    "VOICE_API_KEY": "test-voice-key",
     "AI_MODEL": "",
     "AI_BASE_URL": "",
     "AI_TIMEOUT_SECONDS": "30",
@@ -165,7 +170,7 @@ def clean(database):
         "report_cache, api_token, workspace_version, integration_control, share_link, "
         "email_delivery, email_send, email_subscription, image_cache, theme, "
         "direct_snapshot, project_limits, app_user, appearance_settings, "
-        "branding_logo_asset, branding_logo "
+        "branding_logo_asset, branding_logo, voice_command, voice_usage, voice_settings "
         "RESTART IDENTITY CASCADE")
     sql("DELETE FROM dashboard")   # 046: the product ships no dashboard, so neither do tests
     # `theme` is truncated with the users that created themes, and the product's own five are what

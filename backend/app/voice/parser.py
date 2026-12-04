@@ -1,0 +1,578 @@
+"""Deterministic voice-command parser (feature 069), Spanish and English.
+
+No model: periods, comparisons, verbs, dimensions, components and dashboard names are recognised
+from fixed lexicons and the report's own names. The result is a raw intent; the service validates
+and resolves it. `None` means "not understood" and lets the model fallback try.
+
+The parser is pure: `today` and the installation time zone arrive in `ParseContext`, which is what
+makes the 60 ES / 40 EN test table reproducible.
+"""
+from __future__ import annotations
+
+import calendar
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from app.voice import matcher
+
+
+@dataclass(frozen=True)
+class DashboardName:
+    code: str
+    title: str
+    report_id: str | None = None
+    title_en: str | None = None
+
+
+@dataclass(frozen=True)
+class DimensionName:
+    id: str
+    label: str
+    label_en: str | None = None
+
+
+@dataclass(frozen=True)
+class ComponentName:
+    id: str
+    title: str
+    title_en: str | None = None
+
+
+@dataclass(frozen=True)
+class ParseContext:
+    today: date
+    timezone: str
+    locale: str
+    dashboards: tuple[DashboardName, ...] = ()
+    report_id: str | None = None
+    report_title: str | None = None
+    dimensions: tuple[DimensionName, ...] = ()
+    components: tuple[ComponentName, ...] = ()
+    periods_allowed: tuple[str, ...] = ()
+    comparisons_allowed: tuple[str, ...] = ()
+
+
+@dataclass
+class ParsedIntent:
+    action: str
+    dashboard: str | None = None
+    period: str | None = None
+    from_: date | None = None
+    to: date | None = None
+    compare: str | None = None
+    compare_from: date | None = None
+    compare_to: date | None = None
+    filters: list[dict] = field(default_factory=list)
+    component: str | None = None
+    reason: str | None = None
+
+    def to_document(self) -> dict:
+        out: dict = {"action": self.action}
+        for key, value in (("dashboard", self.dashboard), ("period", self.period),
+                           ("compare", self.compare)):
+            if value is not None:
+                out[key] = value
+        if self.from_:
+            out["from"] = self.from_.isoformat()
+        if self.to:
+            out["to"] = self.to.isoformat()
+        if self.compare_from:
+            out["compare_from"] = self.compare_from.isoformat()
+        if self.compare_to:
+            out["compare_to"] = self.compare_to.isoformat()
+        if self.filters:
+            out["filters"] = self.filters
+        if self.component:
+            out["component"] = self.component
+        return out
+
+
+# --- vocabulary -----------------------------------------------------------------------------------
+
+MONTHS = {
+    "enero": 1, "febrero": 2, "marzo": 3, "abril": 4, "mayo": 5, "junio": 6,
+    "julio": 7, "agosto": 8, "septiembre": 9, "setiembre": 9, "octubre": 10,
+    "noviembre": 11, "diciembre": 12,
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
+    "july": 7, "august": 8, "september": 9, "october": 10, "november": 11,
+    "december": 12,
+    "ene": 1, "feb": 2, "abr": 4, "jun": 6, "jul": 7, "ago": 8, "sep": 9,
+    "sept": 9, "oct": 10, "nov": 11, "dic": 12,
+    "jan": 1, "apr": 4, "aug": 8, "dec": 12,
+}
+#: "mar" is deliberately absent: it is the first three letters of "marca" and a false period would
+#: be worse than not understanding "mar".
+
+FORBIDDEN = re.compile(
+    r"\b(descarga|descargar|descargame|download|pdf|csv|excel|xlsx|correo|email|mail|"
+    r"envia|enviar|enviame|send|comparte|compartir|share|enlace|link|whatsapp|"
+    r"tema|theme|oscuro|dark|claro|light|paleta|palette|color|colores|"
+    r"letra|font|tipografia|tamano|size|"
+    r"crea|crear|create|"
+    r"administracion|admin|usuario|usuarios|user|users|fuente|fuentes|source|sources|"
+    r"integracion|integraciones|integration|proyecto|proyectos|project|"
+    r"contrasena|password|configura|configurar|ajusta|ajustes|settings|"
+    r"pregunta|question|resumen|resume|explica|explain)\b")
+
+QUESTION_START = re.compile(
+    r"^(que|qué|cual|cuál|como|cómo|cuanto|cuánto|cuantos|cuántos|por que|por qué|"
+    r"what|which|how|why|tell me|dime)\b")
+
+NEXT = re.compile(r"\b(siguiente|next)\b")
+PREVIOUS = re.compile(r"\b(anterior|previa|previo|previous|prev)\b")
+CLOSE = re.compile(r"\b(cierra|cerrar|cierre|close)\b")
+TABLE = re.compile(r"\b(tabla|table)\b")
+MAXIMIZE = re.compile(r"\b(amplia|ampliar|amplifica|maximiza|maximizar|maximize|maximise|"
+                      r"pantalla completa)\b")
+CLEAR = re.compile(
+    r"\b(limpia|limpiar|limpialo|limpia todo|clear|clear all|quita todos|quitar todos|"
+    r"quita todas|borra todos|borra todas|borra los filtros|borra el filtro)\b")
+UNFILTER = re.compile(r"\b(quita|quitar|remove|elimina|eliminar)\b")
+FILTER = re.compile(r"\b(filtra|filtrar|filter|solo|only|agrega|añade|anade|add)\b")
+OPEN = re.compile(r"\b(abre|abrir|abreme|open|ve a|ir a|go to|muestrame|muéstrame|show me|"
+                  r"llevame|lleva me|navega a)\b")
+COMPARE_LEAD = re.compile(
+    r"\b(comparado con|comparada con|comparado a|comparar con|compara con|comparame con|"
+    r"compárame con|versus|vs\.?|contra|against|compared (?:to|with)|"
+    r"compare (?:to|with))\b")
+SAME_PERIOD_YEAR = re.compile(
+    r"\b(mismo (?:mes|trimestre|periodo|período) del (?:ano|año) pasado|"
+    r"same (?:month|quarter|period) last year)\b")
+NO_COMPARE = re.compile(
+    r"\b(sin comparacion|sin comparación|sin comparar|no compares|no comparar|"
+    r"without comparison|no comparison|sin comparativo)\b")
+COMPARE_PREVIOUS_PERIOD = re.compile(
+    r"\b(el mes pasado|el mes anterior|mes pasado|mes anterior|periodo anterior|"
+    r"período anterior|el periodo anterior|el período anterior|last month|previous month|"
+    r"the previous month|last period|previous period)\b")
+COMPARE_PREVIOUS_YEAR = re.compile(
+    r"\b(el ano pasado|el año pasado|el ano anterior|el año anterior|ano pasado|año pasado|"
+    r"ano anterior|año anterior|last year|previous year|the previous year|"
+    r"mismo periodo del ano pasado|mismo período del año pasado|"
+    r"mismo mes del ano pasado|mismo mes del año pasado|mismo trimestre del ano pasado|"
+    r"mismo trimestre del año pasado|same (?:month|quarter|period) last year)\b")
+COMPARE_PREVIOUS_QUARTER = re.compile(r"\b(el trimestre pasado|trimestre pasado|last quarter|"
+                                      r"previous quarter)\b")
+
+PERIODS = (
+    (re.compile(r"\b(este ano|este año|ano en curso|año en curso|this year|year to date|ytd)\b"),
+     "ytd"),
+    (re.compile(r"\b(el ano pasado|el año pasado|ano pasado|año pasado|last year|"
+                r"previous year)\b"), "last_year"),
+    (re.compile(r"\b(este trimestre|trimestre en curso|this quarter|quarter to date|qtd)\b"),
+     "qtd"),
+    (re.compile(r"\b(el trimestre pasado|trimestre pasado|last quarter|previous quarter)\b"),
+     "last_quarter"),
+    (re.compile(r"\b(este mes|mes en curso|this month|month to date|mtd)\b"), "mtd"),
+    (re.compile(r"\b(el mes pasado|el mes anterior|mes pasado|mes anterior|last month|"
+                r"previous month)\b"), "last_month"),
+    (re.compile(r"\b(esta semana|this week|semana en curso)\b"), "this_week"),
+    (re.compile(r"\b(la semana pasada|semana pasada|last week|previous week)\b"), "last_week"),
+    (re.compile(r"\b(hoy|today)\b"), "today"),
+    (re.compile(r"\b(ayer|yesterday)\b"), "yesterday"),
+    (re.compile(r"\b(ultimos 7 dias|últimos 7 días|ultimos siete dias|last 7 days|last seven "
+                r"days|past week)\b"), "last_7_days"),
+    (re.compile(r"\b(ultimos 12 meses|últimos 12 meses|ultimos doce meses|last 12 months|"
+                r"last twelve months)\b"), "last_12_months"),
+)
+
+#: What a preset becomes when the report does not allow it but does allow `custom`.
+#: (start, end) relative to `today`.
+_CUSTOM_EQUIVALENTS = {
+    "ytd": lambda today: (date(today.year, 1, 1), today),
+    "qtd": lambda today: (date(today.year, 3 * ((today.month - 1) // 3) + 1, 1), today),
+    "mtd": lambda today: (date(today.year, today.month, 1), today),
+    "last_7_days": lambda today: (today - timedelta(days=7), today - timedelta(days=1)),
+    "last_12_months": None,
+}
+
+ES_RANGE = (
+    re.compile(r"\bdel? (\d{1,2}) al (\d{1,2}) de ([a-z]+)\b"),
+    re.compile(r"\bentre el (\d{1,2}) y el (\d{1,2}) de ([a-z]+)\b"),
+    re.compile(r"\b(\d{1,2}) al (\d{1,2}) de ([a-z]+)\b"),
+)
+ES_CROSS = re.compile(r"\bdel? (\d{1,2}) de ([a-z]+) al (\d{1,2}) de ([a-z]+)\b")
+EN_RANGE = (
+    re.compile(r"\bfrom ([a-z]+) (\d{1,2})(?:st|nd|rd|th)? to (\d{1,2})(?:st|nd|rd|th)?\b"),
+    re.compile(r"\bfrom the (\d{1,2})(?:st|nd|rd|th)? to the (\d{1,2})(?:st|nd|rd|th)? "
+               r"of ([a-z]+)\b"),
+    re.compile(r"\bbetween (\d{1,2}) and (\d{1,2}) (?:of )?([a-z]+)\b"),
+)
+EN_CROSS = re.compile(r"\bfrom ([a-z]+) (\d{1,2})(?:st|nd|rd|th)? to ([a-z]+) "
+                      r"(\d{1,2})(?:st|nd|rd|th)?\b")
+
+
+def _fold(text: str) -> str:
+    return matcher.fold(text)
+
+
+def _standalone(pattern: re.Pattern[str], text: str) -> bool:
+    """A verb that is the whole command (possibly with «la tarjeta»/«card»)."""
+    match = pattern.search(text)
+    if not match:
+        return False
+    rest = " ".join((text[:match.start()] + " " + text[match.end():]).split())
+    return rest in ("", "la", "el", "tarjeta", "card", "la tarjeta", "the card")
+
+
+def _month_range(year: int, month: int) -> tuple[date, date]:
+    return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+
+
+def _month_year(month: int, today: date) -> int:
+    return today.year - 1 if month > today.month else today.year
+
+
+def _absolute_month(month: int, today: date) -> tuple[date, date]:
+    return _month_range(_month_year(month, today), month)
+
+
+def _quarter_range(year: int, quarter: int) -> tuple[date, date]:
+    first = date(year, 3 * (quarter - 1) + 1, 1)
+    last_month = 3 * quarter
+    return first, date(year, last_month, calendar.monthrange(year, last_month)[1])
+
+
+def _previous_quarter(today: date) -> tuple[date, date]:
+    quarter = (today.month - 1) // 3 + 1
+    if quarter == 1:
+        return _quarter_range(today.year - 1, 4)
+    return _quarter_range(today.year, quarter - 1)
+
+
+def _previous_month(today: date) -> tuple[date, date]:
+    first = date(today.year, today.month, 1)
+    previous_end = first - timedelta(days=1)
+    return date(previous_end.year, previous_end.month, 1), previous_end
+
+
+def _previous_year(today: date) -> tuple[date, date]:
+    return date(today.year - 1, 1, 1), date(today.year - 1, 12, 31)
+
+
+def _this_week(today: date) -> tuple[date, date]:
+    return today - timedelta(days=today.weekday()), today
+
+
+def _last_week(today: date) -> tuple[date, date]:
+    start = today - timedelta(days=today.weekday()) - timedelta(days=7)
+    return start, start + timedelta(days=6)
+
+
+def _date_in_month(month: int, day: int, today: date) -> date | None:
+    year = _month_year(month, today)
+    if day < 1 or day > calendar.monthrange(year, month)[1]:
+        return None
+    return date(year, month, day)
+
+
+def _match_range(text: str, today: date) -> tuple[date, date] | None:
+    match = ES_CROSS.search(text)
+    if match:
+        d1, m1, d2, m2 = match.groups()
+        first = _date_in_month(MONTHS.get(m1, 0), int(d1), today)
+        second = _date_in_month(MONTHS.get(m2, 0), int(d2), today)
+        if first and second and first <= second:
+            return first, second
+    match = EN_CROSS.search(text)
+    if match:
+        m1, d1, m2, d2 = match.groups()
+        first = _date_in_month(MONTHS.get(m1, 0), int(d1), today)
+        second = _date_in_month(MONTHS.get(m2, 0), int(d2), today)
+        if first and second and first <= second:
+            return first, second
+    for pattern in ES_RANGE:
+        match = pattern.search(text)
+        if match:
+            first_day, second_day, month = match.groups()
+            month_number = MONTHS.get(month)
+            if month_number:
+                first = _date_in_month(month_number, int(first_day), today)
+                second = _date_in_month(month_number, int(second_day), today)
+                if first and second and first <= second:
+                    return first, second
+    for index, pattern in enumerate(EN_RANGE):
+        match = pattern.search(text)
+        if not match:
+            continue
+        groups = match.groups()
+        if index == 0:
+            month, first_day, second_day = groups
+            month_number = MONTHS.get(month)
+            if month_number:
+                first = _date_in_month(month_number, int(first_day), today)
+                second = _date_in_month(month_number, int(second_day), today)
+                if first and second and first <= second:
+                    return first, second
+        elif index == 1:
+            first_day, second_day, month = groups
+            month_number = MONTHS.get(month)
+            if month_number:
+                first = _date_in_month(month_number, int(first_day), today)
+                second = _date_in_month(month_number, int(second_day), today)
+                if first and second and first <= second:
+                    return first, second
+        else:
+            first_day, second_day, month = groups
+            month_number = MONTHS.get(month)
+            if month_number:
+                first = _date_in_month(month_number, int(first_day), today)
+                second = _date_in_month(month_number, int(second_day), today)
+                if first and second and first <= second:
+                    return first, second
+    return None
+
+
+def _custom_range_for(preset: str, today: date) -> tuple[date, date] | None:
+    if preset == "ytd":
+        return date(today.year, 1, 1), today
+    if preset == "qtd":
+        return _CUSTOM_EQUIVALENTS["qtd"](today)
+    if preset == "mtd":
+        return date(today.year, today.month, 1), today
+    if preset == "last_month":
+        return _previous_month(today)
+    if preset == "last_year":
+        return _previous_year(today)
+    if preset == "last_quarter":
+        return _previous_quarter(today)
+    if preset == "this_week":
+        return _this_week(today)
+    if preset == "last_week":
+        return _last_week(today)
+    if preset == "last_7_days":
+        return today - timedelta(days=7), today - timedelta(days=1)
+    if preset == "last_12_months":
+        first = date(today.year, today.month, 1)
+        for _ in range(12):
+            first = date(first.year - (first.month == 1), (first.month - 2) % 12 + 1, 1)
+        return first, date(today.year, today.month, 1) - timedelta(days=1)
+    return None
+
+
+def _period(text: str, today: date) -> tuple[str | None, date | None, date | None, str]:
+    """Return (preset, from, to, remaining text). Keeps the original preset name for `_CUSTOM`."""
+    explicit = _match_range(text, today)
+    if explicit:
+        return "custom", explicit[0], explicit[1], ""
+    for pattern, preset in PERIODS:
+        match = pattern.search(text)
+        if not match:
+            continue
+        if preset in ("ytd", "qtd", "mtd", "last_month", "last_7_days", "last_12_months"):
+            return preset, None, None, text
+        if preset == "today":
+            return "today", None, None, text
+        if preset == "yesterday":
+            return "yesterday", None, None, text
+        custom = _custom_range_for(preset, today)
+        if custom:
+            return "custom", custom[0], custom[1], text
+    for word, month in MONTHS.items():
+        if re.search(rf"\b{re.escape(word)}\b", text):
+            first, last = _absolute_month(month, today)
+            return "custom", first, last, text
+    return None, None, None, text
+
+
+def _comparison(text: str, today: date) -> tuple[str | None, date | None, date | None, str]:
+    """Return (mode, from, to, text without the comparison phrase)."""
+    if NO_COMPARE.search(text):
+        return "none", None, None, NO_COMPARE.sub(" ", text)
+    same = SAME_PERIOD_YEAR.search(text)
+    if same and not COMPARE_LEAD.search(text):
+        return "previous_year", None, None, (text[:same.start()] + " " +
+                                             text[same.end():]).strip()
+    lead = COMPARE_LEAD.search(text)
+    if not lead:
+        return None, None, None, text
+    after = text[lead.end():]
+    tail = after.strip()
+    # A comparison ends at a conjunction that starts a new clause.
+    tail = re.split(r"\b(y|and)\b", tail, maxsplit=1)[0].strip()
+    if COMPARE_PREVIOUS_YEAR.search(tail):
+        return "previous_year", None, None, _without(text, lead, after, tail)
+    if COMPARE_PREVIOUS_QUARTER.search(tail):
+        first, last = _previous_quarter(today)
+        return "custom", first, last, _without(text, lead, after, tail)
+    if COMPARE_PREVIOUS_PERIOD.search(tail):
+        return "previous_period", None, None, _without(text, lead, after, tail)
+    for word, month in MONTHS.items():
+        if re.search(rf"\b{re.escape(word)}\b", tail):
+            first, last = _absolute_month(month, today)
+            return "custom", first, last, _without(text, lead, after, tail)
+    if not tail:
+        return None, None, None, text
+    # "compara con X" where X is not a recognised period: leave it to the model.
+    return None, None, None, text
+
+
+def _without(text: str, lead: re.Match[str], after: str, tail: str) -> str:
+    """The phrase with the comparison removed; used only to read the period from the rest."""
+    offset = after.find(tail) if tail else 0
+    end = lead.end() + offset + len(tail)
+    return (text[:lead.start()] + " " + text[end:]).strip()
+
+
+def _split_values(phrase: str) -> list[str]:
+    parts = re.split(r"\s+(?:y|and|e)\s+|\s*,\s*", phrase)
+    cleaned = []
+    for part in parts:
+        value = part.strip(" .;:¡!¿?\"'")
+        value = re.sub(r"^(el|la|los|las|the)\s+", "", value)
+        if value and value not in cleaned:
+            cleaned.append(value)
+    return cleaned
+
+
+def _dimension_phrase(phrase: str, ctx: ParseContext) -> tuple[str | None, str]:
+    """Split a filter phrase into a dimension id (when named) and the remaining value text."""
+    folded = _fold(phrase)
+    for prefix in ("por ", "con ", "de ", "en ", "by ", "with ", "for "):
+        if folded.startswith(prefix):
+            folded = folded[len(prefix):]
+            break
+    for article in ("el ", "la ", "los ", "las ", "the "):
+        if folded.startswith(article):
+            folded = folded[len(article):]
+            break
+    for dimension in sorted(ctx.dimensions, key=lambda item: -len(item.label)):
+        variants = matcher.dimension_variants(dimension.label, dimension.id)
+        if dimension.label_en:
+            variants |= matcher.dimension_variants(dimension.label_en, dimension.id)
+        for variant in variants:
+            if folded == variant:
+                return dimension.id, ""
+            if folded.startswith(variant + " "):
+                return dimension.id, folded[len(variant) + 1:]
+    return None, folded
+
+
+def _filter_phrase(action: str, text: str, ctx: ParseContext) -> tuple[list[dict], bool]:
+    """Extract filters from the phrase that follows a filter/unfilter verb."""
+    if action == "clear":
+        return [], True
+    if action == "unfilter":
+        if UNFILTER.search(text):
+            rest = text[UNFILTER.search(text).end():]
+        else:
+            rest = text
+        rest = re.sub(r"\b(el|la|los|las|the)?\s*(filtro|filtros|filter|filters)\b", " ", rest)
+        dimension, values = _dimension_phrase(rest, ctx)
+        cleaned = _split_values(values)
+        return ([{"dimension": dimension, "values": cleaned}] if dimension else
+                [{"dimension": "__value__", "values": [value]} for value in cleaned]), True
+    match = FILTER.search(text)
+    rest = text[match.end():] if match else text
+    dimension, values = _dimension_phrase(rest, ctx)
+    cleaned = _split_values(values)
+    if not cleaned:
+        return [], False
+    if dimension:
+        return [{"dimension": dimension, "values": cleaned}], True
+    return [{"dimension": "__value__", "values": [value]} for value in cleaned], True
+
+
+def _component_phrase(text: str, ctx: ParseContext) -> str | None:
+    for component in sorted(ctx.components, key=lambda item: -len(item.title)):
+        for title in (component.title, component.title_en):
+            if title and _fold(title) in text:
+                return component.id
+    return None
+
+
+def _dashboard_phrase(text: str, ctx: ParseContext) -> DashboardName | None:
+    best: DashboardName | None = None
+    best_length = 0
+    for dashboard in ctx.dashboards:
+        for title in (dashboard.title, dashboard.title_en):
+            folded_title = _fold(title or "")
+            if folded_title and folded_title in text and len(folded_title) > best_length:
+                best, best_length = dashboard, len(folded_title)
+    return best
+
+
+def _current_is(dashboard: DashboardName | None, ctx: ParseContext) -> bool:
+    if dashboard is None or ctx.report_id is None:
+        return False
+    return dashboard.report_id == ctx.report_id or dashboard.code == ctx.report_id
+
+
+def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
+    """Parse one transcript. `None` = not understood (the caller may try the model)."""
+    if not text or not text.strip():
+        return None
+    folded = _fold(text)
+    if not folded:
+        return None
+
+    if FORBIDDEN.search(folded) or QUESTION_START.match(folded):
+        return ParsedIntent(action="refused", reason="forbidden")
+
+    # The comparison phrase is removed before the period is read, so "comparado con el mes pasado"
+    # is a comparison and not the period.
+    compare, compare_from, compare_to, without_compare = _comparison(folded, ctx.today)
+    period_text = without_compare
+    period, from_, to, _ = _period(period_text, ctx.today)
+
+    action: str | None = None
+    filters: list[dict] = []
+    component: str | None = None
+
+    if CLEAR.search(folded):
+        action, filters = "clear", []
+    elif UNFILTER.search(folded):
+        action = "unfilter"
+        filters, ok = _filter_phrase("unfilter", folded, ctx)
+        if not ok:
+            return None
+    elif TABLE.search(folded):
+        action = "table"
+        component = _component_phrase(folded, ctx)
+    elif MAXIMIZE.search(folded):
+        action = "maximize"
+        component = _component_phrase(folded, ctx)
+    elif _standalone(NEXT, folded):
+        action = "next"
+    elif _standalone(PREVIOUS, folded):
+        action = "previous"
+    elif CLOSE.search(folded):
+        action = "close"
+    elif FILTER.search(folded):
+        action = "filter"
+        filters, ok = _filter_phrase("filter", folded, ctx)
+        if not ok:
+            return None
+    else:
+        dashboard = _dashboard_phrase(folded, ctx)
+        if dashboard is not None and not _current_is(dashboard, ctx):
+            action = "open"
+        elif dashboard is not None and OPEN.search(folded):
+            return ParsedIntent(action="refused", reason="already_open")
+        elif period or compare:
+            action = "set"
+
+    if action is None:
+        # "abre X" with no named dashboard: let the model fallback try the catalogue.
+        return None
+
+    dashboard = _dashboard_phrase(folded, ctx) if action in ("open", "set", "filter") else None
+    if action == "open" and dashboard is None:
+        return None
+    intent = ParsedIntent(
+        action=action, filters=filters, component=component,
+        dashboard=dashboard.code if dashboard and action == "open" else None,
+        period=period, from_=from_, to=to, compare=compare,
+        compare_from=compare_from, compare_to=compare_to,
+    )
+    # A comparison phrase with no match means the parser did not understand it; do not pretend the
+    # whole phrase was consumed.
+    if COMPARE_LEAD.search(folded) and compare is None:
+        return None
+    return intent
+
+
+def custom_equivalent(preset: str, today: date) -> tuple[date, date] | None:
+    """The explicit range for a preset an author did not allow (service converts to custom)."""
+    return _custom_range_for(preset, today)

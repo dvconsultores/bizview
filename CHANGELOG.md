@@ -8,6 +8,31 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Talk to a dashboard: period, comparison, filters, cards and the table (069)**. A granted reader
+  holds a 56 px floating mic (phones and tablets; desktop only when the super user enables it) and
+  says, in Spanish or English, «ventas por marca de diciembre comparado con el mes pasado», «filtra
+  por reveex y calbos», «solo el vendedor Jesús Castellano», «quita el filtro de marca», «limpia
+  todo», «amplía clientes por monto», «siguiente», «cierra» or «muéstrame la tabla de productos». The
+  browser records Ogg Opus when the engine has it and 16 kHz mono WAV otherwise, uploads it to the
+  backend (never to the provider), and the backend transcribes it with DeepSeek ASR. A deterministic
+  ES/EN parser builds the intent first; one chat completion with a names-only catalogue runs only
+  when the parser is not confident, and the server validates the closed intent against the report
+  definition and the user's access before answering. Spoken filter values are matched locally
+  against the warehouse's distinct options (accent-, token- and phonetic-insensitive; several
+  choices ask «¿Cuál?»). The validated intent is applied through the existing URL state
+  (`period`, `from`, `to`, `compare`, `filter.<dim>`, `ampliar`, `tabla`), atomically, with a toast
+  that summarises it and **Deshacer**. Voice is off by default at three levels — installation
+  toggle, provider key (`VOICE_API_KEY`/`AI_API_KEY`, never returned) and per-user grant — with
+  per-user minute/command caps, an installation monthly cap, 10 commands/5 min with a 2-minute
+  cool-down, 50 concurrent provider requests, and 1 MiB/20 s clip limits. Actions outside the
+  allow-list answer «Eso no lo puedo hacer por voz». Everything is audited; transcripts are kept 30
+  days for the super user (switchable off) and purged by the worker/CLI. Settings in
+  **Administración → IA → Comandos de voz**, grants and caps in **Administración → Usuarios** (with
+  a role bulk action), a self off/on switch in **Perfil**, the help topic «Comandos de voz» (ES/EN),
+  `docs/INSTALL.md` + `docs/es/`, `.env.example` `VOICE_*` and migration `0063_voice_commands`.
+  No constitution change; the provider's TTS list omits Spanish, so spoken replies spell numbers in
+  words and are skipped if the provider refuses while the command still applies.
+
 - **Every table shows its shares and its totals, and the KPI numeral fits (067)**. «Ver como tabla»
   of a `ranking` or `table` view — drawn by a donut, pie, bar, ranking, table or asset — now lists,
   for each additive (`sql`) metric of the view, its value followed by its share (`% Unidades`,

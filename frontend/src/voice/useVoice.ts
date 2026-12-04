@@ -1,0 +1,274 @@
+/** The voice command state machine (feature 069): status, recording, upload and choices.
+ *
+ * No provider code is loaded while voice is disabled: the recorder module is imported the first
+ * time the mic is pressed, so an installation without a key never downloads the audio path.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/client";
+import { fetchVoiceStatus, sendVoiceCommand, type CommandContext } from "../api/voice";
+import { t as liveT } from "../i18n/live";
+import type { ResolvedIntent, VoiceChoice, VoiceResult, VoiceStatus } from "./types";
+import type { Recording } from "./recorder";
+
+export type VoiceState = "idle" | "listening" | "transcribing" | "understood" | "not_understood";
+
+const CHIP_MS = 6_000;
+const TAP_MS = 400;
+
+function useNarrow(): boolean {
+  const query = "(max-width: 1023px)";
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== "undefined" && typeof window.matchMedia === "function"
+      && window.matchMedia(query).matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(query);
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener?.("change", update);
+    return () => media.removeEventListener?.("change", update);
+  }, []);
+  return narrow;
+}
+
+/** The viewport rule of the brief: phones/tablets always, desktop only when enabled. */
+export function voiceVisible(status: VoiceStatus | null, narrow: boolean): boolean {
+  if (!status || !status.installed || !status.granted || !(narrow || status.desktop_visible)) {
+    return false;
+  }
+  // A cap or a cool-down keeps the mic on screen but disabled, so the reason is visible; a missing
+  // grant, a missing key or the installation switch removes it.
+  return !["disabled", "no_key", "not_granted", "inactive", "self_disabled"].includes(
+    status.reason ?? "",
+  );
+}
+
+export interface UseVoiceOptions {
+  reportId?: string | null;
+  context: () => CommandContext;
+  onApply: (resolved: ResolvedIntent) => void;
+  /** called after a successful command so the page can refresh its status/remaining minutes */
+  onAfterCommand?: () => void;
+}
+
+export interface UseVoice {
+  status: VoiceStatus | null;
+  visible: boolean;
+  state: VoiceState;
+  level: number;
+  transcript: string;
+  message: string | null;
+  choices: VoiceChoice[];
+  pressStart: () => Promise<void>;
+  pressEnd: () => void;
+  choose: (choice: VoiceChoice) => void;
+  clear: () => void;
+  reload: () => void;
+}
+
+export function useVoice(options: UseVoiceOptions): UseVoice {
+  const narrow = useNarrow();
+  const [status, setStatus] = useState<VoiceStatus | null>(null);
+  const [state, setState] = useState<VoiceState>("idle");
+  const [level, setLevel] = useState(0);
+  const [transcript, setTranscript] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [choices, setChoices] = useState<VoiceChoice[]>([]);
+  const recorder = useRef<import("./recorder").VoiceRecorder | null>(null);
+  const busy = useRef(false);
+  const autoStopped = useRef(false);
+  const pressedAt = useRef(0);
+  const chipTimer = useRef<number | undefined>(undefined);
+  const errorTimer = useRef<number | undefined>(undefined);
+  const lastIntentAction = useRef("filter");
+  const statusRef = useRef<VoiceStatus | null>(null);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const load = useCallback(() => {
+    if (typeof window === "undefined") return;
+    fetchVoiceStatus()
+      .then((data) => {
+        statusRef.current = data;
+        setStatus(data);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    load();
+    return () => {
+      recorder.current?.cancel();
+      if (chipTimer.current) window.clearTimeout(chipTimer.current);
+      if (errorTimer.current) window.clearTimeout(errorTimer.current);
+    };
+  }, [load]);
+
+  const visible = voiceVisible(status, narrow);
+
+  const showChip = useCallback((text: string) => {
+    setTranscript(text);
+    if (chipTimer.current) window.clearTimeout(chipTimer.current);
+    chipTimer.current = window.setTimeout(() => {
+      setTranscript("");
+      setState((current) => (current === "understood" ? "idle" : current));
+    }, CHIP_MS);
+  }, []);
+
+  const fail = useCallback((text: string) => {
+    setState("not_understood");
+    setMessage(text);
+    if (errorTimer.current) window.clearTimeout(errorTimer.current);
+    errorTimer.current = window.setTimeout(() => {
+      setState((current) => (current === "not_understood" ? "idle" : current));
+      setMessage(null);
+    }, 4_000);
+  }, []);
+
+  const send = useCallback(async (recording: Recording) => {
+    if (busy.current) return;
+    busy.current = true;
+    setState("transcribing");
+    setChoices([]);
+    try {
+      const result: VoiceResult = await sendVoiceCommand(recording.blob, {
+        durationMs: recording.durationMs,
+        reportId: optionsRef.current.reportId,
+        context: optionsRef.current.context(),
+      });
+      if (result.transcript) showChip(`“${result.transcript}”`);
+      if (result.status === "applied" && result.resolved) {
+        lastIntentAction.current = result.resolved.action;
+        optionsRef.current.onApply(result.resolved);
+        setState("understood");
+        setMessage(null);
+      } else if (result.status === "ambiguous") {
+        setState("understood");
+        setChoices(result.choices);
+        setMessage(result.message ?? liveT.voice.message.ambiguous);
+      } else {
+        fail(result.message ?? liveT.voice.message.notUnderstood);
+      }
+    } catch (error) {
+      const apiError = error instanceof ApiError ? error : null;
+      if (apiError?.code === "rate_limited" && apiError.retryAfter) {
+        fail(liveT.voice.error.rateLimited(apiError.retryAfter));
+      } else {
+        fail(apiError?.message ?? liveT.voice.message.notUnderstood);
+      }
+    } finally {
+      busy.current = false;
+      optionsRef.current.onAfterCommand?.();
+      load();
+    }
+  }, [fail, load, showChip]);
+
+  const stopAndSend = useCallback(async () => {
+    if (!recorder.current) return;
+    const recording = await recorder.current.stop();
+    recorder.current = null;
+    setLevel(0);
+    if (!recording) {
+      setState("idle");
+      return;
+    }
+    const limit = statusRef.current?.limits.max_bytes ?? 1_048_576;
+    if (recording.blob.size > limit) {
+      fail(liveT.voice.error.audioTooLarge);
+      return;
+    }
+    if (recording.durationMs > (statusRef.current?.limits.max_seconds ?? 20) * 1_000) {
+      fail(liveT.voice.error.audioTooLong);
+      return;
+    }
+    await send(recording);
+  }, [fail, send]);
+
+  const autoStop = useCallback(() => {
+    if (autoStopped.current) return;
+    autoStopped.current = true;
+    void stopAndSend();
+  }, [stopAndSend]);
+
+  const pressStart = useCallback(async () => {
+    if (!visible || busy.current || !statusRef.current?.enabled) return;
+    if (state === "listening") {
+      await stopAndSend();
+      return;
+    }
+    pressedAt.current = Date.now();
+    autoStopped.current = false;
+    setMessage(null);
+    try {
+      const module = await import("./recorder");
+      const instance = new module.VoiceRecorder();
+      instance.onLevel = (value) => setLevel(value);
+      instance.onAutoStop = () => autoStop();
+      recorder.current = instance;
+      await instance.start();
+      setState("listening");
+    } catch (error) {
+      recorder.current?.cancel();
+      recorder.current = null;
+      setLevel(0);
+      if (error instanceof DOMException && (error.name === "NotAllowedError"
+          || error.name === "SecurityError")) {
+        fail(liveT.voice.permissionDenied);
+      } else {
+        fail(liveT.voice.error.recorder);
+      }
+    }
+  }, [autoStop, fail, state, stopAndSend, visible]);
+
+  const pressEnd = useCallback(() => {
+    if (state !== "listening") return;
+    if (Date.now() - pressedAt.current < TAP_MS) return; // a tap keeps recording until the next tap
+    void stopAndSend();
+  }, [state, stopAndSend]);
+
+  const choose = useCallback((choice: VoiceChoice) => {
+    const action = lastIntentAction.current === "unfilter" ? "unfilter" : "filter";
+    setChoices([]);
+    setMessage(null);
+    optionsRef.current.onApply({
+      action,
+      dashboard: null,
+      period: null,
+      compare: null,
+      filters: action === "filter"
+        ? [{ dimension: choice.dimension, label: choice.label, values: [choice.value] }]
+        : [],
+      unfilter: action === "unfilter"
+        ? [{ dimension: choice.dimension, label: choice.label, values: [choice.value] }]
+        : [],
+      clear: false,
+      component: null,
+      noop: false,
+      reason: null,
+    });
+    showChip(`${choice.label}: ${choice.value}`);
+  }, [showChip]);
+
+  const clear = useCallback(() => {
+    setChoices([]);
+    setMessage(null);
+    setTranscript("");
+    setState("idle");
+  }, []);
+
+  return {
+    status,
+    visible,
+    state,
+    level,
+    transcript,
+    message,
+    choices,
+    pressStart,
+    pressEnd,
+    choose,
+    clear,
+    reload: load,
+  };
+}

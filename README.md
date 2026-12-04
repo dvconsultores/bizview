@@ -117,6 +117,7 @@ Step by step, with the file behind each step and the diagram: [docs/RENDERING.md
 | A design system shared by screens, PDFs and emails | [050](specs/050-ui-design-system/spec.md) |
 | Themes as data: a library of tokens an author can ship inside a project and apply to a report | [047](specs/047-themes-as-data/spec.md), [051](specs/051-theme-application/spec.md) |
 | Parameters and filters as one inline sheet on the report page | [053](specs/053-parameters-sheet/spec.md) |
+| Voice commands: say the period, comparison, filters, a card or the table — view-only, granted per user, capped and audited | [069](specs/069-voice-commands/spec.md) |
 | Sign in with Google, with domain rules and role mapping | [054](specs/054-google-signin-rbac/spec.md) |
 | Sharing: expiring read-only links, email delivery to any list of addresses, scheduled sends | [018](specs/018-dashboard-sharing/spec.md), [058](specs/058-mailing-lists/spec.md) |
 | Spanish and English, dark mode, PDF and CSV export | [022](specs/022-i18n-en-es/spec.md), [006](specs/006-dark-mode/spec.md) |
@@ -138,6 +139,7 @@ Mobile first: every screen works from 320 px, WCAG 2.2 AA. How to write reports:
 | Branding | `PRODUCT_NAME`, `ORGANIZATION_NAME`, `LOGO_URL`, `DEFAULT_LOCALE`, `TIMEZONE` |
 | Projects | `PROJECTS_DIR`, `PROJECT_MAX_MB`, `IMAGE_CACHE_DIR`, `IMAGE_CACHE_DAYS` |
 | AI (optional, off by default, **help only**) | `AI_PROVIDER` (`none` / `anthropic` / `openai_compatible`), `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL` (any OpenAI-compatible endpoint, including local models) |
+| Voice commands (optional, off by default, **view only**) | `VOICE_PROVIDER` (`deepseek`), `VOICE_API_KEY` (falls back to `AI_API_KEY`), `VOICE_BASE_URL`, `VOICE_MODEL`, `VOICE_TIMEOUT_SECONDS`; enabled per installation and granted per user |
 | Mail and sharing | `SMTP_*`, `EMAIL_ALLOWED_DOMAINS`, `SHARE_LINKS_ENABLED` |
 | Images | `BIZVIEW_IMAGE_PREFIX`, `BIZVIEW_VERSION` |
 

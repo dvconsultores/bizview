@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { join } from "node:path";
 
 // Browser matrix of FR-027 / SC-006 at the phone widths of SC-005.
 const widths = [320, 375];
@@ -34,7 +35,19 @@ export default defineConfig({
     // Feature 068: the production phone width, and the project the required CI job targets.
     {
       name: "chromium-393",
-      use: { ...devices["Desktop Chrome"], viewport: { width: 393, height: 851 }, deviceScaleFactor: 2 },
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 393, height: 851 },
+        deviceScaleFactor: 2,
+        // Feature 069: the voice spec feeds a recorded WAV through Chromium's fake microphone.
+        launchOptions: {
+          args: [
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+            `--use-file-for-fake-audio-capture=${join(process.cwd(), "tests/e2e/fixtures/voice-sample.wav")}`,
+          ],
+        },
+      },
     },
   ],
   // The backend rebuilds a throwaway schema on every run: 45 migrations plus the workspace seed,
