@@ -84,7 +84,7 @@ test.describe("view as table", () => {
 test.describe("phone", () => {
   test.use({ viewport: { width: 360, height: 800 } });
 
-  test("the search, row count and export actions stay on one row", async ({ page }) => {
+  test("the search takes a row of its own and count + copy + download the 3 columns below", async ({ page }) => {
     await page.setViewportSize({ width: 393, height: 851 });
     await open(page);
     await page.locator('[data-layout-id="ranking"] button[aria-expanded]').click();
@@ -119,11 +119,20 @@ test.describe("phone", () => {
       };
     });
     expect(measured).not.toBeNull();
-    const centers = [measured!.search!.center, measured!.count!.center,
-                     ...measured!.actions.map((action) => action.center)];
-    expect(Math.max(...centers) - Math.min(...centers), "one row").toBeLessThanOrEqual(2);
-    expect(measured!.search!.width, "the search keeps usable width").toBeGreaterThanOrEqual(120);
-    expect(measured!.count!.right).toBeLessThanOrEqual(measured!.actions[0].left + 1);
+    // Convergence of 064 (owner, 2026-12-04): the search had one row split into four squeezed
+    // columns. Now it is one column on its own row, and the second row is exactly three columns.
+    const secondRow = [measured!.count!.center, ...measured!.actions.map((action) => action.center)];
+    expect(Math.max(...secondRow) - Math.min(...secondRow), "count + actions share one row")
+      .toBeLessThanOrEqual(2);
+    expect(measured!.search!.bottom, "the search keeps a row of its own")
+      .toBeLessThanOrEqual(Math.min(measured!.count!.top, measured!.actions[0].top) + 1);
+    expect(measured!.search!.width, "the search takes the dialog's width")
+      .toBeGreaterThanOrEqual(measured!.toolbar.width - 2);
+    // Three columns: the count opens the row, the download closes it, copy sits in the middle.
+    expect(measured!.count!.left - measured!.toolbar.left).toBeLessThanOrEqual(2);
+    expect(measured!.toolbar.right - measured!.actions[1].right).toBeLessThanOrEqual(2);
+    expect(measured!.actions[0].center, "copy is the middle column")
+      .toBeGreaterThan(measured!.count!.right);
     expect(measured!.actions).toHaveLength(2);
     for (const action of measured!.actions) {
       expect(action.height, "44 px touch target").toBeGreaterThanOrEqual(43);

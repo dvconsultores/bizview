@@ -89,6 +89,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **The table dialog's search gets a row of its own on a phone**. The owner's evidence (2026-12-04,
+  «Datos: Marcas por monto top 10», 393 px) was the toolbar under the dialog title: the search field,
+  the row count and the copy/download icons shared one row, so the field was squeezed into four
+  narrow columns. Feature 068c had deliberately forced that single row for the previous complaint;
+  below 640 px the tools are now a **3-column grid** — the search alone on the first row at the
+  dialog's full width, and exactly three cells below it (row count · copy · download, with the
+  count opening the row). From 640 px it returns to one flex row, search taking the free width and
+  the actions showing their labels. The copy announcement stays `sr-only`, so it never becomes a
+  fourth column.
+
 - **The card actions are one compact toolbar again, instead of three buttons scattered over the
   corner**. The owner's evidence (2026-12-04, production `/r/ventas-marca`, desktop) was that «Ver
   como tabla», «⋯» and «Ampliar» sat ~50 px apart across every card's top-right corner, and on KPI

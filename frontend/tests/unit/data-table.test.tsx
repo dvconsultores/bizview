@@ -253,17 +253,33 @@ describe("CardDataTable", () => {
     );
   });
 
-  it("keeps the search, count and export actions in one toolbar row", () => {
+  it("puts the search on its own row and the count + export actions on a 3-column row", () => {
+    // Convergence of 064 (owner, 2026-12-04): on a phone the field shared one row with the count
+    // and two icons — four squeezed columns. One column for the search, three for the rest.
     mount(<CardDataTable view={ranking} options={{ def }} currency="USD" />);
     const toolbar = container.querySelector("[data-table-toolbar]");
     expect(toolbar).not.toBeNull();
-    expect(toolbar!.querySelector('input[type="search"]')).not.toBeNull();
+    // Phone: a 3-column grid; from 640 px: one flex row again.
+    const tokens = new Set(toolbar!.className.split(/\s+/));
+    expect(tokens.has("grid-cols-3")).toBe(true);
+    expect(tokens.has("sm:flex")).toBe(true);
+    expect(tokens.has("sm:flex-nowrap")).toBe(true);
+    // No unscoped flex row survives: that would put the four controls back on one line.
+    expect(tokens.has("flex")).toBe(false);
+    expect(tokens.has("flex-nowrap")).toBe(false);
+    // The field takes the whole first row.
+    const field = toolbar!.querySelector('input[type="search"]')!.parentElement!;
+    expect(field.className).toContain("col-span-3");
+    // The second row has exactly three cells: count, copy, download.
     expect(toolbar!.querySelector("[data-card-data-count]")?.textContent).toBe(
       t.reportParams.dataTable.rows(2));
     const actions = [...toolbar!.querySelectorAll("button")];
     expect(actions).toHaveLength(2);
+    // Three cells share that second row: count, copy, download. The copy announcement is sr-only,
+    // so it is out of the grid flow and does not become a fourth column.
+    const status = toolbar!.querySelector('[role="status"]') as HTMLElement;
+    expect(status.className).toContain("sr-only");
     for (const action of actions) expect(action.getAttribute("aria-label")).toBeTruthy();
-    expect(toolbar!.className).not.toContain("flex-wrap");
   });
 
   it("keeps the totals row on screen and adds a subtotal for a search", () => {
