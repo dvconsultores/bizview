@@ -62,13 +62,6 @@ export function VoiceChip({
       </p>
     );
   }
-  if (transcript) {
-    return (
-      <p className="pointer-events-none mb-2 max-w-[min(22rem,calc(100vw-2rem))] rounded-xl bg-toast px-3 py-1.5 text-center text-xs font-medium text-white shadow-raised">
-        {transcript}
-      </p>
-    );
-  }
   if (message) {
     return (
       <p
@@ -79,6 +72,13 @@ export function VoiceChip({
           ? <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
           : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />}
         {message}
+      </p>
+    );
+  }
+  if (transcript) {
+    return (
+      <p className="pointer-events-none mb-2 max-w-[min(22rem,calc(100vw-2rem))] rounded-xl bg-toast px-3 py-1.5 text-center text-xs font-medium text-white shadow-raised">
+        {transcript}
       </p>
     );
   }

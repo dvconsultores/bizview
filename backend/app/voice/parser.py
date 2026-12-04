@@ -415,6 +415,39 @@ def _without(text: str, lead: re.Match[str], after: str, tail: str) -> str:
     return (text[:lead.start()] + " " + text[end:]).strip()
 
 
+def _preferred_months(
+    period: str | None, from_: date | None, to: date | None,
+    compare: str | None, compare_from: date | None, compare_to: date | None,
+    ctx: ParseContext,
+) -> tuple[str | None, date | None, date | None, str | None, date | None, date | None]:
+    """Express «noviembre contra octubre» with the presets the report allows.
+
+    A report may allow a custom period but only the preset comparisons (the usual shape). When the
+    period is the previous calendar month and the comparison is the one before it, `last_month` +
+    `previous_period` is exact and keeps the Parámetros selectors meaningful. If the report allows
+    a custom comparison, keep it: it can express any two months. Other month pairs that need a
+    custom comparison stay custom and the service refuses them with a message the reader can see.
+    """
+    if compare != "custom":
+        return period, from_, to, compare, compare_from, compare_to
+    if (not ctx.comparisons_allowed or "custom" in ctx.comparisons_allowed
+            or "previous_period" not in ctx.comparisons_allowed
+            or (ctx.periods_allowed and "last_month" not in ctx.periods_allowed)):
+        return period, from_, to, compare, compare_from, compare_to
+    previous_start, previous_end = _previous_month(ctx.today)
+    if period == "last_month":
+        compare_start, compare_end = _previous_month(previous_start)
+        if compare_from == compare_start and compare_to == compare_end:
+            return period, from_, to, "previous_period", None, None
+        return period, from_, to, compare, compare_from, compare_to
+    if period != "custom" or from_ != previous_start or to != previous_end:
+        return period, from_, to, compare, compare_from, compare_to
+    compare_start, compare_end = _previous_month(from_)
+    if compare_from != compare_start or compare_to != compare_end:
+        return period, from_, to, compare, compare_from, compare_to
+    return "last_month", None, None, "previous_period", None, None
+
+
 def _split_values(phrase: str) -> list[str]:
     parts = re.split(r"\s+(?:y|and|e)\s+|\s*,\s*", phrase)
     cleaned = []
@@ -515,6 +548,8 @@ def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
     compare, compare_from, compare_to, without_compare = _comparison(folded, ctx.today)
     period_text = without_compare
     period, from_, to, _ = _period(period_text, ctx.today)
+    period, from_, to, compare, compare_from, compare_to = _preferred_months(
+        period, from_, to, compare, compare_from, compare_to, ctx)
 
     action: str | None = None
     filters: list[dict] = []

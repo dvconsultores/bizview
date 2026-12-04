@@ -89,6 +89,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **«Genera noviembre contra octubre» now runs when the report only offers preset comparisons
+  (069)**. The parser emitted a custom comparison for two named months; a report that allows a
+  custom period but only `previous_period`/`previous_year` refused it. When the pair is the
+  previous calendar month and the one before it, the command becomes `last_month` +
+  `previous_period`, which is exact and keeps the Parámetros selectors meaningful. If the report
+  cannot express the pair, the refusal message is now shown instead of being hidden behind the
+  transcript chip.
+
 - **The voice mic can ask for microphone permission in every browser (069)**. The edge sent
   `Permissions-Policy: microphone=()`, which disabled `getUserMedia` before Chrome, Firefox, Opera
   or Safari could show a prompt. Signed-in app pages now allow `microphone=(self)`; share links,
