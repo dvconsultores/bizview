@@ -50,9 +50,11 @@ cd frontend && npx playwright install && npm run e2e      # Chromium/Firefox/Web
 bash deploy/tests/test_install.sh                         # instalador (REAL_DOCKER=1 para comprobar compose)
 ```
 
-Ejecútalas antes de proponer un cambio: son las comprobaciones que pasan los mantenedores, y la CI
-ejecuta los mismos comandos. Las pruebas del backend usan la base de datos PostgreSQL de
-`DATABASE_URL_BI` y crean y eliminan allí esquemas temporales `app_test_*`.
+Ejecútalas antes de proponer un cambio: son las comprobaciones que pasan los mantenedores. No hay
+CI alojada: el repositorio no tiene flujos de GitHub Actions y las imágenes Docker se construyen y
+despliegan a mano, así que estos comandos se ejecutan localmente antes de construir la imagen. Las
+pruebas del backend usan la base de datos PostgreSQL de `DATABASE_URL_BI` y crean y eliminan allí
+esquemas temporales `app_test_*`.
 
 ## Flujo de especificación
 

@@ -49,9 +49,10 @@ cd frontend && npx playwright install && npm run e2e      # Chromium/Firefox/Web
 bash deploy/tests/test_install.sh                         # installer (REAL_DOCKER=1 for compose check)
 ```
 
-Run these before proposing a change — they are the checks the maintainers run, and CI runs the same
-commands. Backend tests use the PostgreSQL database in `DATABASE_URL_BI` and create and drop
-temporary `app_test_*` schemas there.
+Run these before proposing a change — they are the checks the maintainers run. There is no hosted
+CI: the repository has no GitHub Actions workflows, and the Docker images are built and deployed
+manually, so these commands are run locally before the image is built. Backend tests use the
+PostgreSQL database in `DATABASE_URL_BI` and create and drop temporary `app_test_*` schemas there.
 
 ## Specification workflow
 

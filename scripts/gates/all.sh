@@ -12,7 +12,7 @@
 #   08-markdown      fences, tables, relative links, headings and README parity (046)
 #
 # `all.sh` runs every gate that needs no database; 05 needs DATABASE_URL_BI and runs alone.
-# CI runs them all: .github/workflows/gates.yml.
+# Run them before every commit; there is no hosted CI (the Docker images are deployed manually).
 set -eu
 cd "$(dirname "$0")/../.."
 
