@@ -321,8 +321,65 @@ def describe(settings: dict, secrets: dict, app: Settings, *, path: str | None =
 
 def dialect_notes() -> dict:
     return {"kind": "sheets", "quote": "", "limit": "", "identifier_case": "sensitive",
-            "notes": "No SQL: one worksheet is one table; the first row is the header; declare "
-                     "the column types in the integration (they come from the structure pack)."}
+            "notes": "No SQL: one worksheet is one table. Each dataset's request names "
+                     "`worksheet` and optionally `header_row`; the columns are matched by "
+                     "header name (a missing header is an error naming the tab and the column). "
+                     "Cells arrive as the text shown in the sheet: declare transform.input "
+                     "columns as text and parse them in the transform."}
+
+
+def worksheets(settings: dict, secrets: dict, *, timeout: float | None = None) -> list[dict]:
+    """The spreadsheet's tabs (title and grid size), for checks and for the structure scan."""
+    return _worksheets(client(secrets, timeout=timeout), spreadsheet_id(settings.get("url", "")))
+
+
+def worksheet_header(settings: dict, secrets: dict, worksheet: str, header_row: int = 1, *,
+                     timeout: float | None = None) -> list:
+    """One header row of one worksheet exactly as the API returns it (values as text)."""
+    service = client(secrets, timeout=timeout)
+    row = int(header_row)
+    found = service.spreadsheets().values().get(
+        spreadsheetId=spreadsheet_id(settings.get("url", "")),
+        range=f"'{worksheet}'!A{row}:ZZ{row}").execute().get("values", [])
+    return found[0] if found else []
+
+
+def map_columns(header: list, columns: list[str]) -> tuple[dict[str, int], list[str], list[str]]:
+    """Match declared columns to header cells by name.
+
+    The header is normalised exactly as `describe` presents it (empty cells become `columna_N`,
+    a repeated name becomes `name_2`), so an integration written from the structure pack maps
+    back. There is no positional fallback: a declared column with no header of that name is
+    missing, and a header repeated among the declared names is ambiguous.
+    """
+    names, _notes = _header_names(header, 1)
+    index = {name: position for position, name in enumerate(names)}
+    raw = [str(cell or "").strip() for cell in header]
+    positions: dict[str, int] = {}
+    missing: list[str] = []
+    duplicated: list[str] = []
+    for column in columns:
+        name = str(column)
+        position = index.get(name)
+        if position is None:
+            missing.append(name)
+            continue
+        if raw.count(name) > 1:
+            duplicated.append(name)
+            continue
+        positions[name] = position
+    return positions, missing, duplicated
+
+
+def _map_or_raise(header: list, columns: list[str], worksheet: str) -> dict[str, int]:
+    positions, missing, duplicated = map_columns(header, columns)
+    if missing:
+        raise ValueError(t("sources.sheets.column_missing", worksheet=worksheet,
+                           column=", ".join(missing)))
+    if duplicated:
+        raise ValueError(t("sources.sheets.column_duplicated", worksheet=worksheet,
+                           column=", ".join(duplicated)))
+    return positions
 
 
 def read(sheet_id: str, secrets: dict, worksheet: str, *, start_row: int = 1,
@@ -360,20 +417,15 @@ def request_rows(settings: dict, secrets: dict, app: Settings, request: dict, pa
 
     rows = read(sheet_id, secrets, worksheet, start_row=header_row)
     if not rows:
-        return
+        raise ValueError(t("sources.sheets.no_header", worksheet=worksheet))
     header, *body = rows
-    index: dict[str, int] = {}
-    for position, label in enumerate(header):
-        index.setdefault(str(label or "").strip(), position)
-    positions = []
-    for position, column in enumerate(columns):
-        found = index.get(column)
-        positions.append(found if found is not None else position)
+    positions = _map_or_raise(header, list(columns), worksheet)
+    if not body:
+        return
     for batch in _batches(body):
         if cancel is not None and cancel.cancelled:
             raise Cancelled()
-        yield [{column: _cell(row, position)
-                for column, position in zip(columns, positions, strict=True)} for row in batch]
+        yield [{column: _cell(row, positions[column]) for column in columns} for row in batch]
 
 
 BATCH_ROWS = 5_000

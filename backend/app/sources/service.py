@@ -65,6 +65,11 @@ def list_all(db: Session) -> list[DataSource]:
     return list(db.scalars(select(DataSource).order_by(func.lower(DataSource.name))))
 
 
+def kinds_by_name(db: Session) -> dict[str, str]:
+    """{lower-cased source name: kind}, for the validator's shape check (feature 074)."""
+    return {src.name.strip().lower(): src.kind for src in list_all(db)}
+
+
 def _check_name(db: Session, name: str, exclude_id: int | None = None) -> str:
     name = (name or "").strip()
     if not 1 <= len(name) <= 80:

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from importlib import resources
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import sqlglot
 import yaml
@@ -808,7 +809,8 @@ def _names(values, limit: int = 30) -> str:
 
 
 def _check_integration(root: Path, entry: Entry, issues: list[Issue],
-                       known_sources: dict[str, str] | None) -> None:
+                       known_sources: dict[str, str] | None,
+                       source_kinds: dict[str, str] | None = None) -> None:
     a = entry.artifact
     iy = f"{entry.folder.as_posix()}/integration.yaml"
     if "timezone" in a and not _valid_timezone(a["timezone"]):
@@ -898,6 +900,26 @@ def _check_integration(root: Path, entry: Entry, issues: list[Issue],
                     if isinstance(req, dict):
                         _schema_errors("request", req, f"{where} ({extract['request']})",
                                        issues, file=rfile)
+                        # The shape has to match the source's kind when the installation told us
+                        # which kind that source is: a REST request on a sheet (or the reverse)
+                        # is a clear error instead of a run that reads nothing.
+                        kind = (source_kinds or {}).get(str(a.get("source", "")).strip().lower())
+                        if kind is not None:
+                            sheet_shape = "worksheet" in req
+                            if kind == "sheets" and not sheet_shape:
+                                issues.append(Issue(
+                                    where, "schema_error",
+                                    t("validate.sheets_request_required",
+                                      source=a["source"], file=extract["request"]),
+                                    file=rfile, path="/worksheet",
+                                    fix=t("validate.fix_sheets_request")))
+                            elif kind != "sheets" and sheet_shape:
+                                issues.append(Issue(
+                                    where, "schema_error",
+                                    t("validate.rest_request_required",
+                                      source=a["source"], file=extract["request"]),
+                                    file=rfile, path="/worksheet",
+                                    fix=t("validate.fix_records_fields_request")))
                         reqpath = str(req.get("path") or "")
                         if "://" in reqpath or reqpath.startswith("//") or "\\" in reqpath:
                             issues.append(Issue(where, "unsafe_sql",
@@ -946,9 +968,18 @@ def _check_integration(root: Path, entry: Entry, issues: list[Issue],
 def _check_transform(where: str, iy: str, path: str, ds: dict, tz: str,
                      issues: list[Issue]) -> None:
     spath = path + "/transform/sql"
+    # CURRENT_DATE is pinned to the day of the run in the integration's timezone, and only on a
+    # dataset that rewrites every row; a windowed dataset keeps rows from earlier runs.
+    today = None
+    if transform.full_load(ds):
+        try:
+            today = datetime.now(ZoneInfo(tz)).date()
+        except Exception:
+            today = datetime.now(UTC).date()
     check = sqlsafety.check_transform(
         ds["transform"]["sql"],
         {c: d["type"] for c, d in ds["transform"]["input"].items()},
+        today=today,
     )
     for p in check.problems:
         issues.append(Issue(
@@ -2093,7 +2124,9 @@ def _ignored_files(project_root: Path) -> list[str]:
 
 
 def _validate_v2(root: Path, issues: list[Issue], known: dict[str, str] | None,
-                 direct: DirectContext | None) -> tuple[dict, dict, dict, dict]:
+                 direct: DirectContext | None,
+                 source_kinds: dict[str, str] | None = None
+                 ) -> tuple[dict, dict, dict, dict]:
     """Workspace layout v2 (feature 020): artifacts and specs inside projects/<slug>/."""
     integrations: dict[str, Entry] = {}
     reports: dict[str, Entry] = {}
@@ -2160,7 +2193,7 @@ def _validate_v2(root: Path, issues: list[Issue], known: dict[str, str] | None,
             distributions.update(_load_distributions(root, slug, issues, seen))
     for entry in integrations.values():
         _check_spec(root, entry, issues)
-        _check_integration(root, entry, issues, known)
+        _check_integration(root, entry, issues, known, source_kinds)
     for entry in reports.values():
         _check_spec(root, entry, issues)
         _check_report(entry, integrations, issues, root, invalid_integrations, direct)
@@ -2170,8 +2203,10 @@ def _validate_v2(root: Path, issues: list[Issue], known: dict[str, str] | None,
     return integrations, reports, distributions, projects
 
 
-def validate(root: Path | str, *, known_sources: set[str] | None = None,
-             direct: DirectContext | None = None) -> Result:
+def validate(root: Path | str, *,
+             known_sources: set[str] | dict[str, str] | None = None,
+             direct: DirectContext | None = None,
+             source_kinds: dict[str, str] | None = None) -> Result:
     root = Path(root)
     issues: list[Issue] = []
     name, manifest_data = None, {}
@@ -2189,6 +2224,11 @@ def validate(root: Path | str, *, known_sources: set[str] | None = None,
         issues.append(Issue("bizview.yaml", "schema_error", t("validate.missing_yaml_in_root"),
                             file="bizview.yaml"))
     lay = _layout(root)
+    if isinstance(known_sources, dict):
+        # A caller that knows the kinds may pass them as the mapping itself.
+        source_kinds = source_kinds or {
+            name.strip().lower(): str(kind) for name, kind in known_sources.items()}
+        known_sources = set(known_sources)
     known = ({s.strip().lower(): s.strip() for s in known_sources}
              if known_sources is not None else None)
     if lay == "mixed":
@@ -2197,8 +2237,8 @@ def validate(root: Path | str, *, known_sources: set[str] | None = None,
         return Result(issues, {}, {}, None, name, manifest_data, layout="mixed")
     invalid_integrations: set[str] = set()
     if lay == "v2":
-        integrations, reports, distributions, projects = _validate_v2(root, issues, known,
-                                                                       direct)
+        integrations, reports, distributions, projects = _validate_v2(
+            root, issues, known, direct, source_kinds)
         result = Result(issues, integrations, reports, None, name, manifest_data, layout="v2",
                         projects=projects, distributions=distributions)
     else:
@@ -2206,7 +2246,7 @@ def validate(root: Path | str, *, known_sources: set[str] | None = None,
         reports = _load_entries(root, "report", issues)
         for entry in integrations.values():
             _check_spec(root, entry, issues)
-            _check_integration(root, entry, issues, known)
+            _check_integration(root, entry, issues, known, source_kinds)
         for entry in reports.values():
             _check_spec(root, entry, issues)
             _check_report(entry, integrations, issues, root, invalid_integrations, direct)

@@ -207,9 +207,10 @@ def validate_draft(
             build_tree(db, files, root, missing_specs)
             from app.engine import direct
 
-            source_names = {name.lower() for name in _source_names(db)}
-            result = wsv.validate(root, known_sources=source_names,
-                                  direct=direct.validation_context(db))
+            source_kinds = _source_kinds(db)
+            result = wsv.validate(root, known_sources=set(source_kinds),
+                                  direct=direct.validation_context(db),
+                                  source_kinds=source_kinds)
 
             errors: list[dict[str, Any]] = []
             warnings: list[dict[str, Any]] = []
@@ -291,18 +292,18 @@ def materialize(
     from app.engine import direct
 
     build_tree(db, files, root, missing_specs=[])
-    source_names = {name.lower() for name in _source_names(db)}
-    result = wsv.validate(root, known_sources=source_names,
-                          direct=direct.validation_context(db))
+    source_kinds = _source_kinds(db)
+    result = wsv.validate(root, known_sources=set(source_kinds),
+                          direct=direct.validation_context(db), source_kinds=source_kinds)
     if result.ok:
         wsv.write_lock(root, result.lock)
     return tmpdir, root, result
 
 
-def _source_names(db: Session) -> list[str]:
-    from app.sources.service import list_all
+def _source_kinds(db: Session) -> dict[str, str]:
+    from app.sources.service import kinds_by_name
 
-    return [src.name for src in list_all(db)]
+    return kinds_by_name(db)
 
 
 def _report_ids(files: dict[str, str]) -> list[str]:

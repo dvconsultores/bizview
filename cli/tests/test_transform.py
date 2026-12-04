@@ -4,7 +4,7 @@ Covers sqlsafety.check_transform refusals/regeneration and transform.check_outpu
 comparison, plus validate() integration behaviour with and without Polars installed.
 """
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -526,3 +526,119 @@ class TestValidateIntegration:
         bad = [i for i in result.issues if i.code == "invalid_reference" and
                "transform.input" in i.message]
         assert bad
+
+
+UNION_INPUT = {"t": {"type": "text"}, "d": {"type": "date"}}
+
+
+class TestUnionAll:
+    def test_union_all_is_allowed_and_keeps_both_branches(self):
+        check = sqlsafety.check_transform(
+            "SELECT t FROM input UNION ALL SELECT t FROM input", TYPES)
+        assert not check.problems
+        frame = pl.DataFrame(
+            [["a", 1, 1, 1.0, True, date(2026, 1, 1), datetime(2026, 1, 1)],
+             ["b", 1, 1, 1.0, True, date(2026, 1, 1), datetime(2026, 1, 1)]],
+            schema=transform.input_schema(INPUT, TZ), orient="row")
+        result = pl.SQLContext(input=frame.lazy()).execute(check.sql).collect()
+        assert result["t"].to_list() == ["a", "b", "a", "b"]
+
+    def test_union_all_inside_a_cte(self):
+        check = sqlsafety.check_transform(
+            "WITH a AS (SELECT t FROM input UNION ALL SELECT t FROM input) SELECT t FROM a",
+            TYPES)
+        assert not check.problems
+        assert check.sql is not None and "UNION ALL" in check.sql
+
+    def test_union_all_accepts_up_to_eight_branches(self):
+        branch = "SELECT t FROM input"
+        check = sqlsafety.check_transform(" UNION ALL ".join([branch] * 8), TYPES)
+        assert not check.problems
+
+    def test_nine_branches_are_refused(self):
+        branch = "SELECT t FROM input"
+        check = _as_problems(" UNION ALL ".join([branch] * 9))
+        assert any("8 ramas" in p.message for p in check.problems)
+
+    def test_union_without_all_is_refused_alone(self):
+        check = _as_problems("SELECT t FROM input UNION SELECT t FROM input")
+        assert any("UNION ALL" in p.message for p in check.problems)
+
+    def test_intersect_and_except_are_refused(self):
+        for sql in ("SELECT t FROM input INTERSECT SELECT t FROM input",
+                    "SELECT t FROM input EXCEPT SELECT t FROM input"):
+            check = _as_problems(sql)
+            assert any("INTERSECT" in p.message or "EXCEPT" in p.message
+                       for p in check.problems)
+
+    def test_a_join_inside_a_branch_is_refused(self):
+        check = _as_problems(
+            "SELECT t FROM input a JOIN input b ON TRUE "
+            "UNION ALL SELECT t FROM input"
+        )
+        assert [p.message for p in check.problems] == ["no se permiten JOIN"]
+
+    def test_every_branch_must_return_the_same_number_of_columns(self):
+        check = _as_problems(
+            "SELECT t FROM input UNION ALL SELECT t, t FROM input")
+        assert any("mismo número de columnas" in p.message for p in check.problems)
+
+    def test_the_same_rules_apply_to_each_branch(self):
+        check = _as_problems(
+            "SELECT t FROM input UNION ALL SELECT t FROM other")
+        assert any("tabla desconocida" in p.message for p in check.problems)
+        check = _as_problems(
+            "SELECT t FROM input UNION ALL SELECT t FROM input LIMIT 1")
+        assert any("LIMIT" in p.message for p in check.problems)
+
+
+class TestCurrentDate:
+    def test_current_date_is_refused_by_default(self):
+        check = _as_problems("SELECT CURRENT_DATE AS x FROM input")
+        assert any("incremental.mode: full" in p.message for p in check.problems)
+
+    def test_current_date_is_pinned_to_the_run_day(self):
+        check = sqlsafety.check_transform(
+            "SELECT CURRENT_DATE AS x, EXTRACT(YEAR FROM CURRENT_DATE) AS y FROM input",
+            TYPES, today=date(2026, 12, 4))
+        assert not check.problems
+        assert check.sql is not None
+        assert "CURRENT_DATE" not in check.sql
+        assert "2026-12-04" in check.sql
+        frame = pl.DataFrame(
+            [["a", 1, 1, 1.0, True, date(2026, 1, 1), datetime(2026, 1, 1)]],
+            schema=transform.input_schema(INPUT, TZ), orient="row")
+        result = pl.SQLContext(input=frame.lazy()).execute(check.sql).collect()
+        assert result["x"].to_list() == [date(2026, 12, 4)]
+        assert result["y"].to_list() == [2026]
+
+    def test_current_timestamp_stays_refused(self):
+        check = _as_problems("SELECT CURRENT_TIMESTAMP AS x FROM input")
+        assert any("current_timestamp" in p.message.lower() for p in check.problems)
+
+    def test_current_date_in_a_windowed_dataset_is_refused_at_validation(self, ws):
+        self._add(ws, {
+            "input": {"fecha": {"type": "date"}},
+            "sql": "SELECT CURRENT_DATE AS x FROM input",
+        }, incremental={"window_days": 7})
+        result = validate(ws)
+        problems = [i for i in result.issues if i.code == "unsafe_sql"]
+        assert any("incremental.mode: full" in i.message for i in problems), problems
+
+    def test_current_date_in_a_full_dataset_validates(self, ws):
+        self._add(ws, {
+            "input": {"fecha": {"type": "date"}},
+            "sql": "SELECT CURRENT_DATE AS x FROM input",
+        }, incremental={"mode": "full"})
+        result = validate(ws)
+        assert not [i for i in result.issues if i.code.startswith("transform_")]
+
+    @staticmethod
+    def _add(ws, transform_values, *, incremental=None):
+        path = ws / "integrations/ventas/integration.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["datasets"]["products"]["transform"] = transform_values
+        data["datasets"]["products"]["columns"] = {"x": {"type": "date"}}
+        if incremental is not None:
+            data["datasets"]["products"]["incremental"] = incremental
+        path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True))

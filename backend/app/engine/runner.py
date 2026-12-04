@@ -230,11 +230,12 @@ def _extract(pg: psycopg.Connection, plan: Plan, staging: str, *, integration: d
              tz: str, check: Callable[[], None],
              cancel: extract.Cancel | None = None,
              spill_label: str | None = None,
-             origin: psycopg.Connection | None = None) -> None:
+             origin: psycopg.Connection | None = None,
+             today: date | None = None) -> None:
     ds, columns = plan.ds, list(plan.ds["columns"])
     params = {"window_start": plan.start, "window_end": plan.end}
     time_left = max(1, int(deadline - time.monotonic()))
-    compiled = transform.compile(ds, tz)
+    compiled = transform.compile(ds, tz, today=today)
     if compiled is not None:
         _extract_transformed(pg, plan, staging, compiled, files=files, source=source,
                              secrets=secrets, app=app, params=params, time_left=time_left,
@@ -851,6 +852,9 @@ def _run(db: Session, run: IntegrationRun, integration: dict, files: dict, *, ap
          tz: ZoneInfo, tz_name: str, now: datetime, deadline: float,
          kind: str, lock_pg: psycopg.Connection | None = None) -> IntegrationRun:
     iid = integration["id"]
+    # One day for the whole run: `CURRENT_DATE` in a full transform is stamped with this value,
+    # in the integration's timezone, never with the server's clock zone.
+    today = now.astimezone(tz).date()
     source = db.scalar(select(DataSource).where(
         DataSource.name.ilike(integration["source"].strip())))
     if source is None:
@@ -908,7 +912,7 @@ def _run(db: Session, run: IntegrationRun, integration: dict, files: dict, *, ap
                         _extract(pg, plan, staging, integration=integration, files=files,
                                  source=source, secrets=secrets, app=app, deadline=deadline,
                                  tz=tz_name, check=stop, cancel=cancel,
-                                 spill_label=str(run.id), origin=origin)
+                                 spill_label=str(run.id), origin=origin, today=today)
                         stop()
                         _run_checks(pg, plan, staging, files=files, source=source,
                                     secrets=secrets, app=app, tz=tz_name, deadline=deadline,

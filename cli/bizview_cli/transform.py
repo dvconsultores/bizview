@@ -52,6 +52,18 @@ def available() -> bool:
     return load_polars() is not None
 
 
+def full_load(dataset: dict) -> bool:
+    """True when every run rewrites every row, so `CURRENT_DATE` cannot go stale.
+
+    A dataset with `incremental.mode: full` (or with no `window_days`) is a full load; a windowed
+    dataset keeps rows loaded by earlier runs and must not carry the day of *this* run.
+    """
+    incremental = dataset.get("incremental")
+    if not isinstance(incremental, dict):
+        return True
+    return incremental.get("mode") == "full" or "window_days" not in incremental
+
+
 def input_schema(input_cols: dict[str, dict], tz: str) -> dict:
     """Map `transform.input` columns to Polars dtypes."""
     pl = load_polars()

@@ -403,6 +403,76 @@ def test_sheets_explains_a_sheet_nobody_shared(monkeypatch):
     assert result.ok is False and "bi@proyecto.iam.gserviceaccount.com" in result.message
 
 
+def test_sheets_matches_columns_by_header_name_and_names_what_is_missing():
+    positions, missing, duplicated = sheets.map_columns(
+        ["codigo", "nombre", "nombre", ""], ["codigo", "nombre_2", "columna_4"])
+    assert positions == {"codigo": 0, "nombre_2": 2, "columna_4": 3}
+    assert missing == [] and duplicated == []
+
+    positions, missing, duplicated = sheets.map_columns(["codigo", "nombre"], ["codigo", "plan"])
+    assert positions == {"codigo": 0}
+    assert missing == ["plan"] and duplicated == []
+
+    _positions, missing, duplicated = sheets.map_columns(
+        ["nombre", "nombre"], ["nombre"])
+    assert missing == [] and duplicated == ["nombre"]
+
+
+def test_sheets_request_reads_by_header_and_refuses_a_missing_column(monkeypatch):
+    data = {"Miembros": [["codigo", "plan"], ["M001", "Mensual"]]}
+    monkeypatch.setattr(sheets, "client",
+                        lambda secrets, timeout=None: _FakeSheets(data))
+    settings = {"url": "https://docs.google.com/spreadsheets/d/"
+                       "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit"}
+    rows = list(sheets.request_rows(settings, {}, APP, {"worksheet": "Miembros"}, {},
+                                    ["codigo", "plan"], time_limit_s=10))
+    assert rows == [[{"codigo": "M001", "plan": "Mensual"}]]
+
+    with pytest.raises(ValueError, match=r"Miembros.*cuota_usd"):
+        list(sheets.request_rows(settings, {}, APP, {"worksheet": "Miembros"}, {},
+                                 ["codigo", "cuota_usd"], time_limit_s=10))
+    with pytest.raises(ValueError, match="Otra"):
+        list(sheets.request_rows(settings, {}, APP,
+                                 {"worksheet": "Otra", "header_row": 1}, {},
+                                 ["codigo"], time_limit_s=10))
+
+
+def test_sheets_request_headers_only_loads_zero_rows(monkeypatch):
+    data = {"Clases": [["fecha", "hora", "coach"]]}
+    monkeypatch.setattr(sheets, "client",
+                        lambda secrets, timeout=None: _FakeSheets(data))
+    rows = list(sheets.request_rows(
+        {"url": "https://docs.google.com/spreadsheets/d/"
+                "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit"},
+        {}, APP, {"worksheet": "Clases"}, {}, ["fecha", "hora", "coach"], time_limit_s=10))
+    assert rows == []
+
+
+def test_sheets_request_uses_the_source_header_row_when_the_file_omits_it(monkeypatch):
+    data = {"Miembros": [["titulo"], ["codigo", "plan"], ["M001", "Mensual"]]}
+
+    class StartValues:
+        def __init__(self, owner):
+            self.owner = owner
+
+        def get(self, spreadsheetId, range):
+            title = range.split("'!")[0].lstrip("'")
+            start = int(range.split("!A")[1].split(":")[0])
+            return _FakeRequest(self.owner.data.get(title, [])[start - 1:])
+
+    class _FromRow(_FakeSheets):
+        def values(self):
+            return StartValues(self)
+
+    monkeypatch.setattr(sheets, "client",
+                        lambda secrets, timeout=None: _FromRow(data))
+    settings = {"url": "https://docs.google.com/spreadsheets/d/"
+                       "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit", "header_row": 2}
+    rows = list(sheets.request_rows(settings, {}, APP, {"worksheet": "Miembros"}, {},
+                                    ["codigo", "plan"], time_limit_s=10))
+    assert rows == [[{"codigo": "M001", "plan": "Mensual"}]]
+
+
 # --- the form: what the super user may save ---------------------------------------------------
 
 def test_sqlite_path_outside_the_folder_cannot_be_saved(folder):

@@ -30,7 +30,7 @@ toca · **CLI** = lo genera `bizview`.
 | `specs/002-<slug>-reporte/*` | Sí | Tu IA | La spec del reporte: tipo `reporte`, `**Status**: Approved` y las métricas que verá el lector. Sin ella el tablero no tiene dueño. |
 | `integrations/<id>/integration.yaml` | Con integración | Tu IA | Declara qué se lee, cada cuánto, la clave, la ventana incremental y los chequeos. Al aplicar se convierte en una programación del worker. |
 | `integrations/<id>/queries/*.sql` | Con integración | Tu IA | La lectura de solo lectura. Se valida sin conectarse (una sola instrucción `SELECT`/`WITH`) y la ejecuta el worker. |
-| `integrations/<id>/requests/*.yaml` | Fuentes REST/SOAP | Tu IA | Sustituye al SQL cuando la fuente no es una base de datos. Misma validación estática. |
+| `integrations/<id>/requests/*.yaml` | Fuentes REST/SOAP/Google Sheets | Tu IA | Sustituye al SQL cuando la fuente no es una base de datos. Misma validación estática. En Sheets indica `worksheet` y, si hace falta, `header_row`. |
 | `reports/<id>/report.yaml` | Sí | Tu IA | Métricas, dimensiones, vistas, períodos, filtros y el diseño web y PDF. Al aplicar se convierte en un tablero en `/r/<id>`. |
 | `assets/**` | No | Tú | Imágenes de los bloques `asset` y de los iconos de cifras. Cuentan en su propio presupuesto. |
 | `sources/<source>/*` | Para tu IA | BizView | La estructura de la fuente elegida (`structure.md` y `structure.json`). Nunca se importa. |

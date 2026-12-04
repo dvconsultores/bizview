@@ -53,6 +53,37 @@ stored as text (“$470,75”, “Bs.S5.000,00”) is typed `text` with the hint
 never leave the installation.
 
 
+### Google Sheets: the request and the cells
+
+A Google Sheets source has no SQL: each worksheet is a table and each dataset declares a request
+with the worksheet (and, if the sheet has titles above, the header row):
+
+```yaml
+worksheet: Movimientos
+header_row: 1
+```
+
+Cells arrive **as the text shown in the sheet**, not as a number or a date. Declare every column in
+`transform.input` as `text` and convert in the transform. This example reads a `dd/mm/yyyy` date and
+an amount with a decimal comma (`$1.234,56`):
+
+```yaml
+transform:
+  input:
+    fecha: {type: text, nullable: true}
+    monto: {type: text, nullable: true}
+  sql: |
+    SELECT
+      CAST(strptime(fecha, '%d/%m/%Y') AS DATE) AS fecha,
+      TRY_CAST(replace(replace(replace(monto, '$', ''), '.', ''), ',', '.') AS DECIMAL(18, 2)) AS monto
+    FROM input
+```
+
+Every `transform.input` column name has to match the header of the worksheet. If it is missing,
+both the check and the run fail naming the worksheet and the column; there is no positional
+fallback. A dataset with `incremental.mode: full` may use `CURRENT_DATE` to stamp the day of the
+run; a windowed load may not.
+
 ## Common problems
 
 - **Not available in this installation**: that kind's driver or the files folder is missing.

@@ -70,7 +70,10 @@ RULES = """- Cada proyecto vive en `projects/<slug>/` con `project.yaml`.
 - propon `materialize: daily` en reportes sobre conjuntos de más de 5 millones de filas
   (estimación de `profile_source` o del conjunto publicado).
 - usa `transform` solo cuando la consulta de origen no puede dar la forma (fuentes
-  REST/SOAP, limpieza)."""  # noqa: E501 (la regla de FR-012 va literal en una línea)
+  REST/SOAP, limpieza).
+- Fuentes Google Sheets: cada dataset declara una petición con `worksheet` y, opcionalmente,
+  `header_row`; las celdas llegan como texto, así que declara `transform.input` como `text` y
+  convierte la fecha y los importes en la transformación."""  # noqa: E501 (la regla de FR-012 va literal en una línea)
 
 
 def _req_opt(schema: dict) -> tuple[list[str], list[str]]:
@@ -162,10 +165,14 @@ TRANSFORM_RULES = """- con `transform`, `transform.input` declara las columnas q
   consulta o petición (columna -> tipo) y la consulta debe devolver exactamente esas; `columns`
   describe la salida (la tabla del dataset); primary_key, date_column y checks usan columnas
   de salida.
-- la cláusula FROM debe ser `FROM input`; se rechazan JOIN, UNION/EXCEPT/INTERSECT,
+- la cláusula FROM debe ser `FROM input`; se rechazan JOIN, UNION sin ALL, INTERSECT, EXCEPT,
   subconsultas, LIMIT/OFFSET, parámetros, nombres con esquema, funciones de tabla, FILTER en
   agregados y funciones fuera de la lista permitida; solo se ejecuta el SQL regenerado en
-  Polars.
+  Polars. `UNION ALL` se permite entre SELECTs (también dentro de una CTE), con las mismas
+  reglas en cada rama, el mismo número de columnas y hasta 8 ramas.
+- `CURRENT_DATE` solo se permite en un dataset con `incremental.mode: full`: cada ejecución
+  reescribe todas las filas y el día se fija una vez en la zona de la integración. En una carga
+  por ventana se rechaza; `CURRENT_TIMESTAMP` no se ofrece.
 - modo rows: usa funciones por fila con WHERE; la memoria se acota con `batch_rows`
   (10000-1000000, por defecto 20000).
 - modo whole: GROUP BY, HAVING, DISTINCT, ventanas, QUALIFY, ORDER BY o agregados; la ventana
@@ -218,9 +225,13 @@ _TRANSFORM_REPLACEMENT_SETS = {
     frozenset({"date_trunc", "timestamp_trunc"}): (
         "strftime(x, '%Y-%m-01') para mes o extract(...)"
     ),
-    frozenset({"current_date", "current_timestamp", "current_time"}): (
+    frozenset({"current_timestamp", "current_time"}): (
         "no disponible; la ventana viene de :window_start/:window_end"
         " en la consulta de origen"
+    ),
+    frozenset({"current_date"}): (
+        "solo en un dataset con incremental.mode: full; el día de la ejecución se fija en la "
+        "zona de la integración"
     ),
     frozenset({"to_date", "str_to_time"}): "strptime(x, '%Y-%m-%d') o CAST(x AS DATE)",
     frozenset({
@@ -357,6 +368,43 @@ def _integration_summary() -> str:
 
 def _request_summary() -> str:
     s = validate.SCHEMAS["request"].schema
+    branches = s.get("oneOf") or []
+    if branches:
+        lines = ["- exactamente una de las dos formas:"]
+        for branch in branches:
+            title = branch.get("title") or "forma"
+            req = branch.get("required", [])
+            props = branch.get("properties", {})
+            opt = [k for k in props if k not in req and k != "$schema"]
+            line = f"  - {title}: requiere {', '.join(req)}"
+            if opt:
+                line += f"; opcional: {', '.join(opt)}"
+            lines.append(line)
+        rest = _dig(branches[0], "properties")
+        method = rest.get("method", {})
+        pagination = rest.get("pagination", {})
+        pag_req, pag_opt = _req_opt(pagination)
+        pag_type = _dig(pagination, "properties", "type")
+        lines.append(f"- REST/SOAP: {_enum_line(method, 'method')}")
+        lines.append(
+            f"- REST/SOAP pagination: requerido {', '.join(pag_req)}; type en "
+            f"[{', '.join(map(str, _one_of_values(pag_type) or []))}]"
+            f"{_opt_part(pag_opt)}"
+        )
+        lines.append('- REST/SOAP fields: columna -> ruta JSON ("$.campo")')
+        sheets = _dig(branches[1], "properties") if len(branches) > 1 else {}
+        worksheet = _dig(sheets, "worksheet")
+        header_row = _dig(sheets, "header_row")
+        lines.append(
+            "- Google Sheets worksheet: nombre de la pestaña "
+            f"({worksheet.get('minLength', 1)}-{worksheet.get('maxLength', 100)} caracteres)"
+        )
+        lines.append(
+            "- Google Sheets header_row: entero ≥ "
+            f"{header_row.get('minimum', 1)}, opcional; por defecto la fila de la fuente y, "
+            "si no la hay, la 1"
+        )
+        return "\n".join(lines)
     req, opt = _req_opt(s)
     method = _dig(s, "properties", "method")
     pagination = _dig(s, "properties", "pagination")
@@ -602,7 +650,9 @@ def _fragment_notes(topic: str) -> str:
         )
     if topic == "request":
         return ("Usa method GET, path relativo a la fuente, paginación offset con size 1000, "
-                "records \"$\" y mapeo fields columna -> \"$.campo\" para Supabase/PostgREST.")
+                "records \"$\" y mapeo fields columna -> \"$.campo\" para Supabase/PostgREST. "
+                "En Google Sheets la petición solo lleva worksheet (1-100 caracteres) y, "
+                "opcionalmente, header_row; las celdas llegan como texto.")
     return ""
 
 

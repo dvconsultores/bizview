@@ -227,11 +227,9 @@ def validate_project(db, project) -> dict:
     import tempfile
 
     from bizview_cli import validate as wsv
-    from sqlalchemy import select
 
     from app.engine import direct
     from app.i18n import t
-    from app.models import DataSource
     from app.projects import fs, positions
     from app.workspace import service as workspace_service
     from app.workspace.service import MAX_DASHBOARD_CODE
@@ -249,8 +247,11 @@ def validate_project(db, project) -> dict:
              own_root, active.id if active else None)
     with tempfile.TemporaryDirectory() as tmp:
         root = compose(db, include=project, dest=Path(tmp))
-        names = {n.lower() for n in db.scalars(select(DataSource.name))}
-        result = wsv.validate(root, known_sources=names, direct=direct.validation_context(db))
+        from app.sources.service import kinds_by_name
+
+        kinds = kinds_by_name(db)
+        result = wsv.validate(root, known_sources=set(kinds),
+                              direct=direct.validation_context(db), source_kinds=kinds)
     prefix = f"projects/{project.slug}/"
     for issue in result.issues:
         p = issue.as_dict()

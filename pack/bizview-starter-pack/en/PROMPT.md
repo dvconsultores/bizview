@@ -105,8 +105,7 @@ windowed dataset filters with `:window_start` and `:window_end` and declares bot
 - **Shares and totals in «View as table» (067)**: every table of a `ranking` or `table` view shows,
   for each additive metric of the view, its value and its share (`% Units`, `% Net sales`) over the
   filtered period's total — never over the visible rows — plus a pinned `Total` row with the grand
-  totals and `100 %` in every share column, and the caption
-  `Mostrando 25 de 143 · los totales incluyen todas las filas` when the list is cut. The columns are on
+  totals and `100 %` in every share column, plus a caption when the list is cut. The columns are on
   by default and need no YAML; `interactions: {data_table_shares: false}` turns them off for the whole
   report and keeps the totals row. A `formula` metric has no share column. The table always asks for
   the complete result of the view (ignoring `limit`/`top_n`), pages 50 at a time and searches and
@@ -120,6 +119,29 @@ windowed dataset filters with `:window_start` and `:window_end` and declares bot
 
 Business names, not engine names: `comprobante_id`, never `document_id`; `fecha`, never
 `created_at` in what the reader sees. Labels in the language `REQUEST.md` asks for.
+
+## Google Sheets
+
+Each worksheet is a table. The request names the worksheet and, when needed, the header row:
+
+```yaml
+worksheet: Movimientos
+header_row: 1
+```
+
+Cells arrive as text: declare `transform.input` with `type: text` and convert the date and the
+amount (`$1.234,56`) in the transform:
+
+```yaml
+transform:
+  input: {fecha: {type: text}, monto: {type: text}}
+  sql: |
+    SELECT CAST(strptime(fecha, '%d/%m/%Y') AS DATE) AS fecha,
+           TRY_CAST(replace(replace(replace(monto, '$', ''), '.', ''), ',', '.') AS DECIMAL(18, 2)) AS monto
+    FROM input
+```
+
+Every `transform.input` column must match a header. `CURRENT_DATE` only on `mode: full`.
 
 ## How to work
 

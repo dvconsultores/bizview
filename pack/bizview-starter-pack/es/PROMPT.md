@@ -104,24 +104,41 @@ e `incremental:` (`window_days`, `full_rebuild_cron`, `mode`). Un dataset con ve
 - **Ver como tabla (064)**: cada tarjeta ofrece sus filas con búsqueda, orden, copia y CSV, y
   `?tabla=<id>` abre esa tabla. Está activo por defecto; `interactions: {data_table: false}` lo
   apaga y `data_table: false` lo oculta en un componente.
-- **Participaciones y totales en «Ver como tabla» (067)**: toda tabla de una vista `ranking` o
-  `table` muestra, por cada métrica aditiva de la vista, su valor y su participación (`% Unidades`,
-  `% Ventas netas`) sobre el total del período filtrado — nunca sobre las filas visibles —, más una
-  fila fija `Total` con el total general y `100 %` en cada participación, y la leyenda
-  `Mostrando 25 de 143 · los totales incluyen todas las filas` cuando la lista está recortada. Las
-  columnas vienen activadas y no necesitan YAML; `interactions: {data_table_shares: false}` las apaga
-  en todo el reporte y deja la fila de totales. Una métrica `formula` no lleva participación. La
-  tabla pide siempre el resultado completo de la vista (ignora `limit`/`top_n`), pagina de 50 en 50 y
-  busca y ordena sobre todas las filas y sigue los filtros activos (Filtros y clics); sus filas se
-  pueden pulsar para filtrar. Un donut o pie no dibuja ni lista las categorías negativas
-  (la leyenda avisa de su importe neto y abre la tabla) y `negatives: hide|list` decide si se
-  listan hasta cinco.
-- Un reporte directo (sin integración) declara `direct: {source, tables: {alias: esquema.objeto}}`
-  en lugar de `uses`, más `date` y, si aplica, `joins`. La forma corta de `tables` solo vale si la
-  fuente es BI-ready.
+- **Participaciones y totales (067)**: toda tabla de una vista `ranking` o `table` muestra por
+  métrica aditiva su valor y participación sobre el total del período filtrado, una fila `Total` y,
+  si la lista se recorta, la leyenda de cuántas filas faltan.
+  `interactions: {data_table_shares: false}` las apaga; una métrica `formula` no lleva
+  participación. La tabla pide el resultado completo (ignora `limit`/`top_n`), pagina de 50 en 50,
+  busca, ordena y filtra con los filtros activos, y sus filas filtran al pulsarlas. Un donut o pie
+  no dibuja categorías negativas; la leyenda avisa y `negatives: hide|list` decide si se listan
+  hasta cinco.
 
 Nombres de negocio, no de motor: `comprobante_id`, nunca `document_id`; `fecha`, nunca `created_at`
 en lo que lee el lector. Etiquetas en el idioma que pida `REQUEST.md`.
+
+## Google Sheets
+
+Cada pestaña es una tabla. La petición nombra la pestaña y, si hace falta, la fila de encabezados:
+
+```yaml
+worksheet: Movimientos
+header_row: 1
+```
+
+Las celdas llegan como texto: declara `transform.input` con `type: text` y convierte la fecha y el
+monto (`$1.234,56`) en la transformación:
+
+```yaml
+transform:
+  input: {fecha: {type: text}, monto: {type: text}}
+  sql: |
+    SELECT CAST(strptime(fecha, '%d/%m/%Y') AS DATE) AS fecha,
+           TRY_CAST(replace(replace(replace(monto, '$', ''), '.', ''), ',', '.') AS DECIMAL(18, 2)) AS monto
+    FROM input
+```
+
+Cada columna de `transform.input` debe coincidir con un encabezado. `CURRENT_DATE` solo en
+`mode: full`.
 
 ## Cómo trabajar
 

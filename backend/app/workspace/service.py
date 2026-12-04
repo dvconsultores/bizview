@@ -26,7 +26,6 @@ from app.i18n import M, t
 from app.models import (
     AppUser,
     Dashboard,
-    DataSource,
     DirectReadLog,
     Project,
     WorkspaceVersion,
@@ -390,10 +389,11 @@ def validate_mounted(db: Session) -> Validation:
 def validate_root(db: Session, root: Path) -> Validation:
     """Validation of a workspace tree: the mounted Git checkout or an assistant draft tree."""
     from app.engine import direct
+    from app.sources.service import kinds_by_name
 
-    names = {n.lower() for n in db.scalars(select(DataSource.name))}
-    result = wsv.validate(root, known_sources=names,
-                          direct=direct.validation_context(db))
+    kinds = kinds_by_name(db)
+    result = wsv.validate(root, known_sources=set(kinds),
+                          direct=direct.validation_context(db), source_kinds=kinds)
     v = Validation(result, errors=[_issue(i) for i in result.issues if i.level == "error"],
                    warnings=[_issue(i) for i in result.issues if i.level != "error"], root=root)
     for rid in result.reports:
@@ -495,8 +495,11 @@ def _apply_composed(db: Session, actor: AppUser, v: Validation, app_trees: dict,
                                tmp / "projects" / "principal")
         for slug, tree in app_trees.items():
             compose.write_tree(tree, tmp / "projects" / slug)
-        names = {n.lower() for n in db.scalars(select(DataSource.name))}
-        result = wsv.validate(tmp, known_sources=names, direct=direct.validation_context(db))
+        from app.sources.service import kinds_by_name
+
+        kinds = kinds_by_name(db)
+        result = wsv.validate(tmp, known_sources=set(kinds),
+                              direct=direct.validation_context(db), source_kinds=kinds)
         if not result.ok:
             raise ApiError(409, "invalid_workspace", M("workspace.invalid_fix_errors"),
                            extra={"errors": [_issue(i) for i in result.issues

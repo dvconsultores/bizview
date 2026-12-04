@@ -370,7 +370,10 @@ def export_version(version_id: int, _: AppUser = Depends(require_superuser), db:
         (root / "bizview.yaml").write_text(compose.manifest_text(version), encoding="utf-8")
         for slug, tree in compose.version_projects(version).items():
             compose.write_tree(tree, root / "projects" / slug)
-        result = wsv.validate(root)
+        from app.sources.service import kinds_by_name
+
+        kinds = kinds_by_name(db)
+        result = wsv.validate(root, known_sources=set(kinds), source_kinds=kinds)
         wsv.write_lock(root, result.lock if result.lock is not None else version.lock)
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:

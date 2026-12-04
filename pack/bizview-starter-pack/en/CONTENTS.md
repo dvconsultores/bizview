@@ -30,7 +30,7 @@ Legend: **You** = you edit it · **Your AI** = the AI writes it · **BizView** =
 | `specs/002-<slug>-reporte/*` | Yes | Your AI | The report's own spec: kind `reporte`, `**Status**: Approved` and the metrics the reader sees. Without it the dashboard has no owner. |
 | `integrations/<id>/integration.yaml` | With an integration | Your AI | Declares what is read, how often, the key, the incremental window and the checks. On apply it becomes a worker schedule. |
 | `integrations/<id>/queries/*.sql` | With an integration | Your AI | The read-only read. Validated statically (a single `SELECT`/`WITH`) and run by the worker. |
-| `integrations/<id>/requests/*.yaml` | REST/SOAP sources | Your AI | Replaces the SQL when the source is not a database. Same static validation. |
+| `integrations/<id>/requests/*.yaml` | REST/SOAP/Google Sheets sources | Your AI | Replaces the SQL when the source is not a database. Same static validation. In Sheets it names `worksheet` and, when needed, `header_row`. |
 | `reports/<id>/report.yaml` | Yes | Your AI | Metrics, dimensions, views, periods, filters and the web and PDF design. On apply it becomes a dashboard at `/r/<id>`. |
 | `assets/**` | No | You | Images for `asset` blocks and KPI icons. They have their own budget. |
 | `sources/<source>/*` | For your AI | BizView | The structure of the chosen source (`structure.md` and `structure.json`). Never imported. |

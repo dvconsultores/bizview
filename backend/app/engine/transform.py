@@ -15,7 +15,9 @@ import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 import polars as pl
 from bizview_cli import sqlsafety
@@ -49,14 +51,23 @@ class Compiled:
     tz: str
 
 
-def compile(ds: dict, tz: str) -> Compiled | None:
-    """Compile the transformation declared in `ds`; return None when absent."""
+def compile(ds: dict, tz: str, *, today: date | None = None) -> Compiled | None:
+    """Compile the transformation declared in `ds`; return None when absent.
+
+    `today` is the day the run is pinned to (integration timezone): it is substituted for
+    `CURRENT_DATE`, which is only allowed on a full dataset. The runner passes one value for the
+    whole run; a direct caller gets the current day in `tz` as a fallback.
+    """
     tr = ds.get("transform")
     if not tr:
         return None
     tr_input = tr["input"]
     input_types = {c: d["type"] for c, d in tr_input.items()}
-    check = sqlsafety.check_transform(tr["sql"], input_types)
+    if not contract.full_load(ds):
+        today = None
+    elif today is None:
+        today = datetime.now(ZoneInfo(tz)).date()
+    check = sqlsafety.check_transform(tr["sql"], input_types, today=today)
     if check.problems:
         raise ExtractError(M("transform.invalid", detail=check.problems[0].message))
     errors = [

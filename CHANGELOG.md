@@ -8,6 +8,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **A Google Sheets source can feed an integration (074)**. `request.schema.json` now accepts either
+  the REST/SOAP shape (`records` + `fields`) or the Sheets shape (`worksheet`, 1–100 chars, and the
+  optional `header_row`); the validator also refuses a shape that does not match the source's kind
+  when the installation knows it, in Spanish and English. Columns are matched to headers by name,
+  with no positional fallback: a missing or repeated declared header is an error naming the tab and
+  the column, at check time (the origin check verifies the tab, its header row and duplicated
+  declared headers) and at run time. Cells stay the text the sheet shows, so the guides tell authors
+  to declare `transform.input` as `text` and parse in the transform. Transforms now accept
+  `UNION ALL` between SELECTs (top level or inside a CTE, same column count, up to 8 branches) and
+  `CURRENT_DATE` only on `incremental.mode: full`, pinned once per run to the day in the
+  integration's timezone. `UNION` without `ALL`, `INTERSECT`/`EXCEPT`, joins inside a branch and
+  `CURRENT_DATE` on a windowed dataset keep their own refusal. Schema, CLI, backend, the authoring
+  guides (`PROMPT.md`/`CLAUDE.md`/`AGENTS.md`, ES/EN), the guide page `otros-tipos-de-fuente.md`
+  (ES/EN), the Sheets dialect note, the starter `schema_version` (1.1) and the regenerated
+  `bizview-starter-template.zip` carry the change. No migration; no constitution change.
+
 - **Tables compare with the previous period (072)**. When the report's comparison is anything
   other than `none`, every table — the **Ver como tabla** dialog of any card and every `table`
   component — shows, for each metric, the current value, the comparison value with its period in

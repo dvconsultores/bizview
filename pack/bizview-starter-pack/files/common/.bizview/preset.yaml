@@ -1,7 +1,7 @@
 # The published contract this pack implements. Informational: Bizview reads the JSON Schemas in
 # `.bizview/schemas/`, not this file. El contrato publicado que implementa este paquete. Informativo:
 # Bizview lee los esquemas JSON de `.bizview/schemas/`, no este archivo.
-schema_version: "1.0"
+schema_version: "1.1"
 pack: bizview-starter
 project: {{slug}}
 
@@ -22,6 +22,8 @@ rules:
   - "The artifact id equals its folder name, kebab-case, unique in the installation."
   - "One read-only SELECT or WITH per SQL file; no DDL, no DML, no ; chains."
   - "Dates in transforms: CAST(strftime(col, '%Y-%m-%d') AS DATE)."
+  - "Google Sheets: the request names worksheet (and optional header_row); cells are text."
+  - "In transforms UNION ALL is allowed (same columns, up to 8 branches); CURRENT_DATE only on incremental.mode: full."
   - "A windowed dataset filters with :window_start and :window_end and declares both."
   - "A ranking view uses singular dimension and metric; a bar component uses x and series."
   - "Columns with personal data are listed in the spec under **Datos personales**."

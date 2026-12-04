@@ -88,6 +88,7 @@ SOAP = "soap"
 REST = "rest"
 SUPABASE = "supabase"
 SQLITE = "sqlite"
+SHEETS = "sheets"
 KINDS: tuple[str, ...] = tuple(spec.kind for spec in SPECS)
 
 

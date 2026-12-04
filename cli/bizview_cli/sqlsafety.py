@@ -5,11 +5,14 @@
   change settings, sleep, signal backends, or write (block-list).
 - Report expressions run on the PRODUCT database: a single scalar/aggregate expression over the
   report's declared dataset aliases; no sub-queries; only allow-listed functions.
-- Integration transforms run on the Polars SQL engine over a frame named `input`: a single
-  SELECT/WITH statement; no sub-queries; no JOIN; no LIMIT/OFFSET; only allow-listed functions;
-  the regenerated sqlglot text is the only input given to Polars.
+- Integration transforms run on the Polars SQL engine over a frame named `input`: a SELECT/WITH
+  statement (or `UNION ALL` between SELECTs, up to 8 branches with the same columns); no
+  sub-queries; no JOIN; no LIMIT/OFFSET; only allow-listed functions; `CURRENT_DATE` only when the
+  caller pins a day for a full dataset; the regenerated sqlglot text is the only input given to
+  Polars.
 """
 from dataclasses import dataclass
+from datetime import date, datetime
 
 import sqlglot
 from sqlglot import exp
@@ -64,10 +67,14 @@ TRANSFORM_FUNCTIONS = frozenset({
 # Functions that are deliberately not offered in transforms. The authoring guide uses this to tell
 # users what was left out.
 TRANSFORM_UNSUPPORTED = frozenset({
-    "date_trunc", "timestamp_trunc", "current_date", "current_timestamp", "current_time",
+    "date_trunc", "timestamp_trunc", "current_timestamp", "current_time",
     "random", "md5", "to_date", "str_to_time", "median", "percentile_cont",
     "percentile_disc", "group_concat", "array_agg", "first", "last",
 })
+
+#: `UNION ALL` is allowed between SELECTs, this many branches at most. `UNION` (which removes
+#: duplicates), `INTERSECT` and `EXCEPT` stay refused.
+MAX_UNION_BRANCHES = 8
 
 # Window-only functions: these only make sense inside OVER (…).
 WINDOW_ONLY_FUNCTIONS = frozenset({
@@ -200,6 +207,7 @@ def expression_columns(sql: str) -> set[tuple[str, str]]:
 _ALLOWED_TABLE_ARGS = {"this", "alias"}
 _ALLOWED_SELECT_ARGS = {
     "with_", "expressions", "distinct", "from_", "where", "group", "having", "qualify", "order",
+    "joins",
 }
 _ALLOWED_TYPES = {
     exp.DataType.Type.TEXT, exp.DataType.Type.VARCHAR, exp.DataType.Type.CHAR,
@@ -222,18 +230,67 @@ _SIMPLE_ALLOWED = (
 )
 
 
-def _cte_names(tree: exp.Select) -> dict[int, list[str]]:
-    """Map each Select node id → names of CTEs visible at that point (excluding `input`)."""
+def _visible_ctes(tree: exp.Expression) -> dict[int, list[str]]:
+    """Map each SELECT id → names of CTEs visible there (excluding `input`).
+
+    Works for a top-level SELECT and for a `UNION ALL` whose branches read a CTE: a CTE body sees
+    only the CTEs declared before it, while the query (and every branch of the union) sees all of
+    them. Names are collected by walking the statement, so a self-reference stays invisible.
+    """
     visible: dict[int, list[str]] = {}
-    with_ = tree.args.get("with_")
-    if isinstance(with_, exp.With):
-        names: list[str] = []
-        for cte in with_.expressions:
-            if isinstance(cte.this, exp.Select):
-                visible[id(cte.this)] = list(names)  # only earlier CTEs
-            names.append(cte.alias)
-        visible[id(tree)] = list(names)
+
+    def annotate(statement: exp.Expression, outer: list[str]) -> None:
+        with_ = statement.args.get("with_")
+        local = list(outer)
+        if isinstance(with_, exp.With):
+            for cte in with_.expressions:
+                annotate(cte.this, local)           # only earlier CTEs, plus the outer scope
+                local.append(cte.alias)
+        if isinstance(statement, exp.SetOperation):
+            annotate(statement.this, local)
+            annotate(statement.expression, local)
+        elif isinstance(statement, exp.Select):
+            visible[id(statement)] = local
+
+    annotate(tree, [])
     return visible
+
+
+def _leaf_selects(node: exp.Expression) -> list[exp.Select]:
+    """The SELECTs at the ends of a UNION ALL chain, in declaration order."""
+    if isinstance(node, exp.Union):
+        return [*_leaf_selects(node.this), *_leaf_selects(node.expression)]
+    if isinstance(node, exp.Select):
+        return [node]
+    return []
+
+
+def _select_width(node: exp.Select, input_types: dict[str, str] | None) -> int | None:
+    """Number of output columns of a branch, or None when a `*` cannot be expanded safely."""
+    width = 0
+    for expression in node.expressions:
+        star = expression if isinstance(expression, exp.Star) else (
+            expression.this if isinstance(expression, exp.Column)
+            and isinstance(expression.this, exp.Star) else None)
+        if star is None:
+            width += 1
+            continue
+        from_ = node.args.get("from_")
+        table = from_.this if isinstance(from_, exp.From) else None
+        if (isinstance(table, exp.Table) and table.name == "input" and input_types is not None):
+            width += len(input_types)
+            continue
+        return None
+    return width
+
+
+def _as_day(value: date | datetime | str) -> str:
+    """The ISO day `CURRENT_DATE` is replaced with."""
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
 
 
 def _allowed_in_literal(node: exp.Expression) -> bool:
@@ -268,8 +325,16 @@ def _check_table(node: exp.Table, visible_ctes: list[str], problems: list[SqlPro
         problems.append(SqlProblem("unsafe_sql", t("sql.unknown_table", name=node.name)))
 
 
-def check_transform(sql: str, input_types: dict[str, str] | None = None) -> TransformCheck:
-    """Rules for an integration transform SQL over `input`, executed by Polars."""
+def check_transform(sql: str, input_types: dict[str, str] | None = None, *,
+                    today: date | datetime | str | None = None) -> TransformCheck:
+    """Rules for an integration transform SQL over `input`, executed by Polars.
+
+    `today` is the day of the run in the integration's timezone. When it is given,
+    `CURRENT_DATE` is allowed and replaced with that literal day (a `full` dataset rewrites every
+    row, so the stamp cannot go stale); when it is None — a windowed dataset, or a caller that
+    does not know the run — `CURRENT_DATE` is refused with the reason. `CURRENT_TIMESTAMP` is
+    always refused.
+    """
     try:
         statements = [s for s in sqlglot.parse(sql, read="postgres") if s is not None]
     except (ParseError, TokenError) as e:
@@ -282,12 +347,19 @@ def check_transform(sql: str, input_types: dict[str, str] | None = None) -> Tran
                               None, None)
     tree = statements[0]
     problems: list[SqlProblem] = []
-    if not isinstance(tree, exp.Select):
+    if isinstance(tree, exp.SetOperation):
+        if not isinstance(tree, exp.Union):
+            problems.append(SqlProblem("unsafe_sql", t("sql.set_operations_not_allowed")))
+        elif tree.args.get("distinct") or tree.args.get("by_name"):
+            problems.append(SqlProblem("unsafe_sql", t("sql.union_all_only")))
+        if problems:
+            return TransformCheck(_dedupe(problems), None, None)
+    elif not isinstance(tree, exp.Select):
         problems.append(SqlProblem("unsafe_sql",
                                    t("sql.only_select_from_input_with_optional_with")))
         return TransformCheck(_dedupe(problems), None, None)
 
-    cte_map = _cte_names(tree)
+    cte_map = _visible_ctes(tree)
     alias_names = {a.alias for a in tree.find_all(exp.Alias) if a.alias}
 
     def _visible_for(node: exp.Expression) -> list[str]:
@@ -306,14 +378,22 @@ def check_transform(sql: str, input_types: dict[str, str] | None = None) -> Tran
             continue
 
         # Explicit refusals with specific messages.
-        if isinstance(node, exp.Join):
+        if isinstance(node, exp.CurrentDate):
+            if today is None:
+                problems.append(SqlProblem("unsafe_sql",
+                                           t("sql.current_date_requires_full")))
+        elif isinstance(node, exp.Join):
             problems.append(SqlProblem("unsafe_sql", t("sql.joins_not_allowed")))
         elif isinstance(node, exp.SetOperation):
-            problems.append(SqlProblem("unsafe_sql", t("sql.set_operations_not_allowed")))
+            if not isinstance(node, exp.Union):
+                problems.append(SqlProblem("unsafe_sql", t("sql.set_operations_not_allowed")))
+            elif node.args.get("distinct") or node.args.get("by_name"):
+                problems.append(SqlProblem("unsafe_sql", t("sql.union_all_only")))
         elif isinstance(node, (exp.Subquery, exp.Exists)):
             problems.append(SqlProblem("unsafe_sql", t("sql.subqueries_not_allowed")))
         elif isinstance(node, exp.Select) and node is not tree and not (
-                isinstance(parent, exp.CTE) and parent.args.get("this") is node):
+                isinstance(parent, exp.CTE) and parent.args.get("this") is node) and not (
+                isinstance(parent, exp.Union) and not parent.args.get("distinct")):
             problems.append(SqlProblem("unsafe_sql", t("sql.subqueries_not_allowed")))
         elif isinstance(node, exp.Limit | exp.Offset | exp.Fetch):
             problems.append(SqlProblem("unsafe_sql", t("sql.limit_offset_fetch_not_allowed")))
@@ -369,7 +449,7 @@ def check_transform(sql: str, input_types: dict[str, str] | None = None) -> Tran
             if node.args.get("recursive"):
                 problems.append(SqlProblem("unsafe_sql", t("sql.with_recursive_not_allowed")))
             for cte in node.expressions:
-                if not isinstance(cte.this, exp.Select):
+                if not isinstance(cte.this, (exp.Select, exp.Union)):
                     problems.append(SqlProblem("unsafe_sql", t("sql.cte_must_be_select")))
                 if cte.args.get("materialized"):
                     problems.append(SqlProblem("unsafe_sql", t("sql.materialized_cte_not_allowed")))
@@ -408,6 +488,33 @@ def check_transform(sql: str, input_types: dict[str, str] | None = None) -> Tran
 
     if problems:
         return TransformCheck(_dedupe(problems), None, None)
+
+    # Every UNION ALL chain: at most MAX_UNION_BRANCHES SELECTs, all with the same column count.
+    for node in tree.walk():
+        if not isinstance(node, exp.Union) or isinstance(node.parent, exp.Union):
+            continue
+        branches = _leaf_selects(node)
+        if len(branches) > MAX_UNION_BRANCHES:
+            return TransformCheck(
+                [SqlProblem("unsafe_sql",
+                            t("sql.union_branches_max", max=MAX_UNION_BRANCHES))],
+                None, None)
+        widths = [_select_width(branch, input_types) for branch in branches]
+        if None in widths:
+            continue
+        expected = widths[0] if widths else 0
+        different = next((width for width in widths if width != expected), None)
+        if different is not None:
+            return TransformCheck(
+                [SqlProblem("unsafe_sql",
+                            t("sql.union_columns_mismatch", expected=expected, got=different))],
+                None, None)
+
+    if today is not None:
+        day = _as_day(today)
+        for node in list(tree.find_all(exp.CurrentDate)):
+            node.replace(exp.Cast(this=exp.Literal.string(day),
+                                  to=exp.DataType.build("DATE")))
 
     has_whole = any(isinstance(n, exp.Group | exp.Having | exp.Distinct | exp.Window |
                                exp.Qualify | exp.Order | exp.AggFunc) for n in tree.walk())

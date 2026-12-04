@@ -48,13 +48,14 @@ def _activate_composed(db, actor, ip, *, origin: str, include=None, exclude_slug
 
     from app.engine import direct
     from app.projects import compose
-    from app.sources.service import list_all
+    from app.sources.service import kinds_by_name
     from app.workspace import service as workspace_service
 
     with tempfile.TemporaryDirectory() as tmp:
         root = compose.compose(db, include=include, exclude_slug=exclude_slug, dest=Path(tmp))
-        names = {s.name.lower() for s in list_all(db)}
-        result = wsv.validate(root, known_sources=names, direct=direct.validation_context(db))
+        kinds = kinds_by_name(db)
+        result = wsv.validate(root, known_sources=set(kinds),
+                              direct=direct.validation_context(db), source_kinds=kinds)
         if not result.ok:
             errors = _errors(result)
             if dependants_of is not None:

@@ -29,6 +29,7 @@ from app.projects.personal import (
     shape_personal,
 )
 from app.sources.connectors import registry
+from app.sources.connectors import sheets as sheets_connector
 from app.sources.service import by_name, secrets_of
 
 
@@ -273,8 +274,14 @@ def _transform_summary(
     if not isinstance(tz, str):
         tz = tz_default
 
+    today = None
+    if transform_contract.full_load(ds):
+        try:
+            today = datetime.now(ZoneInfo(tz)).date()
+        except Exception:
+            today = datetime.now(UTC).date()
     check = sqlsafety.check_transform(
-        sql_text, {c: d["type"] for c, d in input_cols.items()}
+        sql_text, {c: d["type"] for c, d in input_cols.items()}, today=today
     )
     problems = [
         {"code": p.code, "level": "error", "message": p.message}
@@ -502,6 +509,68 @@ def _probe_sql(source, secrets: dict, app, text: str,
             "extra": [c for c in columns if c not in expected]}
 
 
+def _run_check_sheets(source, secrets: dict, app, text: str,
+                      columns_expected: list[str] | None) -> dict:
+    """Check a Google Sheets request: the tab exists and its header row names every column.
+
+    Values are never read: only the tabs' titles and one header row (constitution VIII). A missing
+    or repeated declared header is the error that names the tab and the column, the same one the
+    run raises.
+    """
+    shape = {"ok": False, "error": None, "records": 0, "fields": [], "missing": [],
+             "missing_columns": [], "keys": [], "timestamp_units": {}, "unit_mismatch": [],
+             "duplicated": []}
+    try:
+        request = yaml.safe_load(text)
+    except Exception as e:
+        first_line = str(e).splitlines()[0][:200] if str(e) else ""
+        return {**shape, "error": f"YAML no válido: {first_line}"}
+    if not isinstance(request, dict) or not isinstance(request.get("worksheet"), str) \
+            or not request["worksheet"].strip():
+        return {**shape, "error": t("origin.sheets_worksheet_required")}
+    worksheet = request["worksheet"].strip()
+    try:
+        header_row = int(request.get("header_row") or source.settings.get("header_row") or 1)
+    except (TypeError, ValueError):
+        return {**shape, "error": t("origin.sheets_worksheet_required")}
+    timeout = max(1, math.ceil(app.origin_check_timeout_seconds))
+    try:
+        tabs = sheets_connector.worksheets(source.settings, secrets, timeout=timeout)
+    except Exception as e:
+        return {**shape, "error": _error_text(e)}
+    if worksheet not in {str(tab.get("title", "")) for tab in tabs}:
+        return {**shape, "error": t("origin.sheets_tab_missing", worksheet=worksheet)}
+    try:
+        header = sheets_connector.worksheet_header(
+            source.settings, secrets, worksheet, header_row, timeout=timeout)
+    except Exception as e:
+        return {**shape, "error": _error_text(e)}
+    columns = list(columns_expected or [])
+    _positions, missing, duplicated = sheets_connector.map_columns(header, columns)
+    error = None
+    if missing:
+        error = t("origin.sheets_missing_column", worksheet=worksheet,
+                  column=", ".join(missing))
+    elif duplicated:
+        error = t("origin.sheets_duplicate_header", worksheet=worksheet,
+                  column=", ".join(duplicated))
+    fields = [
+        {"column": column, "found": column not in missing, "json_type": "string",
+         "timestamp_unit": None}
+        for column in columns
+    ]
+    return {
+        **shape,
+        "ok": not missing and not duplicated,
+        "error": error,
+        "fields": fields,
+        "columns": [{"name": column, "type": "text"} for column in columns],
+        "missing": missing,
+        "duplicated": duplicated,
+        "keys": [str(cell or "").strip() for cell in header],
+    }
+
+
 def _run_check_request(source, secrets: dict, app, text: str,
                        columns_expected: list[str] | None) -> dict:
     shape = {"ok": False, "error": None, "records": 0, "fields": [], "missing": [],
@@ -511,6 +580,8 @@ def _run_check_request(source, secrets: dict, app, text: str,
                 "skipped": "no comprobable (fuente SOAP)",
                 "note": ("Las peticiones SOAP no se comprueban; "
                          "se validarán al ejecutar la integración.")}
+    if source.kind == registry.SHEETS:
+        return _run_check_sheets(source, secrets, app, text, columns_expected)
     if registry.request_rows(source.kind) is None or not source.settings.get("base_url"):
         return {**shape, "error": "Las peticiones solo se comprueban en fuentes REST o Supabase."}
     try:

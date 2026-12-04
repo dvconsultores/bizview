@@ -54,6 +54,37 @@ escritos como texto («$470,75», «Bs.S5.000,00») se marca `text` con la pista
 valores de las celdas nunca salen de la instalación.
 
 
+### Google Sheets: la petición y las celdas
+
+En una fuente de Google Sheets no hay SQL: cada pestaña es una tabla y cada dataset declara una
+petición con la pestaña (y, si la hoja tiene títulos arriba, la fila de encabezados):
+
+```yaml
+worksheet: Movimientos
+header_row: 1
+```
+
+Las celdas llegan **como el texto que se ve en la hoja**, no como número ni fecha. Declara en
+`transform.input` cada columna como `text` y convierte en la transformación. Este ejemplo lee una
+fecha `dd/mm/aaaa` y un monto con coma decimal (`$1.234,56`):
+
+```yaml
+transform:
+  input:
+    fecha: {type: text, nullable: true}
+    monto: {type: text, nullable: true}
+  sql: |
+    SELECT
+      CAST(strptime(fecha, '%d/%m/%Y') AS DATE) AS fecha,
+      TRY_CAST(replace(replace(replace(monto, '$', ''), '.', ''), ',', '.') AS DECIMAL(18, 2)) AS monto
+    FROM input
+```
+
+El nombre de cada columna de `transform.input` tiene que coincidir con el encabezado de la pestaña.
+Si falta, la comprobación y la ejecución fallan diciendo la pestaña y la columna; no hay una
+asignación por posición. Un dataset con `incremental.mode: full` puede usar `CURRENT_DATE` para
+fechar la foto del día de la ejecución; una carga por ventana no.
+
 ## Problemas frecuentes
 
 - **No disponible en esta instalación**: falta el controlador de ese tipo o la carpeta de archivos.

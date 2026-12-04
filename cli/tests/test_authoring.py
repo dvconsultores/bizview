@@ -174,7 +174,11 @@ def _expected_strings() -> set[str]:
             expected.add(str(key))
 
     request = validate.SCHEMAS["request"].schema
-    pagination = _walk(request, "properties", "pagination")
+    request_branches = request.get("oneOf") or [request]
+    for branch in request_branches:
+        for key in branch.get("required", []):
+            expected.add(str(key))
+    pagination = _walk(request_branches[0], "properties", "pagination")
     for key in pagination.get("required", []):
         expected.add(str(key))
 
