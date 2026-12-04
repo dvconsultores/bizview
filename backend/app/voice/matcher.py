@@ -85,6 +85,15 @@ def score(spoken: str, option: str) -> float:
     if _contains(a, b):
         return 0.95
     ratio = SequenceMatcher(None, a, b).ratio()
+    # Match multi-word names when ASR changes one token ("fuerte(s)" → "forte"). Require the
+    # same number of words and at least half exact tokens so unrelated values do not become hits.
+    ta, tb = tokens(a), tokens(b)
+    if len(ta) == len(tb) and len(ta) > 1:
+        token_scores = [SequenceMatcher(None, left, right).ratio()
+                        for left, right in zip(ta, tb, strict=True)]
+        exact_tokens = sum(left == right for left, right in zip(ta, tb, strict=True))
+        if exact_tokens >= len(ta) / 2 and min(token_scores) >= 0.60:
+            return min(0.89, 0.78 + 0.08 * (sum(token_scores) / len(token_scores)))
     # One word right and one word slightly wrong ("biológicos fuerte" → "BIOLÓGICOS FORTE"): a
     # spoken command should not fail because a product's last word was misheard by one letter.
     ta, tb = tokens(a), tokens(b)

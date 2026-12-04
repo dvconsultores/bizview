@@ -465,11 +465,15 @@ def _preferred_months(
 
 
 def _split_values(phrase: str) -> list[str]:
+    # ASR often leaves polite/request words after the filter verb. Remove only words that are
+    # unambiguously command glue; never maintain a closed list of actual warehouse values.
     parts = re.split(r"\s+(?:y|and|e)\s+|\s*,\s*", phrase)
     cleaned = []
     for part in parts:
         value = part.strip(" .;:¡!¿?\"'")
         value = re.sub(r"^(el|la|los|las|the)\s+", "", value)
+        value = re.sub(r"^(por favor|please)\s+", "", value)
+        value = re.sub(r"\s+(?:por favor|please)$", "", value)
         if value and value not in cleaned:
             cleaned.append(value)
     return cleaned

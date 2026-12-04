@@ -87,3 +87,8 @@ def test_a_misheard_last_word_still_matches_a_brand():
     decided, ambiguous = matcher.decide(candidates)
     assert not ambiguous
     assert decided[0].value == "BIOLOGICOS FORTE"
+
+
+@pytest.mark.parametrize("spoken", ["biologicos fuerte", "biologicos fuertes", "biologicos forte"])
+def test_biologicos_forte_asr_variants_are_confident(spoken: str):
+    assert best(spoken) == "BIOLÓGICOS FORTE"
