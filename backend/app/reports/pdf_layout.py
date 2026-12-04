@@ -1391,11 +1391,18 @@ def _share(ctx: Layout, block: dict, story: Story) -> None:
                          "colour": _swatch(ctx, SHARE_ROLES[i % len(SHARE_ROLES)], i)})
     if not segments:
         return
+    # Feature 073: the remainder only exists below one hundred. Above it the bar scales to the
+    # declared sum instead of clamping a segment that no longer means anything.
+    over = total > 100
     rest_label = localized(block, "remainder_label", ctx.locale)
-    if rest_label:
-        segments.append({"label": str(rest_label), "value": max(0.0, 100.0 - total),
-                         "colour": _swatch(ctx, SHARE_ROLES[len(segments) % len(SHARE_ROLES)],
-                                           len(segments))})
+    if rest_label and not over:
+        remainder = max(0.0, 100.0 - total)
+        if remainder > 0:
+            segments.append({"label": str(rest_label), "value": remainder,
+                             "colour": _swatch(ctx, SHARE_ROLES[len(segments) % len(SHARE_ROLES)],
+                                               len(segments))})
+    denominator = total if over and total > 0 else 100.0
+    title = localized(block, "title", ctx.locale)
     width = ctx.width
     height = 20 * mm
     drawing = Drawing(width, height)
@@ -1417,7 +1424,7 @@ def _share(ctx: Layout, block: dict, story: Story) -> None:
         drawing.add(figure)
     bar_x, bar_y, bar_h = 0.0, 1 * mm, 3 * mm
     for segment in segments:
-        part = min(100.0, max(0.0, segment["value"])) / 100 * width
+        part = max(0.0, segment["value"]) / denominator * width
         if part <= 0:
             continue
         piece = Rect(bar_x, bar_y, part, bar_h)
@@ -1425,7 +1432,11 @@ def _share(ctx: Layout, block: dict, story: Story) -> None:
         piece.strokeColor = None
         drawing.add(piece)
         bar_x += part
-    story.add(KeepTogether([drawing]))
+    flow = []
+    if title:
+        flow.append(Paragraph(escape(title), ctx.styles["h2"]))
+    flow.append(KeepTogether([drawing]))
+    story.add(*flow)
     story.space()
 
 

@@ -83,8 +83,56 @@ export function setUnauthenticatedHandler(fn: ((e: ApiError) => void) | null) {
   unauthenticatedHandler = fn;
 }
 
+/** Feature 073: a conditional GET and the metadata the ETag contract needs. */
+export interface CachedResult<T> {
+  data: T | null;
+  etag: string | null;
+  /** The server answered 304: the payload already on screen is still current. */
+  notModified: boolean;
+}
+
+async function getConditional<T>(path: string, etag: string | null): Promise<CachedResult<T>> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Accept-Language": currentLocale(),
+  };
+  if (etag) headers["If-None-Match"] = etag;
+  let res: Response;
+  try {
+    res = await fetch(path, { method: "GET", headers, credentials: "same-origin" });
+  } catch {
+    throw new ApiError(0, "network", t.errors.network);
+  }
+  if (res.status === 304) {
+    return { data: null, etag: etag ?? res.headers.get("ETag"), notModified: true };
+  }
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* non-JSON body */
+  }
+  if (!res.ok) {
+    const e = data?.error ?? {};
+    const message = e.message ?? (res.status >= 500 ? t.errors.server : t.common.unexpected);
+    const err = new ApiError(
+      res.status,
+      e.code ?? "error",
+      message,
+      e.fields ?? {},
+      e.retry_after_seconds,
+      e,
+    );
+    if (res.status === 401 && err.code === "unauthenticated") onUnauthenticated(err);
+    throw err;
+  }
+  return { data: data as T, etag: res.headers.get("ETag"), notModified: false };
+}
+
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
+  /** Feature 073: a GET that can answer 304 and reports the ETag, for stale-while-revalidate. */
+  getConditional: <T>(path: string, etag: string | null = null) => getConditional<T>(path, etag),
   post: <T>(path: string, body?: Json) => request<T>("POST", path, body ?? {}),
   patch: <T>(path: string, body: Json) => request<T>("PATCH", path, body),
   put: <T>(path: string, body: Json) => request<T>("PUT", path, body),

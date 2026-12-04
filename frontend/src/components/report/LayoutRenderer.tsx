@@ -110,7 +110,7 @@ export function LayoutRenderer({
 
   return (
     <div className={`grid grid-cols-1 md:grid-cols-12 ${GUTTER[layout.gutter ?? "md"] ?? GUTTER.md}${fill ? " h-full min-h-0" : ""}`} data-testid="layout-grid">
-      {components.map((component, index) => {
+      {components.map((component) => {
         const base = resolveView(component, data);
         const shown = base ? componentView(component, base, data, crossFilter) : null;
         const title = cardTitle(def, component.id) ?? component.type;
@@ -142,7 +142,7 @@ export function LayoutRenderer({
           : undefined;
         return (
         <div
-          key={`${component.id}-${index}`}
+          key={component.id}
           className={`group/cell relative min-w-0 ${fill ? "h-full" : "h-full"} ${SPAN[clampSpan(component)]}${TILE_TYPES.has(component.type) && component.span === undefined ? " xl:col-span-3" : ""}`}
           style={MIN_HEIGHT[component.type] ? { minHeight: MIN_HEIGHT[component.type] } : undefined}
           data-layout-id={component.id}
@@ -282,7 +282,7 @@ function Component({
         );
       }
       if (component.type === "gauge") return <GaugeTile component={component} items={view.items} />;
-      if (component.type === "share") return <ShareTile component={component} items={view.items} />;
+      if (component.type === "share") return <ShareTile component={component} items={view.items} maximized={maximized} />;
       return <IndexTile component={component} items={view.items} />;
     }
     case "asset": {

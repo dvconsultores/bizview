@@ -14,6 +14,7 @@ import { ReportParamsPanel } from "../components/report/ReportParamsPanel";
 import { ReportSheet } from "../components/report/ReportSheet";
 import { ReportArea } from "../components/report/ReportArea";
 import { ReportViews } from "../components/report/ReportViews";
+import { EntryAnimationContext, useEntryAnimation } from "../components/report/entryAnimation";
 import { useTableCompare, withTableCompare } from "../lib/tableCompare";
 import { CardDialog } from "../components/report/CardDialog";
 import { CardDataTable } from "../components/report/CardDataTable";
@@ -221,6 +222,8 @@ export function SharedDashboard() {
     applied && report && !incompleteCustom
       ? withTableCompare(selectionQuery(applied, report), tableCompare)
       : null;
+  // Feature 073: only a reader's own selection change replays the short entry fade.
+  const entryKey = useEntryAnimation(query);
 
   useEffect(() => {
     if (!report || query === null) {
@@ -356,7 +359,8 @@ export function SharedDashboard() {
   const sharedData = sharedState.shared;
 
   return (
-    <div className="min-h-screen">
+    <EntryAnimationContext.Provider value={entryKey}>
+      <div className="min-h-screen">
       <header className="border-b border-line bg-surface">
         <PageContainer className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
           <Logo className="h-8 w-8 shrink-0" />
@@ -555,6 +559,7 @@ export function SharedDashboard() {
           <SourceFooter />
         </PageContainer>
       </footer>
-    </div>
+      </div>
+    </EntryAnimationContext.Provider>
   );
 }

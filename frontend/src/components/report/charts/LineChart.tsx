@@ -69,7 +69,6 @@ export function LineChart({ frame, categories, series, area = false, labels,
       title={frame.title}
       legend={<ChartLegend series={drawn} />}
       caption={label}
-      signature={JSON.stringify(drawn.map((entry) => [entry.id, entry.values]))}
       maximized={maximized}
     >
       {(width) => {

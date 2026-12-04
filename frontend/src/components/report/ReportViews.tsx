@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { csvFileName, downloadCsv, toCsv } from "../../lib/csv";
 import { viewDataTable } from "../../lib/dataTable";
 import { CardActionsProvider } from "./CardActions";
@@ -97,7 +98,7 @@ function ViewCard({ index, view, card }: { index: number; view: ReportView; card
 }
 
 /** The views of a report payload, shared by the report screen, the TV layout and the preview. */
-export function ReportViews({ data, def, kpiSize = "normal", csvBase, params, crossFilter, onMaximize, onViewAsTable, tableCompare, onTableCompareChange }: CardProps) {
+function ReportViewsView({ data, def, kpiSize = "normal", csvBase, params, crossFilter, onMaximize, onViewAsTable, tableCompare, onTableCompareChange }: CardProps) {
   const t = useT();
 
   // Feature 026: a declared layout composes the dashboard; without one the payload order stands.
@@ -135,7 +136,7 @@ export function ReportViews({ data, def, kpiSize = "normal", csvBase, params, cr
             model.columns.map((column, i) => [column.id, row.values[i]]))),
         )) : undefined;
         return (
-        <div key={index} className="relative h-full" data-view-id={id}
+        <div key={view.id ?? id} className="relative h-full" data-view-id={id}
              tabIndex={onViewAsTable ? -1 : undefined}
              onDoubleClick={(event) => {
                const target = event.target as Element;
@@ -166,6 +167,10 @@ export function ReportViews({ data, def, kpiSize = "normal", csvBase, params, cr
     </>
   );
 }
+
+/** Feature 073: an automatic refresh that skipped `setData` must not re-render the cards. `memo`
+ * keeps the whole dashboard out of the parent's re-render when its props are unchanged. */
+export const ReportViews = memo(ReportViewsView);
 
 /** One default view, rendered alone: what the full-screen dialog draws for a `view-<n>` id. */
 export function SingleView({ index, data, def, csvBase, params, crossFilter }: Omit<CardProps, "onMaximize" | "onViewAsTable" | "kpiSize"> & {

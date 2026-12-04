@@ -61,7 +61,6 @@ export function BarChart({ frame, categories, series, orientation, stacked, labe
       title={frame.title}
       legend={<ChartLegend series={drawn} />}
       caption={label}
-      signature={JSON.stringify([stacked, categories.length, drawn.map((entry) => [entry.id, entry.values])])}
       maximized={maximized}
     >
       {(width, available) =>

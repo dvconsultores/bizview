@@ -142,20 +142,24 @@ describe("042 tiles", () => {
     expect(container.textContent ?? "").toContain("g2");
   });
 
-  it("share renders segments and remainder", () => {
+  it("share renders its title, segments and remainder", () => {
     render({
       id: "s",
       type: "share",
       view: "indicadores",
       items: ["btc_dominance", "eth_dominance"],
       remainder_label: "Otros",
+      title: "Dominancia",
     } as WebComponent);
     const text = container.textContent ?? "";
+    expect(text).toContain("Dominancia");
     expect(text).toContain("Otros");
     expect(text).toContain("60,8");
 
-    const bar = container.querySelector(".flex.h-3");
+    const bar = container.querySelector('[data-part="figure"]');
     expect(bar).not.toBeNull();
+    expect(bar!.getAttribute("role")).toBe("img");
+    expect(bar!.getAttribute("aria-label")).toContain("Dominancia BTC");
     const children = Array.from(bar!.children) as HTMLElement[];
     expect(children.length).toBe(3);
     for (const child of children) {

@@ -17,6 +17,7 @@ import { ReportMetaLine } from "../components/report/ReportMetaLine";
 import { ReportParamsPanel } from "../components/report/ReportParamsPanel";
 import { ReportSheet } from "../components/report/ReportSheet";
 import { ReportViews } from "../components/report/ReportViews";
+import { EntryAnimationContext, useEntryAnimation } from "../components/report/entryAnimation";
 import { useTableCompare, withTableCompare } from "../lib/tableCompare";
 import { LegalLinks } from "../components/LegalLinks";
 import { Spinner } from "../components/Spinner";
@@ -220,6 +221,8 @@ function WidgetDocument({
     applied && report && !incompleteCustom
       ? withTableCompare(selectionQuery(applied, report), tableCompare)
       : null;
+  // Feature 073: only a reader's own selection change replays the short entry fade.
+  const entryKey = useEntryAnimation(query);
 
   useEffect(() => {
     if (!report || query === null) return;
@@ -334,7 +337,8 @@ function WidgetDocument({
   const orgName = branding.organization_name || branding.product_name;
 
   return (
-    <div className="w-full bg-canvas">
+    <EntryAnimationContext.Provider value={entryKey}>
+      <div className="w-full bg-canvas">
       <main className="w-full space-y-4 px-3 py-3 sm:px-4">
         {(showTitle || applied || options.pdf) && (
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -535,7 +539,8 @@ function WidgetDocument({
           ) : null}
         </ReportSheet>
       ) : null}
-    </div>
+      </div>
+    </EntryAnimationContext.Provider>
   );
 }
 

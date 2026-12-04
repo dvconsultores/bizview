@@ -113,6 +113,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **The `share` tile no longer blinks, has its title and uses the whole card (073)**. The
+  background refresh replaced the payload on every scheduled check and `ChartCard` keyed its drawing
+  with a JSON data signature, so a refresh remounted the drawing and replayed `chart-data-in`; the
+  client also ignored the data door's ETag. The dashboard now sends `If-None-Match` and skips
+  `setData` on a 304 or an unchanged `data_version`, so an identical refresh does not re-render a
+  tile; keys come from the component/view id, and the entry fade is raised only by a reader's
+  filter/parameter/period change. The `share` tile renders `title`/`title_en` at the top with the
+  feature-065 card-title token, centres its legend/values/bar in the remaining height and grows the
+  bar from 12 px to 20 px on a tall card (200 ms width transition). Above 100 % the bar scales to
+  the sum and hides the remainder, a segment under 2 % keeps a 2 px sliver, and the bar is a labelled
+  `img`. The PDF `share` block prints the title too. No `report.yaml` change, no migration.
+
 - **«Generar estructura con IA» on a 30-tab Google Sheets source says what failed, and finishes
   (071)**. The production `R2BOX` run took 71–79 s, all tabs went into one AI answer that came back
   truncated (`provider_error: JSON inválido…`), and the route answered `502`; Cloudflare replaced the

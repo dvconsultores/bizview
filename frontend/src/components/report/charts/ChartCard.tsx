@@ -5,6 +5,7 @@ import { useChartHeight } from "./chartScale";
 import { surfaceClass } from "../layoutRoles";
 import { CardActionsSlot } from "../CardActions";
 import type { ChartSeries } from "./series";
+import { useEntryAnimationKey } from "../entryAnimation";
 
 /** Card chrome and measured width shared by the layout's charts: `children` receives the width in
  * px to draw with, so every kind stays responsive through the same measuring path. */
@@ -12,7 +13,6 @@ export function ChartCard({
   title,
   legend,
   caption,
-  signature,
   maximized = false,
   minHeight = CHART_MIN_HEIGHT,
   align = "end",
@@ -22,9 +22,6 @@ export function ChartCard({
   legend?: ReactNode;
   /** Feature 067: the caption may carry the «ver la tabla» button, so it is a node. */
   caption?: ReactNode;
-  /** Feature 030 (FR-004): the data the chart draws; a change replays a ≤300 ms fade so a filter
-   * update is visible without morphing geometry. `prefers-reduced-motion` removes it. */
-  signature?: string;
   /** Feature 056b: the dialog's header already shows the title, so the card drops its own chrome. */
   maximized?: boolean;
   /** Feature 062: a kind whose drawing has a floor of its own (a 240 px ring), reserved before the
@@ -35,6 +32,8 @@ export function ChartCard({
   children: (width: number, height: number) => ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Feature 073: only a reader's own change bumps this key; a background refresh keeps the node.
+  const entryKey = useEntryAnimationKey();
   const width = useChartWidth(ref);
   // Feature 056: the drawing area's height too, so a chart with few categories fills its card
   // instead of keeping a fixed 200 px and leaving the rest empty.
@@ -64,7 +63,8 @@ export function ChartCard({
                : "flex-none sm:min-h-0 sm:max-h-[min(70vh,640px)] sm:flex-1"} ${align === "center" ? "items-center" : "items-end"}`}
              style={{ minHeight }}>
           {width > 0 ? (
-            <div key={signature} className="chart-data-in w-full">
+            <div key={entryKey > 0 ? entryKey : "static"}
+                 className={`w-full${entryKey > 0 ? " chart-data-in" : ""}`}>
               {children(width, height)}
             </div>
           ) : null}

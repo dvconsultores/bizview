@@ -110,12 +110,25 @@ def test_index_prints_the_figure_and_both_ends():
     assert "Bitcoin" in lines and "Altcoin" in lines
 
 
-def test_share_prints_every_segment_and_the_rest():
+def test_share_prints_its_title_every_segment_and_the_rest():
     lines = _pdf_lines(_render([{"id": "reparto", "type": "share", "view": "resumen",
-                                 "items": ["btc", "eth"], "remainder_label": "Otros"}]))
+                                 "title": "Dominancia", "items": ["btc", "eth"],
+                                 "remainder_label": "Otros"}]))
+    assert "Dominancia" in lines
     assert "Dominancia BTC" in lines and "Dominancia ETH" in lines
     assert "Otros" in lines
     assert any("58" in line for line in lines)
+
+
+def test_share_above_one_hundred_scales_the_bar_and_omits_the_rest():
+    payload = _payload()
+    payload["views"][0]["items"][1]["value"] = 120.0
+    payload["views"][0]["items"][2]["value"] = 20.0
+    lines = _pdf_lines(_render([{"id": "reparto", "type": "share", "view": "resumen",
+                                 "items": ["btc", "eth"], "remainder_label": "Otros"}],
+                               payload=payload))
+    assert "Dominancia BTC" in lines and "Dominancia ETH" in lines
+    assert "Otros" not in lines
 
 
 def test_asset_tiles_embed_the_raster_and_draw_the_fallback():

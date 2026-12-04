@@ -259,7 +259,7 @@ export function PieChart({
     : null;
 
   return (
-    <ChartCard title={frame.title} caption={caption} signature={JSON.stringify(values)}
+    <ChartCard title={frame.title} caption={caption}
                maximized={maximized} minHeight={maximized ? undefined : RING_FLOOR} align="center">
       {(width, height) => {
         if (drawn <= 0) {

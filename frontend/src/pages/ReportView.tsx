@@ -26,6 +26,10 @@ import {
 import { cardTitle } from "../lib/cardTitle";
 import { CardDialog } from "../components/report/CardDialog";
 import { LayoutRenderer, componentView } from "../components/report/LayoutRenderer";
+import {
+  EntryAnimationContext,
+  useEntryAnimation,
+} from "../components/report/entryAnimation";
 import { CardDataTable } from "../components/report/CardDataTable";
 import { RemoteDataTable, type TableRemote } from "../components/report/RemoteDataTable";
 import { tableTarget, type TableOpenOptions } from "../lib/reportTable";
@@ -172,6 +176,8 @@ export function ReportView() {
   const queryRef = useRef<string | null>(null);
   const versionRef = useRef<string | null>(null);
   const loadingRef = useRef(false);
+  const etagRef = useRef<string | null>(null);
+  const etagQueryRef = useRef<string | null>(null);
 
   const tv = params.get("tv") === "1";
 
@@ -368,6 +374,9 @@ export function ReportView() {
       ? withTableCompare(
           selectionQuery(applied, def) + sourceQuery(sources, applied.filters), tableCompare)
       : null;
+  // Feature 073: a filter/parameter/period change may replay the one short fade; a scheduled
+  // refresh reuses the same key.
+  const entryKey = useEntryAnimation(query);
 
   useEffect(() => {
     if (!def || query === null) return;
@@ -375,18 +384,34 @@ export function ReportView() {
     setLoading(true);
     setError(null);
     api
-      .get<ReportData>(`/api/reports/${encodeURIComponent(id)}/data${query}`)
-      .then((d) => {
+      .getConditional<ReportData>(
+        `/api/reports/${encodeURIComponent(id)}/data${query}`,
+        etagQueryRef.current === query ? etagRef.current : null,
+      )
+      .then((result) => {
         if (cancelled) return;
-        setData(d);
+        if (result.notModified) {
+          // The payload on screen is already this selection's: no data state changes, no tiles
+          // re-rendered, no skeleton.
+          etagRef.current = result.etag;
+          etagQueryRef.current = query;
+          setLoading(false);
+          return;
+        }
+        if (!result.data) {
+          setLoading(false);
+          return;
+        }
+        etagRef.current = result.etag;
+        etagQueryRef.current = query;
+        setData(result.data);
         setDataQuery(query);
         setLoading(false);
         setShownAt(new Date());
       })
       .catch((e) => {
         if (cancelled) return;
-        setData(null);
-        setDataQuery(null);
+        // Stale-while-revalidate: a failed filter fetch keeps the previous payload on screen.
         setError(e instanceof ApiError ? e.message : t.common.unexpected);
         setLoading(false);
       });
@@ -454,15 +479,29 @@ export function ReportView() {
     const q = queryRef.current;
     if (q === null || loadingRef.current) return false;
     const y = window.scrollY;
-    const d = await api.get<ReportData>(`/api/reports/${encodeURIComponent(id)}/data${q}`);
+    const result = await api.getConditional<ReportData>(
+      `/api/reports/${encodeURIComponent(id)}/data${q}`,
+      etagQueryRef.current === q ? etagRef.current : null,
+    );
     if (queryRef.current !== q) return false;
+    // Feature 073: a 304 or the same `data_version` keeps the current payload object. No setState,
+    // so no card re-renders and no bar/legend can blink.
+    if (result.notModified || !result.data) {
+      etagRef.current = result.etag;
+      etagQueryRef.current = q;
+      return true;
+    }
+    const d = result.data;
+    etagRef.current = result.etag;
+    etagQueryRef.current = q;
     const changed = d.freshness.data_version !== versionRef.current;
+    if (!changed) return true;
     setData(d);
     setDataQuery(q);
     setError(null);
     const now = new Date();
     setShownAt(now);
-    if (changed) toast(liveT.autoRefresh.updated(formatClock(now))); // live binding: a language switch must not restart auto-refresh
+    toast(liveT.autoRefresh.updated(formatClock(now))); // live binding: a language switch must not restart auto-refresh
     requestAnimationFrame(() => {
       if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
     });
@@ -737,7 +776,8 @@ export function ReportView() {
 
   if (tv && applied) {
     return (
-      <TvLayout
+      <EntryAnimationContext.Provider value={entryKey}>
+        <TvLayout
         title={localized(def, "title")}
         periodText={t.reportParams.periodLabels[applied.period] ?? applied.period}
         rangeText={fresh && data ? formatRange(data.selection.current) : null}
@@ -773,12 +813,14 @@ export function ReportView() {
             {renderViews("tv")}
           </ReportArea>
         ) : null}
-      </TvLayout>
+        </TvLayout>
+      </EntryAnimationContext.Provider>
     );
   }
 
   return (
-    <div>
+    <EntryAnimationContext.Provider value={entryKey}>
+      <div>
       <Breadcrumbs
         back="/"
         items={[
@@ -1113,7 +1155,8 @@ export function ReportView() {
           <SubscriptionsPanel code={dashCode} def={def} />
         ) : null}
       </View>
-    </div>
+      </div>
+    </EntryAnimationContext.Provider>
   );
 }
 
