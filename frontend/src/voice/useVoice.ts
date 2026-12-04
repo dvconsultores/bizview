@@ -84,6 +84,7 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
   const busy = useRef(false);
   const starting = useRef(false);
   const autoStopped = useRef(false);
+  const finishing = useRef(false);
   const pressedAt = useRef(0);
   const chipTimer = useRef<number | undefined>(undefined);
   const errorTimer = useRef<number | undefined>(undefined);
@@ -177,24 +178,29 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
   }, [fail, load, showChip]);
 
   const stopAndSend = useCallback(async () => {
-    if (!recorder.current) return;
-    const recording = await recorder.current.stop();
-    recorder.current = null;
-    setLevel(0);
-    if (!recording) {
-      setState("idle");
-      return;
+    if (finishing.current || !recorder.current) return;
+    finishing.current = true;
+    try {
+      const recording = await recorder.current.stop();
+      recorder.current = null;
+      setLevel(0);
+      if (!recording) {
+        setState("idle");
+        return;
+      }
+      const limit = statusRef.current?.limits.max_bytes ?? 1_048_576;
+      if (recording.blob.size > limit) {
+        fail(liveT.voice.error.audioTooLarge);
+        return;
+      }
+      if (recording.durationMs > (statusRef.current?.limits.max_seconds ?? 20) * 1_000) {
+        fail(liveT.voice.error.audioTooLong);
+        return;
+      }
+      await send(recording);
+    } finally {
+      finishing.current = false;
     }
-    const limit = statusRef.current?.limits.max_bytes ?? 1_048_576;
-    if (recording.blob.size > limit) {
-      fail(liveT.voice.error.audioTooLarge);
-      return;
-    }
-    if (recording.durationMs > (statusRef.current?.limits.max_seconds ?? 20) * 1_000) {
-      fail(liveT.voice.error.audioTooLong);
-      return;
-    }
-    await send(recording);
   }, [fail, send]);
 
   const autoStop = useCallback((reason: AutoStopReason) => {

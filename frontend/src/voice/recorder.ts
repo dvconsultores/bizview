@@ -279,18 +279,19 @@ export async function encodeWav(chunks: Float32Array[], sampleRate: number): Pro
   try {
     const worker = new Worker(new URL("./wav.worker.ts", import.meta.url), { type: "module" });
     const buffer = await new Promise<ArrayBuffer | null>((resolve) => {
-      const timer = window.setTimeout(() => resolve(null), 8_000);
-      worker.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+      let settled = false;
+      const finish = (value: ArrayBuffer | null) => {
+        if (settled) return;
+        settled = true;
         window.clearTimeout(timer);
-        resolve(event.data);
+        worker.terminate();
+        resolve(value);
       };
-      worker.onerror = () => {
-        window.clearTimeout(timer);
-        resolve(null);
-      };
+      const timer = window.setTimeout(() => finish(null), 8_000);
+      worker.onmessage = (event: MessageEvent<ArrayBuffer>) => finish(event.data);
+      worker.onerror = () => finish(null);
       worker.postMessage({ chunks, sampleRate });
     });
-    worker.terminate();
     return buffer ? new Blob([buffer], { type: "audio/wav" }) : null;
   } catch {
     return null;

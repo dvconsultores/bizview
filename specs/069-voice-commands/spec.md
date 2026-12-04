@@ -268,25 +268,31 @@ read the INSTALL block.
   provider; it MUST be held in memory for the request and discarded, never stored.
 - **FR-008**: The UI MUST show *escuchando* (level meter), *transcribiendo*, *entendido* and *no
   entendido*, and the transcript chip for 6 s.
-- **FR-009**: The backend MUST parse the transcript deterministically first (ES/EN): period words,
-  comparison words, verbs and dimension names; it MUST call a model only when the parser is not
-  confident.
-- **FR-010**: The model fallback MUST be one chat completion with a strict JSON schema and a
-  catalogue of **names only** (dashboard ids/titles, period presets, comparison options, dimension
-  ids/labels, component ids/titles). No dimension values, figures or rows may be sent.
+- **FR-009**: The backend MUST normalize the transcript (accents/case, safe command-word variants,
+  polite filler) and parse it deterministically first (ES/EN): period words, years, comparison words,
+  verbs, dimension names and multiple dimension/value pairs. It MUST call a model only when the
+  transcript is anchored in a dashboard control and the parser is not confident.
+- **FR-010**: The model fallback MUST be one chat completion with a strict JSON envelope that
+  classifies the phrase as `dashboard_command` or `unsupported`, and a catalogue of **names only**
+  (dashboard ids/titles, period presets, comparison options, dimension ids/labels, component
+  ids/titles). No dimension values, figures or rows may be sent. Arbitrary or mixed speech MUST be
+  `unsupported`.
 - **FR-011**: The server MUST validate the intent against a closed schema (unknown fields
   rejected) and re-check every field against the report definition, the user's access and the
   action allow-list before answering. The model's output MUST never be trusted.
 - **FR-012**: Filter values MUST be matched locally against the distinct values of the report's
   dimensions, scoped to the user's access, accent/case-insensitively with token and phonetic
-  similarity. One confident match applies; several return up to 5 choices («¿Cuál?»); none returns
-  «No encontré “…” en marcas, productos, clientes ni vendedores» (the actual dimension labels).
+  similarity. Exact values beat longer prefixes. One confident match applies; several return up to
+  5 choices («¿Cuál?»); none returns «No encontré “…” en marcas, productos, clientes ni vendedores»
+  (the actual dimension labels). The distinct-option search MUST stay access-scoped and bounded.
 - **FR-013**: Applying an intent MUST use the report URL state of 053/063/064 (`period`, `from`,
   `to`, `compare`, `compare_from`, `compare_to`, `filter.<dim>`, `ampliar`, `tabla`), atomically,
   with a toast that summarises the change and a **Deshacer** action restoring the previous URL.
 - **FR-014**: The action allow-list MUST be exactly: open, set period/comparison, filter, unfilter,
-  clear filters, maximize, close, table, next, previous. Anything else MUST be refused with «Eso no
-  lo puedo hacer por voz» and apply nothing.
+  clear filters, maximize, close, table, next, previous. Anything else —cooking, jokes, weather,
+  downloads, email, authoring, administration, free questions— MUST be refused with «Eso no lo puedo
+  hacer por voz» and apply nothing. A command mixing an allowed action with a forbidden request MUST
+  be refused as a whole; the model MUST NOT convert an unanchored phrase into an action.
 - **FR-015**: Spoken replies MUST be off by default, built by a Bizview template from structured
   facts the dashboard already has (no model), limited to one sentence, and only that sentence may
   be sent to TTS. The settings card MUST say the sentence is sent.

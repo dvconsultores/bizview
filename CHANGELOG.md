@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Voice commands audit (069)**. Transcript normalization now folds accents, repairs only safe
+  command-word variants and removes polite filler; periods accept years, months with years and
+  «último trimestre»; comparisons accept «frente a», «en comparación con», «respecto a» and
+  «comparado al»; filters accept several dimensions and values, named or dimensionless. The model
+  fallback now classifies each phrase as `dashboard_command` or `unsupported`, and unanchored or
+  mixed speech is refused without applying anything (`cocina un bistec`, `cook a steak`, `filtra
+  por Jesús y envía un correo`). Audio duration is read from the WAV/Ogg container server-side
+  instead of trusting the browser header, duplicate stop/submit races are guarded, and the WAV
+  worker is terminated on timeout. Help, spec and intent contract updated. No migration.
+
 - **A Google Sheets source can feed an integration (074)**. `request.schema.json` now accepts either
   the REST/SOAP shape (`records` + `fields`) or the Sheets shape (`worksheet`, 1–100 chars, and the
   optional `header_row`); the validator also refuses a shape that does not match the source's kind

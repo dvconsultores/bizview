@@ -26,14 +26,20 @@ shared, PDF and CSV respect it, and the toast shows a summary with **Undo**.
 
 - Open a dashboard: “open sales by brand” or “open customers by amount”.
 - Period: “today”, “yesterday”, “this week”, “this month”, “last month”, “December”, “2026”,
-  “December 2026”, “from November 1 to 15”, “this year”, “last year”.
-- Comparison: “compared with last month”, “December compared October”, “versus the previous year”,
-  “2026 against 2025”, “no comparison”.
-- Filters: “filter by reveex and calbos”, “filter by Jesús”, “search Jesús”, “only the seller Jesús
-  Castellano”, “remove the brand filter”, “clear all”. You can name any value that appears in the
-  dashboard's filters; when you do not name the dimension, every dimension is searched.
+  “December 2026”, “from November 1 to 15”, “this year”, “2025”, “last quarter”.
+- Comparison: “compared with last month”, “December compared October”, “December against October”,
+  “December in comparison with October”, “versus the previous year”, “2026 against 2025”, “no
+  comparison”.
+- Filters: “filter by biological forte”, “filter by reveex and calbos”, “filter by brand reveex and
+  seller Jesús”, “show only the customer Biológicos Forte”, “apply brand Reveex”, “remove the brand
+  filter”, “clear all filters”. You can name any value that appears in the dashboard's filters;
+  when you do not name the dimension, every dimension is searched.
 - Cards: “maximize customers by amount”, “next”, “previous”, “close”.
 - Table: “show the table of products”.
+
+If you ask for something that is not a dashboard control —cook a recipe, a joke, the weather, an
+email or a download— it answers “I cannot do that by voice” and changes nothing. A phrase mixing a
+dashboard command with a forbidden request is refused as a whole.
 
 Spoken replies are optional and off by default: when you turn them on, only the summary sentence
 Bizview builds from the figures you already see is sent to the provider.

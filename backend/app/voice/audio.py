@@ -48,6 +48,39 @@ def wav_duration_ms(data: bytes) -> int | None:
         return None
 
 
+def ogg_duration_ms(data: bytes) -> int | None:
+    """Decoded duration from the last Ogg page granule, or None when the container is malformed.
+
+    Opus granule positions count 48 kHz samples. A client could forge `X-Voice-Duration-Ms`, so the
+    server reads the container itself; the last positive granule is the clip's end.
+    """
+    if len(data) < 27 or data[0:4] != b"OggS":
+        return None
+    pos = 0
+    last_granule = 0
+    while pos + 27 <= len(data):
+        if data[pos:pos + 4] != b"OggS":
+            return None
+        try:
+            granule = struct.unpack_from("<q", data, pos + 6)[0]
+            segments = data[pos + 26]
+        except (struct.error, IndexError):
+            return None
+        header_end = pos + 27 + segments
+        if header_end > len(data):
+            return None
+        body_size = sum(data[pos + 27:header_end])
+        page_end = header_end + body_size
+        if page_end > len(data):
+            return None
+        if granule > 0:
+            last_granule = granule
+        pos = page_end
+    if pos != len(data) or last_granule <= 0:
+        return None
+    return int(last_granule / 48_000 * 1000)
+
+
 def check(data: bytes, declared_ms: int | None) -> str:
     """Validate one clip and return its container (`wav`/`opus`). Raises AudioError."""
     if not data:
@@ -55,9 +88,10 @@ def check(data: bytes, declared_ms: int | None) -> str:
     if len(data) > MAX_BYTES:
         raise AudioError("audio_too_large")
     kind = sniff(data)
-    duration = declared_ms
-    if duration is None and kind == "wav":
-        duration = wav_duration_ms(data)
+    # The container's decoded duration is authoritative. The browser header is never trusted: it
+    # can be forged or can report the recording start time, and an unparseable container is not a
+    # clip we can safely send.
+    duration = wav_duration_ms(data) if kind == "wav" else ogg_duration_ms(data)
     if duration is None:
         raise AudioError("missing_duration")
     if duration <= 0:

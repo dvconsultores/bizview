@@ -141,6 +141,34 @@ def test_filter_values_are_matched_locally(applied, superuser):
     assert body["resolved"]["filters"][0]["values"] == ["P1"]
 
 
+def test_unanchored_speech_never_reaches_the_model(applied, superuser, monkeypatch):
+    from app.voice import service as voice_service
+
+    enable(superuser.id)
+    called = False
+
+    def fail_if_called(*args, **kwargs):
+        nonlocal called
+        called = True
+        return {"action": "filter", "filters": [{"dimension": "marca", "values": ["x"]}]}
+
+    monkeypatch.setattr(voice_service.voice_model, "fallback", fail_if_called)
+    for text in ("cook a steak", "cocina un bistec", "hola"):
+        r = command(applied, text=text)
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "refused"
+        assert r.json()["resolved"] is None
+    assert called is False
+
+
+def test_a_mixed_allowed_and_forbidden_command_is_refused_as_a_whole(applied, superuser):
+    enable(superuser.id)
+    r = command(applied, text="filtra por Jesús y envía un correo")
+    assert r.status_code == 200
+    assert r.json()["status"] == "refused"
+    assert r.json()["resolved"] is None
+
+
 def test_a_forbidden_command_is_refused_and_audited(applied, superuser):
     enable(superuser.id)
     r = command(applied, text="descarga el PDF")
@@ -215,7 +243,7 @@ def test_a_model_intent_naming_an_inaccessible_dashboard_is_refused(applied, sup
     enable(superuser.id)
     monkeypatch.setattr(voice_service.voice_model, "fallback",
                         lambda *a, **k: {"action": "open", "dashboard": "no-such"})
-    r = command(applied, text="hazme un café")
+    r = command(applied, text="abre el tablero")
     assert r.status_code == 200
     assert r.json()["status"] == "refused"
     assert "tablero" in r.json()["message"]
@@ -228,7 +256,7 @@ def test_a_model_intent_with_an_unknown_dimension_is_refused(applied, superuser,
     monkeypatch.setattr(voice_service.voice_model, "fallback",
                         lambda *a, **k: {"action": "filter", "filters": [
                             {"dimension": "no-such", "values": ["x"]}]})
-    r = command(applied, text="hazme un café")
+    r = command(applied, text="abre el tablero")
     assert r.status_code == 200
     assert r.json()["status"] == "refused"
     assert "dimensión" in r.json()["message"]
@@ -240,7 +268,7 @@ def test_a_model_intent_with_a_forbidden_action_is_refused(applied, superuser, m
     enable(superuser.id)
     monkeypatch.setattr(voice_service.voice_model, "fallback",
                         lambda *a, **k: {"action": "download"})
-    r = command(applied, text="hazme un café")
+    r = command(applied, text="abre el tablero")
     assert r.status_code == 200
     assert r.json()["status"] == "refused"
     assert "voz" in r.json()["message"]

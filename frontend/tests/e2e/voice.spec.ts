@@ -106,7 +106,8 @@ test.describe("voice commands", () => {
     await openReport(page);
     const before = page.url();
     await hold(page);
-    await expect(page.getByText("Eso no lo puedo hacer por voz.")).toBeVisible();
+    await expect(page.getByRole("status").getByText("Eso no lo puedo hacer por voz."))
+      .toBeVisible();
     expect(page.url()).toBe(before);
 
     const listing = await page.request.get("/api/admin/voice/transcripts");

@@ -233,9 +233,11 @@ def test_the_table_has_the_size_the_brief_asks_for():
     assert len(ENGLISH) == 40
 
 
-@pytest.mark.parametrize("phrase", ["hazme un café", "cuéntame un chiste"])
-def test_ununderstood_phrases_go_to_the_model(phrase: str):
-    assert parser.parse(phrase, parse_context()) is None
+@pytest.mark.parametrize("phrase", ["hazme un café", "cuéntame un chiste", "cocina un bistec",
+                                     "cook a steak"])
+def test_irrelevant_phrases_are_refused_without_the_model(phrase: str):
+    parsed = parser.parse(phrase, parse_context())
+    assert parsed is not None and parsed.action == "refused"
 
 
 @pytest.mark.parametrize("phrase", ["¿cómo van las ventas?", "what is the weather",

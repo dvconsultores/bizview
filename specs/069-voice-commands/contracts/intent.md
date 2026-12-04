@@ -76,20 +76,24 @@ when no card is maximized the server answers `noop` (nothing to move) with a toa
 ```
 
 **Never** in the catalogue: dimension values, metric figures, rows, users, sources, credentials.
-The falling-back model is asked to answer with the intent JSON **or** the single word `unsupported`
-when the phrase is outside the allow-list; unknown fields/actions are rejected server-side anyway.
+The falling-back model is asked to answer with a strict envelope: either
+`{"classification":"dashboard_command","intent":{…}}` or `{"classification":"unsupported"}`. The
+intent is a candidate only; unknown fields/actions are rejected server-side and an unanchored phrase
+never reaches the model.
 
 ## 4. Local value matcher
 
 For each `(dimension, spoken value)`:
 
-1. fetch the dimension's distinct filter options through the existing engine path (≤ 200), scoped by
-   report access and the current period;
+1. fetch the dimension's distinct filter options through the existing engine path (bounded to 5,000
+   per dimension; a substring query narrows the common case), scoped by report access and the
+   current period;
 2. fold both sides (NFKD, strip combining marks, lowercase, collapse whitespace/punctuation);
 3. score: exact = 1.0; token containment = 0.95; else
    `0.7 * SequenceMatcher + 0.2 * phonetic_equal + 0.1 * prefix_bonus`;
    the phonetic key maps b/v, c/s/z, ll/y, silent h, qu→k and removes doubled letters;
-4. best ≥ 0.82 is confident; ties within 0.08 go to choices (≤ 5), ordered by score;
+4. best ≥ 0.82 is confident; ties within 0.15 go to choices (≤ 5), ordered by score; an exact value
+   wins over a longer value that starts with it, while near-homophones still ask;
 5. the **dimension** is resolved the same way from the spoken label (or fixed by the phrase); if the
    phrase named a dimension, only that dimension's options are searched; otherwise dimensions are
    searched in report order and the first confident match wins, with cross-dimension ambiguity

@@ -65,17 +65,34 @@ def test_wav_is_accepted_and_its_duration_is_read():
     assert audio.check(_wav(1), 1000) == "wav"
 
 
-def test_ogg_requires_the_declared_duration():
-    assert audio.sniff(b"OggS" + b"\x00" * 40) == "opus"
-    assert audio.check(b"OggS" + b"\x00" * 40, 1200) == "opus"
-    with pytest.raises(audio.AudioError):
-        audio.check(b"OggS" + b"\x00" * 40, None)
+def _ogg(granule: int) -> bytes:
+    import struct
+    return (b"OggS" + b"\x00" + b"\x02" + struct.pack("<q", granule) +
+            struct.pack("<I", 1) + struct.pack("<I", 0) + struct.pack("<I", 0) + b"\x00")
+
+
+def test_ogg_duration_is_read_from_the_last_granule():
+    assert audio.sniff(_ogg(144000)) == "opus"
+    assert audio.ogg_duration_ms(_ogg(144000)) == 3000
+    assert audio.check(_ogg(144000), 1000) == "opus"
+
+
+def test_a_malformed_ogg_is_refused_even_with_a_forged_declared_duration():
+    with pytest.raises(audio.AudioError) as exc:
+        audio.check(b"OggS" + b"\x00" * 40, 1200)
+    assert exc.value.reason == "missing_duration"
+
+
+def test_a_forged_short_declaration_does_not_hide_a_long_ogg():
+    with pytest.raises(audio.AudioError) as exc:
+        audio.check(_ogg(48_000 * 25), 1000)
+    assert exc.value.reason == "audio_too_long"
 
 
 @pytest.mark.parametrize("data,declared,reason", [
     (b"", 1000, "empty_audio"),
     (b"not audio at all", 1000, "unsupported_audio"),
-    (b"OggS" + b"\x00" * 40, 20_001, "audio_too_long"),
+    (b"OggS" + b"\x00" * 40, 20_001, "missing_duration"),
     (b"x" * (audio.MAX_BYTES + 1), 1000, "audio_too_large"),
 ])
 def test_bad_clips_are_refused(data, declared, reason):

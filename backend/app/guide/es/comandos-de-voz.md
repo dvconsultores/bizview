@@ -27,14 +27,20 @@ enlace se puede compartir, el PDF y el CSV lo respetan y el toast muestra un res
 
 - Abrir un tablero: «abre ventas por marca» o «abre clientes por monto».
 - Período: «hoy», «ayer», «esta semana», «este mes», «mes pasado», «diciembre», «2026», «diciembre
-  2026», «del 1 al 15 de noviembre», «este año», «año pasado».
-- Comparación: «comparado con el mes pasado», «diciembre comparado octubre», «versus el año
-  anterior», «2026 contra 2025», «sin comparación».
-- Filtros: «filtra por reveex y calbos», «filtra por Jesús», «busca Jesús», «solo el vendedor Jesús
-  Castellano», «quita el filtro de marca», «limpia todo». Puedes nombrar cualquier valor que
+  de 2026», «del 1 al 15 de noviembre», «este año», «año 2025», «último trimestre».
+- Comparación: «comparado con el mes pasado», «diciembre comparado octubre», «diciembre frente a
+  octubre», «diciembre en comparación con octubre», «versus el año anterior», «2026 contra 2025»,
+  «sin comparación».
+- Filtros: «filtra por biológicos forte», «filtra por reveex y calbos», «filtra por marca reveex y
+  vendedor Jesús», «muestra únicamente el cliente Biológicos Forte», «aplica marca Reveex»,
+  «quita el filtro de marca», «limpia todos los filtros». Puedes nombrar cualquier valor que
   aparezca en los filtros del tablero; si no nombras la dimensión, se busca en todas.
 - Tarjetas: «amplía clientes por monto», «siguiente», «anterior», «cierra».
 - Tabla: «muéstrame la tabla de productos».
+
+Si pides algo que no es un control del tablero —cocina una receta, un chiste, el clima, un correo o
+una descarga— responde «Eso no lo puedo hacer por voz» y no cambia nada. Una frase que mezcla una
+orden del tablero con una petición prohibida se rechaza completa.
 
 Las respuestas habladas son opcionales y están apagadas por defecto: cuando las activas, se envía al
 proveedor únicamente la frase de resumen que Bizview construye con las cifras que ya ves.

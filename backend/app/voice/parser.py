@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from app.voice import matcher
+from app.voice import matcher, normalize
 
 
 @dataclass(frozen=True)
@@ -114,11 +114,14 @@ FORBIDDEN = re.compile(
     r"administracion|admin|usuario|usuarios|user|users|fuente|fuentes|source|sources|"
     r"integracion|integraciones|integration|proyecto|proyectos|project|"
     r"contrasena|password|configura|configurar|ajusta|ajustes|settings|"
-    r"pregunta|question|resumen|resume|explica|explain)\b")
+    r"pregunta|question|resumen|resume|explica|explain|"
+    r"cocina|cocinar|cook|cooking|receta|recipe|bistec|steak|chiste|joke|clima|weather|"
+    r"noticias|news|deporte|musica|pelicula|temperatura|cafe|coffee|datos|data|"
+    r"base de datos)\b")
 
 QUESTION_START = re.compile(
     r"^(que|qué|cual|cuál|como|cómo|cuanto|cuánto|cuantos|cuántos|por que|por qué|"
-    r"what|which|how|why|tell me|dime)\b")
+    r"what|which|how|why|tell me|dime|cuentame|cuéntame|explicame|explícame)\b")
 
 NEXT = re.compile(r"\b(siguiente|next)\b")
 PREVIOUS = re.compile(r"\b(anterior|previa|previo|previous|prev)\b")
@@ -133,13 +136,16 @@ UNFILTER = re.compile(r"\b(quita|quitar|remove|elimina|eliminar)\b")
 FILTER = re.compile(
     r"\b(filtra|filtrame|filtralo|filtrar|filtro|filter|solo|solamente|only|agrega|añade|anade|"
     r"add|busca|buscar|search|restringe|restringir|aplica|aplicar|limita|limitar|selecciona|"
-    r"seleccionar|escoge|escoger|muestrame solo|muestra solo|show only)\b")
+    r"seleccionar|escoge|escoger|unicamente|únicamente|muestra solo|show only)\b")
+#: Request verbs that are filler when the sentence already names a period ("dame diciembre").
+SOFT_FILTER = re.compile(r"\b(dame|pon|poner|muestra|mostrar|necesito|quiero)\b")
 OPEN = re.compile(r"\b(abre|abrir|abreme|open|ve a|ir a|go to|muestrame|muéstrame|show me|"
                   r"llevame|lleva me|navega a)\b")
 COMPARE_LEAD = re.compile(
     r"\b(comparado|comparada|comparado a|comparar con|compara con|comparame con|"
-    r"compárame con|versus|vs\.?|contra|against|compared (?:to|with)|"
-    r"compare (?:to|with))\b")
+    r"compárame con|versus|vs\.?|contra|against|frente a|en comparación con|"
+    r"en comparacion con|respecto a|comparado al|comparada al|compared (?:to|with|against)|"
+    r"compare (?:to|with)|in comparison with)\b")
 SAME_PERIOD_YEAR = re.compile(
     r"\b(mismo (?:mes|trimestre|periodo|período) del (?:ano|año) pasado|"
     r"same (?:month|quarter|period) last year)\b")
@@ -166,8 +172,8 @@ PERIODS = (
                 r"previous year)\b"), "last_year"),
     (re.compile(r"\b(este trimestre|trimestre en curso|this quarter|quarter to date|qtd)\b"),
      "qtd"),
-    (re.compile(r"\b(el trimestre pasado|trimestre pasado|last quarter|previous quarter)\b"),
-     "last_quarter"),
+    (re.compile(r"\b(el trimestre pasado|trimestre pasado|ultimo trimestre|último trimestre|"
+                r"trimestre anterior|last quarter|previous quarter)\b"), "last_quarter"),
     (re.compile(r"\b(este mes|mes en curso|this month|month to date|mtd)\b"), "mtd"),
     (re.compile(r"\b(el mes pasado|el mes anterior|mes pasado|mes anterior|last month|"
                 r"previous month)\b"), "last_month"),
@@ -482,7 +488,8 @@ def _split_values(phrase: str) -> list[str]:
 def _dimension_phrase(phrase: str, ctx: ParseContext) -> tuple[str | None, str]:
     """Split a filter phrase into a dimension id (when named) and the remaining value text."""
     folded = _fold(phrase)
-    for prefix in ("por ", "con ", "de ", "en ", "by ", "with ", "for "):
+    for prefix in ("por ", "con ", "de ", "en ", "by ", "with ", "for ", "solo ", "solamente ",
+                   "unicamente ", "únicamente ", "only "):
         if folded.startswith(prefix):
             folded = folded[len(prefix):]
             break
@@ -503,7 +510,12 @@ def _dimension_phrase(phrase: str, ctx: ParseContext) -> tuple[str | None, str]:
 
 
 def _filter_phrase(action: str, text: str, ctx: ParseContext) -> tuple[list[dict], bool]:
-    """Extract filters from the phrase that follows a filter/unfilter verb."""
+    """Extract one or more dimension/value filters from the phrase after a filter verb.
+
+    A clause may name a dimension or only a value. Once a dimension is named, following value
+    clauses inherit it until another dimension appears: «marca reveex y calbos» is one dimension
+    with two values, while «marca reveex y vendedor jesus» is two dimensions.
+    """
     if action == "clear":
         return [], True
     if action == "unfilter":
@@ -512,19 +524,31 @@ def _filter_phrase(action: str, text: str, ctx: ParseContext) -> tuple[list[dict
         else:
             rest = text
         rest = re.sub(r"\b(el|la|los|las|the)?\s*(filtro|filtros|filter|filters)\b", " ", rest)
-        dimension, values = _dimension_phrase(rest, ctx)
-        cleaned = _split_values(values)
-        return ([{"dimension": dimension, "values": cleaned}] if dimension else
-                [{"dimension": "__value__", "values": [value]} for value in cleaned]), True
-    match = FILTER.search(text)
-    rest = text[match.end():] if match else text
-    dimension, values = _dimension_phrase(rest, ctx)
-    cleaned = _split_values(values)
-    if not cleaned:
+    else:
+        match = FILTER.search(text) or SOFT_FILTER.search(text)
+        rest = text[match.end():] if match else text
+    clauses = [part for part in re.split(r"\s+(?:y|and|e)\s+|\s*,\s*", rest) if part.strip()]
+    if not clauses:
         return [], False
-    if dimension:
-        return [{"dimension": dimension, "values": cleaned}], True
-    return [{"dimension": "__value__", "values": [value]} for value in cleaned], True
+    out: list[dict] = []
+    current: str | None = None
+    for clause in clauses:
+        dimension, values = _dimension_phrase(clause, ctx)
+        if dimension:
+            current = dimension
+        cleaned = _split_values(values)
+        if cleaned:
+            if current:
+                if out and out[-1]["dimension"] == current:
+                    out[-1]["values"].extend(value for value in cleaned
+                                             if value not in out[-1]["values"])
+                else:
+                    out.append({"dimension": current, "values": cleaned})
+            else:
+                out.extend({"dimension": "__value__", "values": [value]} for value in cleaned)
+        elif dimension:
+            out.append({"dimension": dimension, "values": []})
+    return out, bool(out)
 
 
 def _component_phrase(text: str, ctx: ParseContext) -> str | None:
@@ -556,7 +580,7 @@ def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
     """Parse one transcript. `None` = not understood (the caller may try the model)."""
     if not text or not text.strip():
         return None
-    folded = _fold(text)
+    folded = normalize.normalize(text)
     if not folded:
         return None
 
@@ -594,7 +618,7 @@ def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
         action = "previous"
     elif CLOSE.search(folded):
         action = "close"
-    elif FILTER.search(folded):
+    elif FILTER.search(folded) or (SOFT_FILTER.search(folded) and not (period or compare)):
         action = "filter"
         filters, ok = _filter_phrase("filter", folded, ctx)
         if not ok:
@@ -626,6 +650,44 @@ def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
     if COMPARE_LEAD.search(folded) and compare is None:
         return None
     return intent
+
+
+def is_control_utterance(text: str, ctx: ParseContext) -> bool:
+    """Whether a transcript is anchored in something the current dashboard actually offers.
+
+    This is the guard that keeps the model fallback from turning arbitrary speech into a command.
+    It deliberately does not demand a complete parse: the model may recover a different phrasing,
+    but only when the transcript names a control verb, a period, a dashboard, a dimension or a
+    component. Forbidden requests are never anchored.
+    """
+    folded = normalize.normalize(text)
+    if not folded or FORBIDDEN.search(folded):
+        return False
+    controls = (CLEAR, UNFILTER, FILTER, SOFT_FILTER, TABLE, MAXIMIZE, CLOSE, NEXT, PREVIOUS,
+                OPEN, COMPARE_LEAD, NO_COMPARE)
+    if any(pattern.search(folded) for pattern in controls):
+        return True
+    if YEAR.search(folded) or any(re.search(rf"\b{re.escape(word)}\b", folded)
+                                  for word in MONTHS):
+        return True
+    for pattern, _preset in PERIODS:
+        if pattern.search(folded):
+            return True
+    for dashboard in ctx.dashboards:
+        if any(matcher.fold(title) and matcher.fold(title) in folded
+               for title in (dashboard.title, dashboard.title_en) if title):
+            return True
+    for component in ctx.components:
+        if any(matcher.fold(title) and matcher.fold(title) in folded
+               for title in (component.title, component.title_en) if title):
+            return True
+    for dimension in ctx.dimensions:
+        variants = matcher.dimension_variants(dimension.label, dimension.id)
+        if dimension.label_en:
+            variants |= matcher.dimension_variants(dimension.label_en, dimension.id)
+        if any(re.search(rf"\b{re.escape(variant)}\b", folded) for variant in variants):
+            return True
+    return False
 
 
 def custom_equivalent(preset: str, today: date) -> tuple[date, date] | None:

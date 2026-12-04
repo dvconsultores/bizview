@@ -403,6 +403,12 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
                        message_key="voice.message.refused", error=parsed.reason or "refused")
     if parsed is not None:
         candidate = parsed.to_document()
+    elif not parser.is_control_utterance(transcript, parse_ctx):
+        # Arbitrary speech ("cook a steak", "dime un chiste") never reaches the model and can
+        # never be turned into a dashboard action. Forbidden phrases already returned refused above.
+        return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine=engine_used,
+                       transcript=transcript, duration_ms=duration_ms,
+                       message_key="voice.message.refused", error="not_a_command")
     else:
         engine_used = "model"
         try:
