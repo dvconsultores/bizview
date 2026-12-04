@@ -14,12 +14,14 @@ export interface Recording {
   kind: "ogg" | "wav";
 }
 
-export type AutoStopReason = "timeout" | "silence";
+export type AutoStopReason = "timeout" | "silence" | "no_speech";
 
 const OGG = "audio/ogg;codecs=opus";
 const MAX_MS = 20_000;
-const SILENCE_MS = 2_000;
-const SILENCE_LEVEL = 0.012;
+const SILENCE_MS = 1_500;
+const NO_SPEECH_MS = 8_000;
+const LEVEL_FLOOR = 0.01;
+const NOISE_MULTIPLIER = 2;
 
 export class RecorderUnavailable extends Error {}
 
@@ -30,12 +32,15 @@ export class VoiceRecorder {
   private processor: ScriptProcessorNode | null = null;
   private analyser: AnalyserNode | null = null;
   private sink: GainNode | null = null;
+  private meterSink: GainNode | null = null;
   private chunks: Float32Array[] = [];
   private sampleRate = 48_000;
   private startedAt = 0;
   private timer: number | undefined;
   private meterTimer: number | undefined;
   private lastSound = 0;
+  private speechSeen = false;
+  private noiseFloor = LEVEL_FLOOR;
   private stopping = false;
   private stopResolve: ((value: Recording | null) => void) | null = null;
   private stopped = false;
@@ -61,6 +66,8 @@ export class VoiceRecorder {
     this.stream = await (stream ?? requestMicrophone());
     this.startedAt = Date.now();
     this.lastSound = Date.now();
+    this.speechSeen = false;
+    this.noiseFloor = LEVEL_FLOOR;
     if (this.canRecordOgg()) {
       await this.startOgg();
     } else {
@@ -89,6 +96,7 @@ export class VoiceRecorder {
       this.finish({ blob, durationMs: this.elapsedMs, kind: "ogg" });
     };
     this.setupAnalyser(this.stream);
+    await this.resumeContext();
     this.startMeter();
     this.recorder.start();
   }
@@ -114,7 +122,7 @@ export class VoiceRecorder {
     source.connect(this.processor);
     this.processor.connect(this.sink);
     this.sink.connect(this.context.destination);
-    if (this.context.state === "suspended") await this.context.resume();
+    await this.resumeContext();
     this.startMeter();
   }
 
@@ -126,7 +134,25 @@ export class VoiceRecorder {
     const source = this.context.createMediaStreamSource(stream);
     this.analyser = this.context.createAnalyser();
     this.analyser.fftSize = 1024;
+    // A silent sink keeps the analyser graph running on Safari, where an analyser with no output
+    // can stay suspended and report zeros (which would auto-stop while the reader is speaking).
+    if (!this.meterSink) {
+      this.meterSink = this.context.createGain();
+      this.meterSink.gain.value = 0;
+      this.meterSink.connect(this.context.destination);
+    }
     source.connect(this.analyser);
+    this.analyser.connect(this.meterSink);
+  }
+
+  private async resumeContext(): Promise<void> {
+    if (this.context?.state !== "suspended") return;
+    try {
+      await this.context.resume();
+    } catch {
+      // Safari may keep it suspended when the permission prompt consumed the gesture; recording
+      // still works and the user can stop manually.
+    }
   }
 
   private startMeter(): void {
@@ -143,8 +169,20 @@ export class VoiceRecorder {
         level = Math.sqrt(sum / data.length);
       }
       this.onLevel?.(Math.min(1, level * 6));
-      if (level > SILENCE_LEVEL) this.lastSound = Date.now();
-      else if (Date.now() - this.lastSound >= SILENCE_MS) this.onAutoStop?.("silence");
+      // Follow the room's noise floor instead of a single hard threshold: phone microphones can
+      // sit above 0.012 RMS in a quiet office, while a quiet room can be much lower.
+      if (level < this.noiseFloor) this.noiseFloor = level;
+      const threshold = Math.max(LEVEL_FLOOR, this.noiseFloor * NOISE_MULTIPLIER);
+      const now = Date.now();
+      if (level > threshold) {
+        this.speechSeen = true;
+        this.lastSound = now;
+      } else if (this.speechSeen && now - this.lastSound >= SILENCE_MS) {
+        // The reader stopped talking: send without waiting for a manual stop.
+        this.onAutoStop?.("silence");
+      } else if (!this.speechSeen && now - this.startedAt >= NO_SPEECH_MS) {
+        this.onAutoStop?.("no_speech");
+      }
     }, 100);
   }
 
@@ -213,6 +251,12 @@ export class VoiceRecorder {
     this.pending = null;
     stopStream(this.stream);
     this.stream = null;
+    try {
+      this.meterSink?.disconnect();
+    } catch {
+      /* already gone */
+    }
+    this.meterSink = null;
     if (this.context) {
       void this.context.close().catch(() => undefined);
       this.context = null;

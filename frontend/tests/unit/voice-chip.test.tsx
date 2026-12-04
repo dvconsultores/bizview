@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { VoiceChip } from "../../src/components/voice/VoiceChip";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -15,7 +15,12 @@ afterEach(() => {
   root = null;
 });
 
-function renderChip(transcript: string, message: string | null, state: "understood" | "not_understood") {
+function renderChip(
+  transcript: string,
+  message: string | null,
+  state: "understood" | "not_understood",
+  onRetry?: () => void,
+) {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -27,6 +32,7 @@ function renderChip(transcript: string, message: string | null, state: "understo
         message={message}
         choices={[]}
         onChoose={() => undefined}
+        onRetry={onRetry}
       />,
     );
   });
@@ -42,6 +48,15 @@ describe("voice chip", () => {
     );
     expect(chip.textContent).toContain("Este tablero no permite comparar dos meses concretos.");
     expect(chip.textContent).not.toContain("Genera noviembre contra octubre.");
+  });
+
+  it("offers a retry after a failed command", () => {
+    const onRetry = vi.fn();
+    const chip = renderChip("“Genera noviembre contra octubre.”", "No te entendí.", "not_understood", onRetry);
+    const button = chip.querySelector("button");
+    expect(button?.textContent).toBe("Reintentar");
+    act(() => button?.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the transcript when the command succeeded", () => {

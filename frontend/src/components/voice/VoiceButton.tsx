@@ -27,6 +27,7 @@ export function VoiceButton({ voice, label }: { voice: UseVoice; label?: string 
         message={voice.message}
         choices={voice.choices}
         onChoose={voice.choose}
+        onRetry={voice.canRetry ? voice.retry : undefined}
       />
       {blockedText ? (
         <p role="status" className="mb-2 max-w-[min(22rem,calc(100vw-2rem))] rounded-xl bg-toast px-3 py-1.5 text-center text-xs font-medium text-white shadow-raised">

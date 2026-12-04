@@ -12,12 +12,14 @@ export function VoiceChip({
   message,
   choices,
   onChoose,
+  onRetry,
 }: {
   state: VoiceChipState;
   transcript: string;
   message: string | null;
   choices: VoiceChoice[];
   onChoose: (choice: VoiceChoice) => void;
+  onRetry?: () => void;
 }) {
   const t = useT();
   if (choices.length > 0) {
@@ -71,7 +73,16 @@ export function VoiceChip({
         {state === "not_understood"
           ? <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
           : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />}
-        {message}
+        <span className="min-w-0 flex-1">{message}</span>
+        {state === "not_understood" && onRetry ? (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="pointer-events-auto min-h-tap shrink-0 rounded-full bg-primary px-2 text-[11px] font-semibold text-white hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            {t.voice.retry}
+          </button>
+        ) : null}
       </p>
     );
   }

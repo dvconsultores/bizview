@@ -2122,6 +2122,7 @@ export const en: Catalogue = {
       done: "Done",
       notUnderstood: "Not understood",
     },
+    retry: "Try again",
     message: {
       ambiguous: "Which one?",
       notUnderstood: "I didn't understand. Try again.",
@@ -2143,6 +2144,7 @@ export const en: Catalogue = {
       microphoneBusy: "Another application is using the microphone. Close it and try again.",
       insecure: "The microphone needs HTTPS. Open the installation over HTTPS.",
       unsupported: "This browser can't record audio. Use an up-to-date browser.",
+      noSpeech: "I didn't hear you. Move closer to the microphone and try again.",
     },
     choices: { title: "Which one?" },
     summary: {

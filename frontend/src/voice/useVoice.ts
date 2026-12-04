@@ -9,7 +9,7 @@ import { fetchVoiceStatus, sendVoiceCommand, type CommandContext } from "../api/
 import { t as liveT } from "../i18n/live";
 import { microphoneProblem, requestMicrophone, stopStream } from "./microphone";
 import type { ResolvedIntent, VoiceChoice, VoiceResult, VoiceStatus } from "./types";
-import type { Recording } from "./recorder";
+import type { AutoStopReason, Recording } from "./recorder";
 
 export type VoiceState = "idle" | "listening" | "transcribing" | "understood" | "not_understood";
 
@@ -61,9 +61,11 @@ export interface UseVoice {
   transcript: string;
   message: string | null;
   choices: VoiceChoice[];
+  canRetry: boolean;
   pressStart: () => Promise<void>;
   pressEnd: () => void;
   choose: (choice: VoiceChoice) => void;
+  retry: () => void;
   clear: () => void;
   reload: () => void;
 }
@@ -76,6 +78,8 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
   const [transcript, setTranscript] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [choices, setChoices] = useState<VoiceChoice[]>([]);
+  const [canRetry, setCanRetry] = useState(false);
+  const lastRecording = useRef<Recording | null>(null);
   const recorder = useRef<import("./recorder").VoiceRecorder | null>(null);
   const busy = useRef(false);
   const starting = useRef(false);
@@ -133,6 +137,8 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     busy.current = true;
     setState("transcribing");
     setChoices([]);
+    lastRecording.current = recording;
+    setCanRetry(false);
     try {
       const result: VoiceResult = await sendVoiceCommand(recording.blob, {
         durationMs: recording.durationMs,
@@ -145,15 +151,19 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
         optionsRef.current.onApply(result.resolved);
         setState("understood");
         setMessage(null);
+        lastRecording.current = null;
       } else if (result.status === "ambiguous") {
         setState("understood");
         setChoices(result.choices);
         setMessage(result.message ?? liveT.voice.message.ambiguous);
+        lastRecording.current = null;
       } else {
+        setCanRetry(true);
         fail(result.message ?? liveT.voice.message.notUnderstood);
       }
     } catch (error) {
       const apiError = error instanceof ApiError ? error : null;
+      setCanRetry(true);
       if (apiError?.code === "rate_limited" && apiError.retryAfter) {
         fail(liveT.voice.error.rateLimited(apiError.retryAfter));
       } else {
@@ -187,11 +197,18 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     await send(recording);
   }, [fail, send]);
 
-  const autoStop = useCallback(() => {
+  const autoStop = useCallback((reason: AutoStopReason) => {
     if (autoStopped.current) return;
     autoStopped.current = true;
+    if (reason === "no_speech") {
+      recorder.current?.cancel();
+      recorder.current = null;
+      setLevel(0);
+      fail(liveT.voice.error.noSpeech);
+      return;
+    }
     void stopAndSend();
-  }, [stopAndSend]);
+  }, [fail, stopAndSend]);
 
   const pressStart = useCallback(async () => {
     if (!visible || busy.current || starting.current || !statusRef.current?.enabled) return;
@@ -201,6 +218,8 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     }
     pressedAt.current = Date.now();
     autoStopped.current = false;
+    lastRecording.current = null;
+    setCanRetry(false);
     setMessage(null);
     starting.current = true;
     let pending: Promise<MediaStream> | null = null;
@@ -212,7 +231,7 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
       const module = await import("./recorder");
       const instance = new module.VoiceRecorder();
       instance.onLevel = (value) => setLevel(value);
-      instance.onAutoStop = () => autoStop();
+      instance.onAutoStop = (reason) => autoStop(reason);
       recorder.current = instance;
       await instance.start(pending);
       setState("listening");
@@ -232,6 +251,12 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     if (Date.now() - pressedAt.current < TAP_MS) return; // a tap keeps recording until the next tap
     void stopAndSend();
   }, [state, stopAndSend]);
+
+  const retry = useCallback(() => {
+    const recording = lastRecording.current;
+    if (!recording || busy.current) return;
+    void send(recording);
+  }, [send]);
 
   const choose = useCallback((choice: VoiceChoice) => {
     const action = lastIntentAction.current === "unfilter" ? "unfilter" : "filter";
@@ -261,6 +286,8 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     setMessage(null);
     setTranscript("");
     setState("idle");
+    lastRecording.current = null;
+    setCanRetry(false);
   }, []);
 
   return {
@@ -271,9 +298,11 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     transcript,
     message,
     choices,
+    canRetry,
     pressStart,
     pressEnd,
     choose,
+    retry,
     clear,
     reload: load,
   };

@@ -2114,6 +2114,7 @@ export const es = {
       done: "Hecho",
       notUnderstood: "No entendido",
     },
+    retry: "Reintentar",
     message: {
       ambiguous: "¿Cuál?",
       notUnderstood: "No te entendí. Inténtalo de nuevo.",
@@ -2135,6 +2136,7 @@ export const es = {
       microphoneBusy: "Otra aplicación está usando el micrófono. Ciérrala e inténtalo de nuevo.",
       insecure: "El micrófono necesita HTTPS. Abre la instalación por HTTPS.",
       unsupported: "Este navegador no permite grabar audio. Usa un navegador actualizado.",
+      noSpeech: "No te escuché. Acércate al micrófono y vuelve a intentarlo.",
     },
     choices: { title: "¿Cuál?" },
     summary: {

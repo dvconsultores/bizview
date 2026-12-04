@@ -89,6 +89,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Voice commands send themselves when the reader stops speaking (069)**. The level meter now
+  follows the room's noise floor instead of a single threshold, waits 1.5 s of silence after speech
+  (or 8 s with no speech, which cancels instead of uploading silence), and resumes the analyser graph
+  on Safari. A command that is not understood offers **Reintentar** with the same clip, a second
+  review without recording again.
+
 - **«Genera noviembre contra octubre» now runs when the report only offers preset comparisons
   (069)**. The parser emitted a custom comparison for two named months; a report that allows a
   custom period but only `previous_period`/`previous_year` refused it. When the pair is the
