@@ -30,6 +30,8 @@ export async function sendVoiceCommand(
     context?: CommandContext;
   },
 ): Promise<VoiceResult> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 30_000);
   const headers: Record<string, string> = {
     Accept: "application/json",
     "Accept-Language": currentLocale(),
@@ -40,15 +42,20 @@ export async function sendVoiceCommand(
   };
   if (options.reportId) headers["X-Voice-Report"] = options.reportId;
   if (options.context) headers["X-Voice-Context"] = JSON.stringify(options.context);
-  const response = await fetch("/api/voice/command", {
-    method: "POST",
-    credentials: "same-origin",
-    ...CACHE,
-    headers,
-    body: blob,
-  });
-  if (!response.ok) throw await errorOf(response);
-  return response.json() as Promise<VoiceResult>;
+  try {
+    const response = await fetch("/api/voice/command", {
+      method: "POST",
+      credentials: "same-origin",
+      ...CACHE,
+      headers,
+      body: blob,
+      signal: controller.signal,
+    });
+    if (!response.ok) throw await errorOf(response);
+    return response.json() as Promise<VoiceResult>;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export interface ReplyFacts {

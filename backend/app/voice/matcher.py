@@ -142,6 +142,10 @@ def decide(candidates: list[Candidate]) -> tuple[list[Candidate], bool]:
     # prefer the exact value instead of asking «¿Cuál?» for a suffix that happens to be another
     # person. The same exact value in two dimensions is still a real ambiguity.
     exact = [item for item in candidates if item.score >= 1.0]
+    if exact and len({(item.dimension, fold(item.value)) for item in exact}) == 1:
+        # The warehouse may store the same name with different casing ("JESUS CASTELLANO" and
+        # "Jesús Castellano"); that is one value to a reader, not a real ambiguity.
+        return [exact[0]], False
     if len({(item.dimension, item.value) for item in exact}) == 1:
         # Only prefer the exact value over a *longer name that starts with it* ("Jesús" vs
         # "Jesús Castellano"); a near-homophone ("REVEEX" vs "REBEEX") must still ask.

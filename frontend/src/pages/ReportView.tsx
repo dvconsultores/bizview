@@ -107,7 +107,6 @@ import { ShareLinksPanel } from "../components/sharing/ShareLinksPanel";
 import { WidgetsPanel } from "../components/sharing/WidgetsPanel";
 import { SubscriptionsPanel } from "../components/sharing/SubscriptionsPanel";
 import { VoiceButton } from "../components/voice/VoiceButton";
-import { AnalyticsAsk } from "../components/analytics/AnalyticsAsk";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { useVoice } from "../voice/useVoice";
 import { applyVoiceIntent } from "../voice/applyIntent";
@@ -649,6 +648,9 @@ export function ReportView() {
     }),
     onApply: (resolved: ResolvedIntent) => {
       if (!def || !applied) return;
+      // A spoken command is meant to show its result: the sheet must not keep covering the
+      // dashboard on a phone after the filter/period has been applied.
+      closePanel();
       const before = new URLSearchParams(params);
       const application = applyVoiceIntent(resolved, def, applied, {
         maximized: maximizedId,
@@ -836,17 +838,7 @@ export function ReportView() {
         subtitle={localized(def, "description") || undefined}
         actions={
           applied ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <AnalyticsAsk reportId={id} selection={{
-                period: applied.period,
-                from: applied.from,
-                to: applied.to,
-                compare: applied.compare,
-                compare_from: applied.compareFrom,
-                compare_to: applied.compareTo,
-                filters: applied.filters,
-              }} />
-              <ReportActions
+            <ReportActions
               activeFilters={activeCount}
               onOpenFilters={openFilters}
               onOpenParams={toggleParams}
@@ -918,8 +910,7 @@ export function ReportView() {
                   show: true,
                 },
               ]}
-              />
-            </div>
+            />
           ) : undefined
         }
       />

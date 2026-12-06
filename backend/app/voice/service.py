@@ -7,7 +7,7 @@ including refusals and provider failures.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -133,6 +133,30 @@ def _definition_label(definition: dict, dimension: str) -> str:
     return str(spec.get("label") or dimension)
 
 
+def _vocabulary_selection(ctx, sel):
+    """A selection wide enough to list every value the report has ever used.
+
+    Filter options are normally computed inside the period on screen, which is right for the
+    filter sheet but wrong for speech: a customer who bought last month is still a valid value
+    today. The engine limits a custom range to three years, so this covers the report's recent
+    history and the requested month without unbounded scans.
+    """
+    definition = getattr(ctx, "definition", None) or {}
+    allowed = (definition.get("periods") or {}).get("allowed") or []
+    if "custom" not in allowed:
+        return sel
+    today = _today()
+    start = today - timedelta(days=1060)
+    end = today + timedelta(days=31)
+    try:
+        wide, _ = reports_api.engine.selection(
+            ctx, [("period", "custom"), ("from", start.isoformat()), ("to", end.isoformat())],
+            today)
+        return wide
+    except Exception:
+        return sel
+
+
 def _options(db: Session, ctx, sel, dimension: str, spoken: str | None = None) -> list[str]:
     """Distinct values for one dimension, narrowed by the spoken text when the database can.
 
@@ -142,21 +166,24 @@ def _options(db: Session, ctx, sel, dimension: str, spoken: str | None = None) -
     sheet's first page still be found by voice.
     """
     timezone = voice_settings.get_settings().timezone
-    if spoken:
+    for scope in (sel, _vocabulary_selection(ctx, sel)):
+        if spoken:
+            try:
+                values, _ = reports_api.engine.filter_options(ctx, dimension, scope, timezone,
+                                                             q=spoken, limit=MAX_OPTIONS)
+                if values:
+                    return values
+            except Exception:
+                # Older engines/direct reports may not accept `q`; the full list below still works.
+                pass
         try:
-            values, _ = reports_api.engine.filter_options(ctx, dimension, sel, timezone,
-                                                         q=spoken, limit=MAX_OPTIONS)
+            values, _ = reports_api.engine.filter_options(ctx, dimension, scope, timezone,
+                                                         limit=MAX_OPTIONS)
             if values:
                 return values
         except Exception:
-            # Older engines/direct reports may not accept `q`; the full list below still works.
-            pass
-    try:
-        values, _ = reports_api.engine.filter_options(ctx, dimension, sel, timezone,
-                                                     limit=MAX_OPTIONS)
-        return values
-    except Exception:
-        return []
+            continue
+    return []
 
 
 def _match_one(spoken: str, db: Session, ctx, sel, dimensions: list[parser.DimensionName],
@@ -315,6 +342,29 @@ def _find_dashboard(names: list[parser.DashboardName], items: list[dict], wanted
     return None
 
 
+def _filter_names_a_metric(parsed, definition: dict | None) -> bool:
+    """Whether a soft "dame …" filter is really a question about a metric.
+
+    The command grammar treats every "dame" as a filter value, so "dame las ventas de Jesús"
+    arrives as `filter: __value__ = "ventas de jesus"`. If that value contains a metric name it
+    is an analytics question and must be answered, not looked up as a dimension value.
+    """
+    if parsed is None or parsed.action != "filter" or not definition:
+        return False
+    metric_words: set[str] = set()
+    for spec in (definition.get("metrics") or {}).values():
+        spec = spec or {}
+        for text in (spec.get("label"), spec.get("label_en")):
+            metric_words.update(matcher.fold(text or "").split())
+    for item in parsed.filters:
+        if item.get("dimension") not in (None, "__value__"):
+            continue
+        for value in item.get("values") or []:
+            if any(word in metric_words for word in matcher.fold(value).split()):
+                return True
+    return False
+
+
 def _analytics_hint(transcript: str, definition: dict | None):
     if not definition:
         return None
@@ -441,9 +491,12 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
     parsed = parser.parse(transcript, parse_ctx)
     engine_used = "parser" if parsed is not None else "none"
     hint = _analytics_hint(transcript, ctx.definition if ctx is not None else None)
+    # Only a transcript without a dashboard action, or one the parser explicitly marked as an
+    # analytics question, may be answered from the report. Otherwise "dame la tabla de productos"
+    # would be hijacked by the analytics filter branch merely because it starts with "dame".
     analytics_question = hint is not None and (
-        parsed is None or (parsed.reason is None
-                           and parsed.action not in ("filter", "unfilter", "clear")))
+        parsed is None or parsed.reason == "analytics_question"
+        or _filter_names_a_metric(parsed, ctx.definition if ctx is not None else None))
     if parsed is not None and parsed.action == "refused":
         if parsed.reason == "analytics_question" and hint is not None:
             analytics_question = True

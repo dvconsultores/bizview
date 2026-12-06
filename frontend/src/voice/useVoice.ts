@@ -222,15 +222,11 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
   const autoStop = useCallback((reason: AutoStopReason) => {
     if (autoStopped.current) return;
     autoStopped.current = true;
-    if (reason === "no_speech") {
-      recorder.current?.cancel();
-      recorder.current = null;
-      setLevel(0);
-      fail(liveT.voice.error.noSpeech);
-      return;
-    }
+    // The level meter is only a hint. Some mobile browsers keep the analyser silent while the
+    // recorder still captures audio, so a "no speech" reading must still upload the clip and let
+    // the provider transcribe it instead of discarding a valid recording.
     void stopAndSend();
-  }, [fail, stopAndSend]);
+  }, [stopAndSend]);
 
   const pressStart = useCallback(async () => {
     if (!visible || busy.current || starting.current || !statusRef.current?.enabled) return;

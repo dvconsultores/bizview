@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -157,13 +157,48 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
     words = folded.split()
     found: list[tuple[float, str, str, str]] = []
     explicit_filter_request = any(word in _FILTER_WORDS for word in words)
+    metric_words: set[str] = set()
+    for spec in (ctx.definition.get("metrics") or {}).values():
+        spec = spec or {}
+        for text in (spec.get("label"), spec.get("label_en")):
+            metric_words.update(matcher.fold(text or "").split())
+    # Cheap gate before touching the warehouse: a question made only of metric, command,
+    # month and stop words cannot name a dimension value. Without this, every analytics
+    # question would run one distinct query per dimension twice.
+    vocabulary = metric_words | set(_FILTER_WORDS) | set(timeframe.MONTHS) | set(timeframe.SHORT)
+    vocabulary |= {"dime", "dame", "total", "totales", "venta", "ventas", "netas",
+                   "cuanto", "cuanta", "como", "que", "cual", "cuales", "del", "las", "los",
+                   "por", "para", "con", "sin", "mes", "ano", "año", "dia", "dias", "días",
+                   "semana", "trimestre", "rango", "periodo", "period", "show", "tell", "give",
+                   "sales", "sale", "net", "gross", "average", "the", "of", "for",
+                   "and", "from", "to", "in", "on", "is", "are", "was", "were"}
+    candidates = [word for word in words
+                  if len(word) >= 3 and word not in vocabulary and not word.isdigit()]
+    if not candidates:
+        return None, []
+    allowed = ((ctx.definition.get("periods") or {}).get("allowed") or [])
+    wide = sel
+    if "custom" in allowed:
+        today = _today()
+        try:
+            wide, _ = engine.selection(
+                ctx, [("period", "custom"),
+                      ("from", (today - timedelta(days=1060)).isoformat()),
+                      ("to", (today + timedelta(days=31)).isoformat())], today)
+        except Exception:
+            wide = sel
     for dimension_id, spec in (ctx.definition.get("dimensions") or {}).items():
         label = matcher.fold((spec or {}).get("label") or dimension_id)
         dimension_mentioned = bool(label and re.search(rf"\b{re.escape(label)}\b", folded))
-        try:
-            options, _ = engine.filter_options(ctx, dimension_id, sel, tz, limit=1000)
-        except Exception:
-            continue
+        options: list[str] = []
+        for scope in (sel, wide):
+            try:
+                values, _ = engine.filter_options(ctx, dimension_id, scope, tz, limit=1000)
+            except Exception:
+                continue
+            options = values
+            if values:
+                break
         for value in options:
             folded_value = matcher.fold(value)
             parts = folded_value.split()
@@ -172,7 +207,7 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
                 continue
             spoken_value_present = folded_value in folded or all(part in words for part in parts)
             if len(parts) == 1:
-                if len(folded_value) < 4:
+                if len(folded_value) < 4 or folded_value in metric_words:
                     continue
                 cue = "|".join(_FILTER_CUES)
                 has_cue = re.search(rf"\b(?:{cue})\s+{re.escape(folded_value)}\b", folded)
@@ -191,6 +226,10 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
                 score = 1.0
             elif all(part in words for part in parts):
                 score = 0.9
+            elif len(parts) > 1 and candidates and all(word in parts for word in candidates):
+                # A partial named value ("castellano", "jesus") still identifies the entity when
+                # every content word the reader said belongs to that value.
+                score = 0.87
             elif explicit_filter_request and len(parts) > 1 and all(
                     part in words or any(matcher.fold(word).startswith(part[:4])
                                          for word in words) for part in parts):
