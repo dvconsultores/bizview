@@ -22,6 +22,7 @@ const SILENCE_MS = 2_000;
 const NO_SPEECH_MS = 8_000;
 const LEVEL_FLOOR = 0.01;
 const NOISE_MULTIPLIER = 2;
+const METER_INTERVAL_MS = 100;
 
 export class RecorderUnavailable extends Error {}
 
@@ -183,7 +184,7 @@ export class VoiceRecorder {
       } else if (!this.speechSeen && now - this.startedAt >= NO_SPEECH_MS) {
         this.onAutoStop?.("no_speech");
       }
-    }, 100);
+    }, METER_INTERVAL_MS);
   }
 
   async stop(): Promise<Recording | null> {

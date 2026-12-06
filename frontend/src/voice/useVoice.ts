@@ -256,6 +256,8 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
       instance.onAutoStop = (reason) => autoStop(reason);
       recorder.current = instance;
       await instance.start(pending);
+      // Set this immediately after the recorder is ready. Otherwise the user can release a
+      // normal tap before React commits `listening`, leaving the stream open until auto-stop.
       setState("listening");
     } catch (error) {
       if (pending) void pending.then(stopStream).catch(() => undefined);

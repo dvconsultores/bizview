@@ -137,6 +137,12 @@ def _choice_query(definition: dict, previous_query: dict | None,
 
 _FILTER_CUES = ("de", "del", "para", "por", "cliente", "vendedor", "vendedora", "producto",
                 "marca", "a", "al", "from", "for", "customer", "seller", "product", "brand")
+_FILTER_WORDS = {"filtra", "filtrar", "filter", "filtered", "filtrado", "muestra", "mostrar",
+                 "show", "solo", "sólo", "only", "focus", "enfoca", "enfocado", "dame",
+                 "give", "what", "cuanto", "cuánto", "busca", "buscar", "find", "search",
+                 "pon", "poner", "set", "apply", "aplica", "aplicar", "selecciona",
+                 "seleccionar", "select", "quiero", "necesito", "ensename", "enséñame",
+                 "tell", "tellme"}
 _SKIP_VALUES = set(timeframe.MONTHS) | set(timeframe.SHORT)
 
 
@@ -150,8 +156,10 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
     folded = matcher.fold(question)
     words = folded.split()
     found: list[tuple[float, str, str, str]] = []
+    explicit_filter_request = any(word in _FILTER_WORDS for word in words)
     for dimension_id, spec in (ctx.definition.get("dimensions") or {}).items():
         label = matcher.fold((spec or {}).get("label") or dimension_id)
+        dimension_mentioned = bool(label and re.search(rf"\b{re.escape(label)}\b", folded))
         try:
             options, _ = engine.filter_options(ctx, dimension_id, sel, tz, limit=1000)
         except Exception:
@@ -159,23 +167,45 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
         for value in options:
             folded_value = matcher.fold(value)
             parts = folded_value.split()
+            has_cue = False
             if len(folded_value) < 3 or folded_value in _SKIP_VALUES:
                 continue
+            spoken_value_present = folded_value in folded or all(part in words for part in parts)
             if len(parts) == 1:
                 if len(folded_value) < 4:
                     continue
                 cue = "|".join(_FILTER_CUES)
-                if not re.search(rf"\b(?:{cue})\s+{re.escape(folded_value)}\b", folded):
+                has_cue = re.search(rf"\b(?:{cue})\s+{re.escape(folded_value)}\b", folded)
+                # Explicit filter commands are already unambiguous: "filtra por jesus"
+                # must be resolved the same way as the voice command parser, even when
+                # the spoken value is a single token.
+                if not has_cue and not explicit_filter_request:
                     continue
-                score = 0.95
+                if explicit_filter_request and not has_cue and not dimension_mentioned:
+                    # A single token without a dimension can be a metric or command word;
+                    # only accept it when the same token is explicitly present in the request.
+                    if len(parts) == 1 and folded_value not in words:
+                        continue
+                score = 0.95 if has_cue else 0.90
             elif folded_value in folded:
                 score = 1.0
             elif all(part in words for part in parts):
                 score = 0.9
+            elif explicit_filter_request and len(parts) > 1 and all(
+                    part in words or any(matcher.fold(word).startswith(part[:4])
+                                         for word in words) for part in parts):
+                score = 0.86
+            elif explicit_filter_request and len(parts) == 1 and spoken_value_present:
+                score = 0.86
+            elif explicit_filter_request and len(parts) == 1 and any(
+                    matcher.fold(word).startswith(folded_value[:4]) for word in words):
+                score = 0.84
             else:
                 continue
             if label and re.search(rf"\b{re.escape(label)}\b", folded):
                 score += 0.02
+            if explicit_filter_request and len(parts) == 1 and not has_cue:
+                score -= 0.05
             found.append((score, dimension_id, value, (spec or {}).get("label") or dimension_id))
     if not found:
         return None, []
@@ -249,6 +279,14 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
                 # The report does not allow this range: answer with the dashboard's selection.
                 pass
 
+        # Resolve every explicit report value before parsing the metric. This lets natural
+        # questions use arbitrary wording and still behave like a text filter command:
+        # "dame la venta de jesus castellano", "por cliente jesus", or just
+        # "jesus castellano" all use the access-checked API values.
+        named, named_choices = _named_filter(question, ctx, sel, get_settings().timezone)
+        if named is not None and not named_choices:
+            filters = {**filters, named["dimension"]: [named["value"]]}
+
         reason = None
         choices = []
         filter_query = None
@@ -268,22 +306,15 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
         else:
             query, engine_used, choices, reason = _query_from_text(
                 question, ctx.definition, locale=locale)
-            if reason == "filter_request":
-                named, choices = _named_filter(
-                    question, ctx, sel, get_settings().timezone)
+            if named_choices:
+                query, choices = None, named_choices
+                reason = "ambiguous_filter"
+            elif reason == "filter_request":
                 if named is not None:
-                    filters = {**filters, named["dimension"]: [named["value"]]}
                     query = schema.AnalyticsQuery(kind="summary")
                     engine_used, reason = "parser", None
-                elif not choices:
+                else:
                     reason = "filter_not_found"
-            elif query is not None:
-                named, named_choices = _named_filter(
-                    question, ctx, sel, get_settings().timezone)
-                if named_choices:
-                    query, choices = None, named_choices
-                elif named is not None:
-                    filters = {**filters, named["dimension"]: [named["value"]]}
         if query is None and filter_query is not None:
             query = filter_query
         if query is None:
