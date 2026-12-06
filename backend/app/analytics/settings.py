@@ -134,7 +134,6 @@ def live_count(db: Session) -> int:
 
 def reason(db: Session, user: AppUser) -> str | None:
     cfg = config(db)
-    provider = get_settings()
     if not cfg["enabled"]:
         return "disabled"
     if not user.is_active:
@@ -143,8 +142,9 @@ def reason(db: Session, user: AppUser) -> str | None:
         return "no_grant"
     if user.analytics_self_disabled:
         return "self_disabled"
-    if not provider.voice_available:
-        return "no_asr_key"
+    # Text analytics and voice analytics share the same entitlement. ASR availability is
+    # checked by the voice command pipeline before transcription; it must not disable a
+    # dashboard question merely because the audio provider is unavailable.
     used = usage(db, user.id)
     month = month_key()
     verdict = limits.check_quota(

@@ -469,6 +469,13 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
                 selection=selection, previous_scope=context.get("analytics_scope"),
                 locale=locale, ip=ip)
         except analytics_service.AnalyticsDenied as exc:
+            # The audio endpoint already passed voice entitlement. Analytics must not
+            # independently reject an otherwise valid voice question because its text
+            # endpoint shares a separate optional provider setting.
+            if exc.code in {"no_asr_key", "no_model_key"}:
+                return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
+                               transcript=transcript, duration_ms=duration_ms,
+                               message_key="voice.message.analytics_failed", error=exc.code)
             return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
                            transcript=transcript, duration_ms=duration_ms,
                            message_key=f"analytics.error.{exc.code}", error=exc.code)
