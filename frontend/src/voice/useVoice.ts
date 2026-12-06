@@ -219,7 +219,7 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
     }
   }, [fail, send]);
 
-  const autoStop = useCallback((reason: AutoStopReason) => {
+  const autoStop = useCallback((_reason: AutoStopReason) => {
     if (autoStopped.current) return;
     autoStopped.current = true;
     // The level meter is only a hint. Some mobile browsers keep the analyser silent while the
