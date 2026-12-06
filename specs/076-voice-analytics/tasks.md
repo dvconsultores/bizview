@@ -262,3 +262,29 @@ Still open (genuine deferred release work):
 T060 is satisfied by the existing full-page `View` semantics (heading focus, Escape/back close,
 focus restoration, native buttons), the panel's `aria-live` region and its keyboard-operable choice
 buttons; this is a page replacement, so a modal focus trap is intentionally not applied.
+
+---
+
+## Amendment 2026-12-06 — Dashboard capability map + voice bridge
+
+- [x] T080 Build the names-only dashboard map (metrics, dimensions, filterable/groupable,
+  aliases, periods, comparisons, defaults, capabilities, currency) in
+  `backend/app/analytics/catalogue.py`
+- [x] T081 Attach the map to the voice model catalogue for the report on screen in
+  `backend/app/voice/catalogue.py`
+- [x] T082 Let the voice model return `analytics_question` as a routing signal in
+  `backend/app/voice/model.py` and answer it through the report engine in
+  `backend/app/voice/service.py`
+- [x] T083 Route metric-named commands and period-shaped questions to analytics; keep table,
+  open, maximize, close and other dashboard actions in command precedence
+- [x] T084 Resolve filter values from the scoped selection plus report history, accent-insensitive
+  and partial, in `backend/app/analytics/service.py` and `backend/app/voice/service.py`
+- [x] T085 Add metric/dimension aliases (`amount`, `monto`, `units`, `customer`, `seller`,
+  `brand`, `product`) to `backend/app/analytics/parser.py`
+- [x] T086 Authorize voice questions with the voice grant (`for_voice=True`) while keeping the text
+  analytics switches in `backend/app/analytics/settings.py`
+- [x] T087 Apply the resolved voice scope and stop re-applying an already matching scope in
+  `backend/app/voice/service.py` and `frontend/src/pages/ReportView.tsx`
+- [x] T088 Add pure regression coverage in `backend/tests/test_voice_unit.py`
+- [x] T089 Confirm packaging: `backend/Dockerfile` copies `backend/ ./`, so the map, resolver,
+  aliases and prompt files ship inside the backend image

@@ -42,6 +42,8 @@ Devuelve SOLO un objeto JSON, sin Markdown ni explicación:
   "filters": [{"dimension": "id del catálogo", "values": ["lo que dijo la persona"]}],
   "component": "id del catálogo"}}
 o exactamente:
+{"classification": "analytics_question"}
+o exactamente:
 {"classification": "unsupported"}
 
 Reglas:
@@ -80,6 +82,10 @@ def fallback(transcript: str, catalogue: dict, *, locale: str,
     classification = data.get("classification")
     if classification == "unsupported":
         return None
+    if classification == "analytics_question":
+        # The service answers this with the report engine and the map sent in the prompt; it is
+        # not a dashboard intent and never passes through the command schema.
+        return {"__analytics__": True}
     if classification != "dashboard_command":
         raise VoiceError("model_invalid", "missing_classification")
     intent = data.get("intent")

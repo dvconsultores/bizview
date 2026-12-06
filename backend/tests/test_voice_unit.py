@@ -300,3 +300,73 @@ def test_a_report_without_explicit_permissions_still_searches_history(monkeypatc
     bare = SimpleNamespace(definition={"dimensions": {"producto": {"label": "Producto"}}})
     selected = SimpleNamespace(period="mtd")
     assert voice_service._vocabulary_selection(bare, selected) is wide
+
+
+def test_the_dashboard_map_exposes_filterable_dimensions_and_metric_aliases():
+    from app.analytics import catalogue
+    body = catalogue.build({
+        "id": "ventas", "title": "Ventas", "currency": "USD",
+        "metrics": {"net_sales": {"label": "Ventas netas", "format": "currency"},
+                    "units": {"label": "Unidades", "format": "number"}},
+        "dimensions": {"vendedor": {"label": "Vendedor"},
+                       "marca": {"label": "Marca"}},
+        "filters": ["vendedor"],
+    }, locale="es", today="2026-12-06", timezone="UTC", version="abc123")
+    assert body["map_version"] == "abc123"
+    assert body["report"]["currency"] == "USD"
+    assert body["filter_dimensions"] == ["vendedor"]
+    assert {item["id"] for item in body["dimensions"]} == {"vendedor", "marca"}
+    assert "total" in body["capabilities"]
+    amount = next(item for item in body["metrics"] if item["id"] == "net_sales")
+    assert "monto" in amount["aliases"]
+    seller = next(item for item in body["dimensions"] if item["id"] == "vendedor")
+    assert "seller" in seller["aliases"]
+    assert next(item for item in body["dimensions"]
+                if item["id"] == "marca")["filterable"] is False
+
+
+def test_everyday_metric_and_dimension_words_reach_the_parser():
+    definition = {
+        "metrics": {"net_sales": {"label": "Ventas netas", "format": "currency"},
+                    "units": {"label": "Unidades"}},
+        "dimensions": {"cliente": {"label": "Cliente"},
+                       "vendedor": {"label": "Vendedor"},
+                       "marca": {"label": "Marca"}},
+    }
+    assert analytics_parser.parse_question("total amount", definition).query.metric == "net_sales"
+    assert analytics_parser.parse_question("dame las unidades",
+                                           definition).query.metric == "units"
+    ranking = analytics_parser.parse_question("ventas por marca", definition).query
+    assert ranking.kind == "ranking" and ranking.dimension == "marca"
+    sellers = analytics_parser.parse_question("top 5 sellers", definition).query
+    assert sellers.kind == "ranking" and sellers.dimension == "vendedor"
+
+
+def test_the_voice_catalogue_sends_the_dashboard_map_at_command_time():
+    from app.voice import catalogue as voice_catalogue
+    body = voice_catalogue.build(
+        dashboards=[], definition={
+            "id": "ventas", "title": "Ventas", "currency": "USD",
+            "metrics": {"units": {"label": "Unidades"}},
+            "dimensions": {"cliente": {"label": "Cliente"}},
+        }, locale="es", today="2026-12-06", timezone="UTC")
+    assert body["analytics"]["report"]["id"] == "ventas"
+    assert body["analytics"]["metrics"][0]["id"] == "units"
+    assert "customer" in body["analytics"]["dimensions"][0]["aliases"]
+    assert "243700" not in str(body)
+
+
+def test_the_voice_model_may_classify_an_analytics_question(monkeypatch):
+    import json
+
+    from app.ai import AIReply
+    from app.voice import model as voice_model
+
+    class Capture:
+        def complete(self, prompt, **kwargs):
+            return AIReply(text=json.dumps({"classification": "analytics_question"}),
+                           model="fake")
+
+    monkeypatch.setattr(voice_model, "get_provider", lambda settings: Capture())
+    assert voice_model.fallback("dame el monto de jesus", {}, locale="es",
+                                settings=SimpleNamespace()) == {"__analytics__": True}

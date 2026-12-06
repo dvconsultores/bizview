@@ -158,9 +158,10 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
     found: list[tuple[float, str, str, str]] = []
     explicit_filter_request = any(word in _FILTER_WORDS for word in words)
     metric_words: set[str] = set()
-    for spec in (ctx.definition.get("metrics") or {}).values():
+    for metric_id, spec in (ctx.definition.get("metrics") or {}).items():
         spec = spec or {}
-        for text in (spec.get("label"), spec.get("label_en")):
+        for text in (spec.get("label"), spec.get("label_en"),
+                     *catalogue.metric_aliases(metric_id, spec)):
             metric_words.update(matcher.fold(text or "").split())
     # Cheap gate before touching the warehouse: a question made only of metric, command,
     # month and stop words cannot name a dimension value. Without this, every analytics
@@ -264,7 +265,8 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
     return {"dimension": top[1], "value": top[2]}, []
 
 
-def _query_from_text(question: str, definition: dict, *, locale: str):
+def _query_from_text(question: str, definition: dict, *, locale: str,
+                     version: str | None = None):
     parsed = parser.parse_question(question, definition)
     if parsed.query is not None:
         return parsed.query, "parser", [], None
@@ -275,7 +277,7 @@ def _query_from_text(question: str, definition: dict, *, locale: str):
     if not get_settings().ai_enabled:
         return None, "none", [], parsed.reason
     catalog = catalogue.build(definition, locale=locale, today=_today().isoformat(),
-                              timezone="")
+                              timezone="", version=version)
     try:
         candidate = model_fallback(question, catalog, locale=locale, settings=get_settings())
     except schema.AnalyticsError as exc:
@@ -348,7 +350,8 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
                     engine_used, choices = "parser", []
         else:
             query, engine_used, choices, reason = _query_from_text(
-                question, ctx.definition, locale=locale)
+                question, ctx.definition, locale=locale,
+                version=str(getattr(ctx.version, "checksum", "") or ""))
             if named_choices:
                 query, choices = None, named_choices
                 reason = "ambiguous_filter"

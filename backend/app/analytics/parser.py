@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from app.analytics import catalogue
 from app.analytics.schema import AnalyticsQuery
 from app.voice import matcher
 
@@ -31,7 +32,7 @@ _FILTER_REQUEST = re.compile(
     r"solo|sólo|only|focus|enfoca|enfocado|dame|give|what|cuanto|cuánto)\b")
 _REQUEST = re.compile(
     r"\b(dime|dame|cuanto|cuánto|how much|what|total|suma|sum|necesito|quiero|"
-    r"ventas de|sales of|tell me)\b")
+    r"ventas de|sales of|tell me|por|by)\b")
 
 _DEFERRED = re.compile(
     r"\b(pronostico|pronóstico|forecast|predice|prediccion|predicción|futuro|future|"
@@ -106,11 +107,17 @@ def parse_question(text: str, definition: dict) -> ParseResult:
     metrics = []
     for mid, spec in (definition.get("metrics") or {}).items():
         spec = spec or {}
-        metrics.append((mid, (spec.get("label") or mid, spec.get("label_en") or mid)))
+        metrics.append((mid, (spec.get("label") or mid, spec.get("label_en") or mid,
+                              *catalogue.metric_aliases(mid, spec))))
     dimensions = []
     for did, spec in (definition.get("dimensions") or {}).items():
         spec = spec or {}
-        dimensions.append((did, (spec.get("label") or did, spec.get("label_en") or did)))
+        dimensions.append((did, (spec.get("label") or did, spec.get("label_en") or did,
+                                 *catalogue.dimension_aliases(did, spec))))
+    default_metric = next((mid for mid, spec in (definition.get("metrics") or {}).items()
+                           if (spec or {}).get("format") == "currency"), None)
+    if default_metric is None:
+        default_metric = next(iter(definition.get("metrics") or {}), None)
     if kind is None:
         # A request that names a metric without a computation word ("dime las ventas de…") is a
         # total of that metric. The service still resolves the entity and the period. This check
@@ -121,6 +128,10 @@ def parse_question(text: str, definition: dict) -> ParseResult:
             if metric_choices:
                 return ParseResult(choices=metric_choices, reason="ambiguous_metric")
             kind = "total"
+            dimension, _ = _best(tokens, dimensions, "dimension",
+                                 {"kind": "ranking", "metric": metric})
+            if dimension is not None and re.search(r"\b(por|by)\b", folded):
+                kind = "ranking"
         elif _FILTER_REQUEST.search(folded):
             return ParseResult(reason="filter_request")
         else:
@@ -128,6 +139,8 @@ def parse_question(text: str, definition: dict) -> ParseResult:
     metric, metric_choices = _best(tokens, metrics, "metric", {"kind": kind})
     if metric_choices:
         return ParseResult(choices=metric_choices, reason="ambiguous_metric")
+    if metric is None and default_metric is not None and kind != "summary":
+        metric = default_metric
     if metric is None and kind != "summary":
         return ParseResult(reason="unknown_metric")
 

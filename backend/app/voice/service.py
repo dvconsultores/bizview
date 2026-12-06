@@ -11,6 +11,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.analytics import catalogue as analytics_catalogue
 from app.analytics import parser as analytics_parser
 from app.analytics import service as analytics_service
 from app.api import reports as reports_api
@@ -366,9 +367,10 @@ def _names_a_metric(parsed, transcript: str, definition: dict | None) -> bool:
     if parsed.action in _ACTION_WORDS:
         return False
     metric_words: set[str] = set()
-    for spec in (definition.get("metrics") or {}).values():
+    for metric_id, spec in (definition.get("metrics") or {}).items():
         spec = spec or {}
-        for text in (spec.get("label"), spec.get("label_en")):
+        for text in (spec.get("label"), spec.get("label_en"),
+                     *analytics_catalogue.metric_aliases(metric_id, spec)):
             metric_words.update(matcher.fold(text or "").split())
     return any(word in metric_words for word in matcher.fold(transcript).split())
 
@@ -420,6 +422,38 @@ def _analytics_resolved(analytics: dict, current: dict | None = None) -> dict:
     document = resolved.to_json()
     document["analytics"] = analytics
     return document
+
+
+def _answer_analytics(db: Session, user: AppUser, row, *, cfg: dict, transcript: str,
+                      duration_ms: int, context: dict, report_id: str | None,
+                      locale: str, ip: str | None, engine: str) -> CommandResult:
+    selection_doc = (context.get("selection")
+                     if isinstance(context.get("selection"), dict) else {})
+    try:
+        selection = analytics_service.schema.AnalyticsSelection(**selection_doc)
+    except ValueError:
+        selection = analytics_service.schema.AnalyticsSelection()
+    try:
+        analytics = analytics_service.ask(
+            db, user, question=transcript, report_id=report_id or "",
+            selection=selection, previous_scope=context.get("analytics_scope"),
+            locale=locale, ip=ip, for_voice=True)
+    except analytics_service.AnalyticsDenied as exc:
+        if exc.code in {"no_asr_key", "no_model_key"}:
+            return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine=engine,
+                           transcript=transcript, duration_ms=duration_ms,
+                           message_key="voice.message.analytics_failed", error=exc.code)
+        return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine=engine,
+                       transcript=transcript, duration_ms=duration_ms,
+                       message_key=f"analytics.error.{exc.code}", error=exc.code)
+    except ApiError as exc:
+        return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine=engine,
+                       transcript=transcript, duration_ms=duration_ms,
+                       message_key="voice.message.analytics_failed", error=exc.code)
+    resolved_doc = _analytics_resolved(analytics, selection_doc)
+    return _finish(db, row, ip=ip, cfg=cfg, status="applied", engine=engine,
+                   transcript=transcript, duration_ms=duration_ms,
+                   intent={"action": "analytics_question"}, resolved=resolved_doc)
 
 
 # --- the command --------------------------------------------------------------------------------
@@ -524,36 +558,9 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
     # Analytics questions are answered with the same access-checked report engine as text
     # questions. The audio endpoint still returns the transcript and the numeric answer in text.
     if analytics_question:
-        selection_doc = (context.get("selection")
-                         if isinstance(context.get("selection"), dict) else {})
-        try:
-            selection = analytics_service.schema.AnalyticsSelection(**selection_doc)
-        except ValueError:
-            selection = analytics_service.schema.AnalyticsSelection()
-        try:
-            analytics = analytics_service.ask(
-                db, user, question=transcript, report_id=report_id or "",
-                selection=selection, previous_scope=context.get("analytics_scope"),
-                locale=locale, ip=ip, for_voice=True)
-        except analytics_service.AnalyticsDenied as exc:
-            # The audio endpoint already passed voice entitlement. Analytics must not
-            # independently reject an otherwise valid voice question because its text
-            # endpoint shares a separate optional provider setting.
-            if exc.code in {"no_asr_key", "no_model_key"}:
-                return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
-                               transcript=transcript, duration_ms=duration_ms,
-                               message_key="voice.message.analytics_failed", error=exc.code)
-            return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
-                           transcript=transcript, duration_ms=duration_ms,
-                           message_key=f"analytics.error.{exc.code}", error=exc.code)
-        except ApiError as exc:
-            return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
-                           transcript=transcript, duration_ms=duration_ms,
-                           message_key="voice.message.analytics_failed", error=exc.code)
-        resolved_doc = _analytics_resolved(analytics, selection_doc)
-        return _finish(db, row, ip=ip, cfg=cfg, status="applied", engine="parser",
-                       transcript=transcript, duration_ms=duration_ms,
-                       intent={"action": "analytics_question"}, resolved=resolved_doc)
+        return _answer_analytics(
+            db, user, row, cfg=cfg, transcript=transcript, duration_ms=duration_ms,
+            context=context, report_id=report_id, locale=locale, ip=ip, engine="parser")
     if parsed is not None:
         candidate = parsed.to_document()
     elif not parser.is_control_utterance(transcript, parse_ctx):
@@ -569,7 +576,9 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
             cat = catalogue.build(dashboards=names, definition=definition,
                                   definitions=_all_definitions(db), locale=locale,
                                   today=_today().isoformat(),
-                                  timezone=voice_settings.get_settings().timezone)
+                                  timezone=voice_settings.get_settings().timezone,
+                                  version=str(getattr(getattr(ctx, "version", None),
+                                                     "checksum", "") or ""))
             candidate = voice_model.fallback(transcript, cat, locale=locale,
                                              settings=voice_settings.get_settings())
         except VoiceError as exc:
@@ -579,6 +588,10 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
             voice_audit.record(db, row, ip=ip)
             db.commit()
             raise VoiceDenied(503, exc.code, "voice.error.model_unavailable") from None
+        if candidate is not None and candidate.get("__analytics__"):
+            return _answer_analytics(
+                db, user, row, cfg=cfg, transcript=transcript, duration_ms=duration_ms,
+                context=context, report_id=report_id, locale=locale, ip=ip, engine="model")
 
     if candidate is None:
         return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine=engine_used,

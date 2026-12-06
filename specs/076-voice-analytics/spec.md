@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-05
 
-**Status**: Implemented — review pending
+**Status**: Implemented — amended 2026-12-06 (dashboard capability map + voice bridge)
 
 **Input**: Product decision following Feature 069: create a separate, bounded voice analytics
 surface for dashboard readers who want answers to questions such as totals, averages, rankings,
@@ -175,6 +175,73 @@ remain unchanged.
   a clarification, a refusal and a provider/system error.
 - **FR-020**: The system MUST make spoken analytics replies opt-in and generate them only from the
   same validated answer shown to the reader.
+
+### Amendment 2026-12-06 — Dashboard capability map and voice bridge
+
+The product owner asked that the voice control answer questions about **whatever the dashboard on
+screen offers**, with the same data an authorized reader can see, instead of refusing with
+"analytics are disabled". This amendment supersedes the separation assumptions of FR-001, FR-007
+and FR-018 for the voice surface only.
+
+**Decisions**
+
+- **A map per dashboard, at command time.** Every report produces a names-only capability map from
+  its real definition: metrics (with format, unit and everyday aliases), dimensions (with
+  `filterable`, `groupable` and aliases), allowed periods and comparisons, default period and
+  comparison, capabilities and currency. It is built in
+  `backend/app/analytics/catalogue.py` and attached to the voice model catalogue in
+  `backend/app/voice/catalogue.py` for the report currently on screen.
+- **The map travels with the voice command.** `voice.command` builds the map from
+  `reports_api.report_context(...)` for the active report and includes it in the model prompt, so
+  each generated dashboard is interpreted with its own vocabulary, not a global list.
+- **Values remain server-side.** The map never contains dimension values or figures. When a
+  question names a person, brand, customer, product or seller, the resolver reads the allowed
+  values through `engine.filter_options(...)`, matching accents and partial names locally.
+- **Voice authorization.** A voice question is authorized by the voice grant that the microphone
+  already passed. The separate text-analytics installation switch and per-user grant remain in
+  force for the text panel, not for speech.
+- **A voice answer may apply its scope.** Unlike the text panel, a spoken entity/period is applied
+  to the dashboard so the reader sees the same data the answer used; a scope already on screen is
+  not re-applied.
+- **Natural wording.** The deterministic parser accepts totals, units, amounts, rankings, `por/by`
+  dimensions, years and months, and common aliases (`monto`, `amount`, `units`, `customer`,
+  `seller`, `brand`, `product`) before any model call.
+- **Model classification is closed.** The voice model may return only `dashboard_command`,
+  `analytics_question` or `unsupported`. `analytics_question` is answered by the report engine and
+  never enters the dashboard intent schema.
+
+**Added requirements**
+
+- **FR-021**: The system MUST build a names-only capability map from the actual report definition
+  for every dashboard, at the time the voice command is processed.
+- **FR-022**: The map MUST include metrics with format/unit/aliases, dimensions with
+  filterable/groupable/aliases, allowed periods and comparisons, defaults, capabilities and
+  currency.
+- **FR-023**: The map MUST NOT contain dimension values, figures, rows, identities or credentials.
+- **FR-024**: Dimension values used to resolve a spoken entity MUST be read server-side through the
+  access-checked engine; the resolver MUST support accent-insensitive and partial matches.
+- **FR-025**: The voice surface MUST answer an analytics question when the voice grant is valid,
+  independently of the text-analytics installation switch and per-user grant.
+- **FR-026**: The voice model prompt MUST include the current dashboard's capability map; the model
+  may return `analytics_question` only as a routing signal.
+- **FR-027**: A voice analytics answer MAY apply the resolved period and filters to the dashboard;
+  an already matching scope MUST NOT be re-applied.
+- **FR-028**: The system MUST support, without a model call, `total`, `units`, `amount`, `ranking`,
+  `por/by <dimension>`, explicit years/months and common Spanish/English aliases for the report's
+  actual metric and dimension names.
+- **FR-029**: The map MUST carry `map_version`, the active workspace version checksum, so an
+  operator can compare what two API servers are using.
+- **FR-030**: With a shared product database and shared `PROJECTS_DIR`, applying a project on one
+  server MUST make the new map available on the other server without a restart or manual cache
+  purge; in-memory report contexts are keyed by version id + checksum.
+
+**Acceptance evidence**
+
+- `backend/tests/test_voice_unit.py` covers map contents, metric/dimension aliases, metric-total
+  routing, period-shaped questions, history value union, partial names, the voice grant and the
+  full `voice.command` analytics branch.
+- `backend/tests/test_analytics_model.py` continues to prove the prompt carries names but no
+  figures.
 
 ### MVP recommendation rule
 

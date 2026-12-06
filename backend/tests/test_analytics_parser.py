@@ -49,8 +49,10 @@ def test_mixed_actions_and_deferred_questions_have_stable_reasons():
 def test_entity_total_is_not_refused_by_voice_parser():
     from app.voice import parser as voice_parser
 
-    ctx = voice_parser.ParseContext(today=date(2026, 12, 6), timezone="America/Bogota",
-                                    locale="es", report_id="ventas")
+    ctx = voice_parser.ParseContext(
+        today=date(2026, 12, 6), timezone="America/Bogota", locale="es",
+        report_id="ventas",
+        metrics=(voice_parser.DimensionName(id="ventas", label="Ventas netas"),))
     parsed = voice_parser.parse("dime las ventas de Jesús Castellano de febrero 2026", ctx)
     assert parsed is not None and parsed.reason == "analytics_question"
 

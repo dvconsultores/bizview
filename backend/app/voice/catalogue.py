@@ -6,6 +6,7 @@ the dashboard catalogue and the report definition, and a test captures the reque
 """
 from __future__ import annotations
 
+from app.analytics import catalogue as analytics_catalogue
 from app.voice.parser import ComponentName, DashboardName, DimensionName
 
 MAX_COMPONENTS = 60
@@ -85,7 +86,7 @@ def report_names(definition: dict) -> dict:
 
 def build(*, dashboards: list[DashboardName], definition: dict | None,
           definitions: dict[str, dict] | None = None, locale: str, today: str,
-          timezone: str) -> dict:
+          timezone: str, version: str | None = None) -> dict:
     report = report_names(definition) if definition is not None else None
     by_report = definitions or {}
     reports = []
@@ -104,6 +105,12 @@ def build(*, dashboards: list[DashboardName], definition: dict | None,
         "dashboards": [{"id": item.code, "title": item.title} for item in dashboards],
         "report": report,
         "reports": reports,
+        # Feature 076 amendment: the capability map of the dashboard on screen travels with the
+        # command. It is names-only (metrics, dimensions, aliases, periods), so the model can
+        # classify an analytics question without ever seeing a value or a figure.
+        "analytics": (analytics_catalogue.build(
+            definition, locale=locale, today=today, timezone=timezone, version=version)
+            if definition is not None else None),
         "today": today,
         "timezone": timezone,
         "locale": locale,

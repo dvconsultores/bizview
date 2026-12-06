@@ -573,6 +573,35 @@ apply and rollback). `PROJECT_MAX_MB` (default 20) limits the size of one projec
 project creates a workspace version with it and the other applied projects; the version records
 which project owns each artifact.
 
+### Two API servers and the dashboard map
+
+The analytics map (metrics, dimensions, aliases, periods and capabilities sent with a voice
+question) is not a file that has to be deployed. It is built on every request from the **active
+workspace version** in the product database and the report the reader opened. `map_version` in the
+map is that version's checksum.
+
+When a project is applied on one server, the new `workspace_version` row (with its `artifacts`
+JSONB) is written to the shared database. The other server reads that version on its next request
+and builds the new map; its in-memory report context is keyed by version id + checksum, so the old
+copy is never reused. No restart or manual cache purge is needed.
+
+Requirements for two API servers:
+
+1. **One product database for both.** The workspace versions, report cache, voice usage and audit
+   rows live there. Two separate databases produce two different maps and two different answers.
+2. **Shared `PROJECTS_DIR`.** A project is edited as files under `projects/<slug>/`. If each server
+   has its own volume, an edit made on server A is invisible to server B and a later apply/edit on
+   B can overwrite it. Mount the same NFS/EFS volume on both, or send all project editing/apply
+   traffic to one writer server.
+3. **Shared `IMAGE_CACHE_DIR`** if reports use images from URL columns; the worker writes it and
+   the backend reads it.
+4. **No sticky sessions are required for the map.** Each request resolves the current version from
+   the database; a load balancer may send consecutive voice commands to different servers.
+
+To verify what a server is using, compare `map_version` in the model prompt/log with the active
+workspace version checksum. A changed project only changes the map after **Aplicar** creates a new
+version; saving files alone does not.
+
 A project may also ship images: `assets/` inside the project folder holds the logos a report
 shows (`≤ 300 KB` each, `≤ 25 MB` per project), and they travel with the project's export. They
 need no extra volume, because they live inside `projects/` and are backed up with it.
