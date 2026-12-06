@@ -13,6 +13,8 @@ def _fmt(value, fmt: str, currency: str, locale: str) -> str:
         return "—"
     if fmt == "percent":
         text = f"{value:.1f}".rstrip("0").rstrip(".")
+        if locale == "es":
+            text = text.replace(".", ",")
         return f"{text} %"
     if fmt == "integer":
         text = f"{round(value):,}"
@@ -82,35 +84,46 @@ def _scope(ctx, sel: periods.Selection, filters: dict, query: AnalyticsQuery | N
     }
 
 
-def _headline(facts: list[dict], method: str, locale: str, currency: str) -> str:
+def _headline(facts: list[dict], method: str, locale: str, currency: str,
+              entity: str | None = None) -> str:
     if not facts:
         return ("No hay datos para esta selección." if locale == "es"
                 else "No data for this selection.")
     first = facts[0]
+    prefix = f"{entity} — " if entity else ""
     label = first["label"]
     value = _fmt(first.get("value"), first.get("format", "number"), currency, locale)
     if method == "mean_by_dimension":
-        return (f"Promedio de {label} por grupo: {value}." if locale == "es"
-                else f"Average {label} per group: {value}.")
+        return (f"{prefix}Promedio de {label} por grupo: {value}." if locale == "es"
+                else f"{prefix}Average {label} per group: {value}.")
     if method == "mean_by_bucket":
-        return (f"Promedio de {label} por período: {value}." if locale == "es"
-                else f"Average {label} per period: {value}.")
+        return (f"{prefix}Promedio de {label} por período: {value}." if locale == "es"
+                else f"{prefix}Average {label} per period: {value}.")
     if first.get("dimension") and first.get("key") is not None:
-        return f"{label}: {first['key']} — {value}."
-    return f"{label}: {value}."
+        return f"{prefix}{label}: {first['key']} — {value}."
+    if first.get("share") is not None:
+        share = _fmt(first["share"], "percent", currency, locale)
+        return f"{prefix}{label}: {value} ({share})."
+    return f"{prefix}{label}: {value}."
 
 
 def answered(*, ctx, sel: periods.Selection, filters: dict, query: AnalyticsQuery, facts,
              method: str, caveats: list[str], series: list[dict], recommendation: dict | None,
              locale: str, duration_ms: int, remaining: dict, engine: str = "parser") -> dict:
     scope = _scope(ctx, sel, filters, query, locale)
+    entity = None
+    if len(filters) == 1:
+        dimension, values = next(iter(filters.items()))
+        if len(values) == 1:
+            label = _label((ctx.definition.get("dimensions") or {}).get(dimension) or {}, locale)
+            entity = f"{label or dimension}: {values[0]}"
     return {
         "status": "answered",
         "kind": query.kind,
         "engine": engine,
         "scope": scope,
         "headline": _headline(facts, method, locale,
-                              ctx.definition.get("currency") or "USD"),
+                              ctx.definition.get("currency") or "USD", entity=entity),
         "facts": facts,
         "method": method,
         "series": series,

@@ -5,12 +5,13 @@ the generic audio checks and ASR/TTS provider, then uses the report engine for e
 """
 from __future__ import annotations
 
+import re
 import time
 from datetime import date
 
 from sqlalchemy.orm import Session
 
-from app.analytics import answer, catalogue, facts, limits, parser, schema, settings
+from app.analytics import answer, catalogue, facts, limits, parser, schema, settings, timeframe
 from app.analytics import audit as analytics_audit
 from app.analytics.model import fallback as model_fallback
 from app.api import reports as reports_api
@@ -21,6 +22,7 @@ from app.errors import ApiError
 from app.i18n import t
 from app.models import AppUser
 from app.voice import audio as audio_rules
+from app.voice import matcher
 from app.voice.provider import VoiceError, get_provider
 
 
@@ -133,13 +135,69 @@ def _choice_query(definition: dict, previous_query: dict | None,
     return query
 
 
+_FILTER_CUES = ("de", "del", "para", "por", "cliente", "vendedor", "vendedora", "producto",
+                "marca", "a", "al", "from", "for", "customer", "seller", "product", "brand")
+_SKIP_VALUES = set(timeframe.MONTHS) | set(timeframe.SHORT)
+
+
+def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[dict]]:
+    """Resolve a value named in the question against the report's own dimension values.
+
+    No value ever reaches the AI provider: the distinct values come from the access-checked
+    engine and the comparison is local. A single-token value needs a filter cue before it
+    ("de Jesús") so a metric or month name is not mistaken for a dimension value.
+    """
+    folded = matcher.fold(question)
+    words = folded.split()
+    found: list[tuple[float, str, str, str]] = []
+    for dimension_id, spec in (ctx.definition.get("dimensions") or {}).items():
+        label = matcher.fold((spec or {}).get("label") or dimension_id)
+        try:
+            options, _ = engine.filter_options(ctx, dimension_id, sel, tz, limit=1000)
+        except Exception:
+            continue
+        for value in options:
+            folded_value = matcher.fold(value)
+            parts = folded_value.split()
+            if len(folded_value) < 3 or folded_value in _SKIP_VALUES:
+                continue
+            if len(parts) == 1:
+                if len(folded_value) < 4:
+                    continue
+                cue = "|".join(_FILTER_CUES)
+                if not re.search(rf"\b(?:{cue})\s+{re.escape(folded_value)}\b", folded):
+                    continue
+                score = 0.95
+            elif folded_value in folded:
+                score = 1.0
+            elif all(part in words for part in parts):
+                score = 0.9
+            else:
+                continue
+            if label and re.search(rf"\b{re.escape(label)}\b", folded):
+                score += 0.02
+            found.append((score, dimension_id, value, (spec or {}).get("label") or dimension_id))
+    if not found:
+        return None, []
+    found.sort(key=lambda item: (-item[0], -len(matcher.fold(item[2]))))
+    top = found[0]
+    # A shorter name contained in a longer one ("Jesús" inside "Jesús Castellano") is not an
+    # ambiguity: the longer value is the one the person said.
+    tied = [item for item in found if item[0] >= top[0] - 0.05
+            and matcher.fold(item[2]) not in matcher.fold(top[2])]
+    if len({(item[1], item[2]) for item in tied}) > 1:
+        return None, [{"id": f"filter:{item[1]}:{item[2]}", "kind": "filter",
+                       "label": item[3], "value": item[2]} for item in tied[:3]]
+    return {"dimension": top[1], "value": top[2]}, []
+
+
 def _query_from_text(question: str, definition: dict, *, locale: str):
     parsed = parser.parse_question(question, definition)
     if parsed.query is not None:
         return parsed.query, "parser", [], None
     if parsed.choices:
         return None, "none", parsed.choices, parsed.reason
-    if parsed.reason in ("mixed_request", "not_supported"):
+    if parsed.reason in ("mixed_request", "not_supported", "filter_request"):
         return None, "none", [], parsed.reason
     if not get_settings().ai_enabled:
         return None, "none", [], parsed.reason
@@ -180,16 +238,54 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
             if scope_selection is None:
                 raise
             sel, filters = _selection(ctx, selection)
+        window = timeframe.explicit(question, _today())
+        if window is not None:
+            try:
+                sel, filters = _selection(ctx, schema.AnalyticsSelection(
+                    period="custom", from_=window.start, to=window.end,
+                    compare=selection.compare, compare_from=selection.compare_from,
+                    compare_to=selection.compare_to, filters=filters))
+            except ApiError:
+                # The report does not allow this range: answer with the dashboard's selection.
+                pass
+
         reason = None
+        choices = []
+        filter_query = None
         if previous_query is not None and choice_id is not None:
-            query = _choice_query(ctx.definition, previous_query, choice_id)
-            if query is None:
-                query, engine_used, choices = None, "none", []
+            if choice_id.startswith("filter:"):
+                parts = choice_id.split(":", 2)
+                if len(parts) == 3:
+                    filters = {**filters, parts[1]: [parts[2]]}
+                query, engine_used, choices = None, "parser", []
+                filter_query = schema.AnalyticsQuery(kind="summary")
             else:
-                engine_used, choices = "parser", []
+                query = _choice_query(ctx.definition, previous_query, choice_id)
+                if query is None:
+                    query, engine_used, choices = None, "none", []
+                else:
+                    engine_used, choices = "parser", []
         else:
             query, engine_used, choices, reason = _query_from_text(
                 question, ctx.definition, locale=locale)
+            if reason == "filter_request":
+                named, choices = _named_filter(
+                    question, ctx, sel, get_settings().timezone)
+                if named is not None:
+                    filters = {**filters, named["dimension"]: [named["value"]]}
+                    query = schema.AnalyticsQuery(kind="summary")
+                    engine_used, reason = "parser", None
+                elif not choices:
+                    reason = "filter_not_found"
+            elif query is not None:
+                named, named_choices = _named_filter(
+                    question, ctx, sel, get_settings().timezone)
+                if named_choices:
+                    query, choices = None, named_choices
+                elif named is not None:
+                    filters = {**filters, named["dimension"]: [named["value"]]}
+        if query is None and filter_query is not None:
+            query = filter_query
         if query is None:
             if choices:
                 answer_doc = answer.clarification(
@@ -199,7 +295,8 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
                     remaining=_remaining(db, user))
                 outcome = "clarification"
             else:
-                refusal = reason if reason in ("mixed_request", "not_supported") else "unsupported"
+                allowed_refusals = {"mixed_request", "not_supported", "filter_not_found"}
+                refusal = reason if reason in allowed_refusals else "unsupported"
                 answer_doc = answer.refused(reason=refusal,
                                             message=t(f"analytics.message.{refusal}"),
                                             duration_ms=int((time.monotonic() - started) * 1000),

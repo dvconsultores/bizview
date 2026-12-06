@@ -786,6 +786,7 @@ MESSAGES: dict[str, str] = {
     # feature 069 — voice commands
     "voice.message.refused": "I can't do that by voice.",
     "voice.message.not_understood": "I didn't understand. Try again.",
+    "voice.message.analytics_failed": "I could not query this dashboard.",
     "voice.message.ambiguous": "I found several possible values. Which one?",
     "voice.message.unknown_dashboard": "I couldn't find that dashboard among the ones you can open.",
     "voice.message.period_not_allowed": "This dashboard does not allow that period. It allows: {periods}.",
@@ -827,7 +828,8 @@ MESSAGES: dict[str, str] = {
     "voice.error.invalid_facts": "I couldn't build the spoken reply.",
     "voice.error.invalid_reply": "The provider rejected the reply text.",
     # feature 076 — analytics questions
-    "analytics.message.clarification": "I need to know which metric or dimension you mean.",
+    "analytics.message.clarification": "I need to know which metric, dimension, or person you mean.",
+    "analytics.message.filter_not_found": "I could not find that person or value in this report's filters.",
     "analytics.message.unsupported": "That question cannot be answered from this report.",
     "analytics.message.not_understood": "I did not understand the question. Try again.",
     "analytics.message.scope_mismatch": "The question asks for a different period, comparison or filter than the dashboard. Select it first.",

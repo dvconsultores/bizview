@@ -11,6 +11,8 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
+from app.analytics import parser as analytics_parser
+from app.analytics import service as analytics_service
 from app.api import reports as reports_api
 from app.engine import periods
 from app.errors import ApiError
@@ -93,6 +95,7 @@ def _parse_context(db: Session, user: AppUser, ctx, report_id: str | None,
         dashboards=tuple(names),
         report_id=report_id,
         report_title=definition.get("title"),
+        metrics=tuple(catalogue.metrics_of(definition)) if definition else (),
         dimensions=tuple(catalogue.dimensions_of(definition)) if definition else (),
         components=tuple(catalogue.components_of(definition)) if definition else (),
         periods_allowed=tuple((definition.get("periods") or {}).get("allowed") or periods.PRESETS),
@@ -312,6 +315,48 @@ def _find_dashboard(names: list[parser.DashboardName], items: list[dict], wanted
     return None
 
 
+def _analytics_hint(transcript: str, definition: dict | None):
+    if not definition:
+        return None
+    result = analytics_parser.parse_question(transcript, definition)
+    if result.query is not None or result.reason == "filter_request" or result.choices:
+        return result
+    return None
+
+
+def _analytics_resolved(analytics: dict, current: dict | None = None) -> dict:
+    """The dashboard changes the answer implies, in the same shape a voice intent uses.
+
+    A filter or period already on screen is not sent again: the answer stays, the URL does not
+    churn, and the follow-up keeps the same scope.
+    """
+    resolved = schema.ResolvedIntent(action="filter")
+    scope = analytics.get("scope") or {}
+    current = current or {}
+    existing = current.get("filters") if isinstance(current.get("filters"), dict) else {}
+    for item in scope.get("filters") or []:
+        dimension = str(item.get("dimension") or "")
+        values = [str(value) for value in item.get("values") or []]
+        if existing.get(dimension) == values:
+            continue
+        resolved.filters.append(schema.ResolvedFilter(
+            dimension=dimension, label=str(item.get("label") or dimension), values=values))
+    selection = scope.get("selection") or {}
+    current_range = selection.get("current") or {}
+    if (current_range.get("from") and current_range.get("to")
+            and (str(current_range["from"]) != str(current.get("from"))
+                 or str(current_range["to"]) != str(current.get("to")))):
+        resolved.period = schema.ResolvedRange(
+            "custom", date.fromisoformat(str(current_range["from"])),
+            date.fromisoformat(str(current_range["to"])))
+    compare = selection.get("compare")
+    if compare and compare != "none" and str(compare) != str(current.get("compare")):
+        resolved.compare = schema.ResolvedCompare(str(compare))
+    document = resolved.to_json()
+    document["analytics"] = analytics
+    return document
+
+
 # --- the command --------------------------------------------------------------------------------
 
 def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
@@ -395,12 +440,46 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
     parse_ctx = _parse_context(db, user, ctx, report_id, names)
     parsed = parser.parse(transcript, parse_ctx)
     engine_used = "parser" if parsed is not None else "none"
+    hint = _analytics_hint(transcript, ctx.definition if ctx is not None else None)
+    analytics_question = hint is not None and (
+        parsed is None or (parsed.reason is None
+                           and parsed.action not in ("filter", "unfilter", "clear")))
+    if parsed is not None and parsed.action == "refused":
+        if parsed.reason == "analytics_question" and hint is not None:
+            analytics_question = True
+        else:
+            return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
+                           transcript=transcript, duration_ms=duration_ms,
+                           message_key="voice.message.refused",
+                           error=parsed.reason or "refused")
 
     candidate: dict | None = None
-    if parsed is not None and parsed.action == "refused":
-        return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
+    # Analytics questions are answered with the same access-checked report engine as text
+    # questions. The audio endpoint still returns the transcript and the numeric answer in text.
+    if analytics_question:
+        selection_doc = (context.get("selection")
+                         if isinstance(context.get("selection"), dict) else {})
+        try:
+            selection = analytics_service.schema.AnalyticsSelection(**selection_doc)
+        except ValueError:
+            selection = analytics_service.schema.AnalyticsSelection()
+        try:
+            analytics = analytics_service.ask(
+                db, user, question=transcript, report_id=report_id or "",
+                selection=selection, previous_scope=context.get("analytics_scope"),
+                locale=locale, ip=ip)
+        except analytics_service.AnalyticsDenied as exc:
+            return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
+                           transcript=transcript, duration_ms=duration_ms,
+                           message_key=f"analytics.error.{exc.code}", error=exc.code)
+        except ApiError as exc:
+            return _finish(db, row, ip=ip, cfg=cfg, status="refused", engine="parser",
+                           transcript=transcript, duration_ms=duration_ms,
+                           message_key="voice.message.analytics_failed", error=exc.code)
+        resolved_doc = _analytics_resolved(analytics, selection_doc)
+        return _finish(db, row, ip=ip, cfg=cfg, status="applied", engine="parser",
                        transcript=transcript, duration_ms=duration_ms,
-                       message_key="voice.message.refused", error=parsed.reason or "refused")
+                       intent={"action": "analytics_question"}, resolved=resolved_doc)
     if parsed is not None:
         candidate = parsed.to_document()
     elif not parser.is_control_utterance(transcript, parse_ctx):

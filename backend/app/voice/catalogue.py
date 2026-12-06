@@ -35,6 +35,12 @@ def components_of(definition: dict) -> list[ComponentName]:
     return out[:MAX_COMPONENTS]
 
 
+def metrics_of(definition: dict) -> list[DimensionName]:
+    return [DimensionName(id=metric_id, label=(spec or {}).get("label") or metric_id,
+                          label_en=(spec or {}).get("label_en"))
+            for metric_id, spec in (definition.get("metrics") or {}).items()]
+
+
 def dimensions_of(definition: dict) -> list[DimensionName]:
     out: list[DimensionName] = []
     for dimension_id, spec in (definition.get("dimensions") or {}).items():

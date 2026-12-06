@@ -7,14 +7,26 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 from app.ai import AIError, get_provider
 from app.analytics.schema import AnalyticsError, AnalyticsQuery
 from app.config import Settings
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+_POLICY_FILE = Path(__file__).parent / "prompts" / "agent.md"
 
-SYSTEM = """Eres el intérprete de preguntas analíticas de un panel de indicadores. Recibes una
+POLICY = _POLICY_FILE.read_text(encoding="utf-8")
+
+SYSTEM = POLICY + """
+
+---
+
+Eres el planificador de consultas de este producto. La política anterior describe el
+comportamiento del agente; tú no ves cifras ni ejecutas herramientas. Tu única salida es el
+objeto JSON que se describe a continuación.
+
+Eres el intérprete de preguntas analíticas de un panel de indicadores. Recibes una
 pregunta y un catálogo de NOMBRES: métricas, dimensiones, períodos y comparaciones del reporte
 actual. No recibes cifras, filas, valores ni identidades, y no debes inventarlos.
 

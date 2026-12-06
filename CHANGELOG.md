@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Dashboard-agent audio questions**. `audio → transcript → dashboard` now accepts natural
+  analytics questions instead of refusing them. The voice router recognises a named metric
+  («dime las ventas…») and hands the question to the analytics engine; the entity resolver matches
+  people/products against the report's own dimension values (accent-insensitively, preferring the
+  longer name), explicit months and years («febrero 2026») become a custom period, and the answer
+  states the entity, value and share in the dashboard currency. The resolved filter and period are
+  applied to the dashboard and kept for follow-ups. A single-token value needs a filter cue
+  («de Carlos») so a metric is not mistaken for an entity. The agent policy is the system prompt of
+  the names-only planner (`docs/deepseek-dashboard-analytics-instructions.md`, mirrored at
+  `backend/app/analytics/prompts/agent.md`); the model still never sees figures and the server
+  computes every number.
+
 - **Voice analytics questions (076)**. A separate, opt-in surface asks for totals, averages,
   rankings, comparisons, trends, summaries and bounded recommendations from the report on screen.
   Answers are built by the report engine from the same access-checked selection; the model only

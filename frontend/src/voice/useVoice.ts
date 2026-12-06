@@ -9,6 +9,7 @@ import { fetchVoiceStatus, sendVoiceCommand, type CommandContext } from "../api/
 import { t as liveT } from "../i18n/live";
 import { microphoneProblem, requestMicrophone, stopStream } from "./microphone";
 import type { ResolvedIntent, VoiceChoice, VoiceResult, VoiceStatus } from "./types";
+import { formatValue } from "../lib/numbers";
 import type { AutoStopReason, Recording } from "./recorder";
 
 export type VoiceState = "idle" | "listening" | "transcribing" | "understood" | "not_understood";
@@ -149,9 +150,24 @@ export function useVoice(options: UseVoiceOptions): UseVoice {
       if (result.transcript) showChip(`“${result.transcript}”`);
       if (result.status === "applied" && result.resolved) {
         lastIntentAction.current = result.resolved.action;
-        optionsRef.current.onApply(result.resolved);
-        setState("understood");
-        setMessage(null);
+        if (result.resolved.analytics) {
+          const analytics = result.resolved.analytics;
+          const fact = analytics.facts?.[0];
+          const value = fact && fact.value !== null
+            ? formatValue(fact.value, fact.format as never,
+                          analytics.scope?.report?.currency ?? "USD") : null;
+          setMessage(analytics.headline || (value ? `${fact?.label}: ${value}` : analytics.message));
+          if (result.resolved.filters.length || result.resolved.period || result.resolved.compare) {
+            optionsRef.current.onApply(result.resolved);
+          }
+          setState("understood");
+          lastRecording.current = null;
+        } else {
+          optionsRef.current.onApply(result.resolved);
+          setState("understood");
+          setMessage(null);
+          lastRecording.current = null;
+        }
         lastRecording.current = null;
       } else if (result.status === "ambiguous") {
         setState("understood");

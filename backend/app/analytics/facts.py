@@ -77,8 +77,15 @@ def build_facts(ctx, query: AnalyticsQuery, sel: periods.Selection, filters: dic
         value = _aggregate(ctx, mid, sel.current, filters, tz)
         previous = _aggregate(ctx, mid, sel.previous, filters, tz) if sel.previous else None
         pct, new = _change(value, previous)
+        share = None
+        # One named entity: its weight over the unfiltered dashboard is the percentage the
+        # ranking shows, and it is what the answer can state for a plain total question.
+        if len(filters) == 1 and sum(len(values) for values in filters.values()) == 1:
+            whole = _aggregate(ctx, mid, sel.current, {}, tz)
+            if whole and value is not None:
+                share = round(value / whole * 100, 1)
         return Facts([_fact(mid, spec, value, previous=previous, change_pct=pct,
-                            change_new=new, locale=locale)],
+                            change_new=new, share=share, locale=locale)],
                      caveats=["partial_period"] if sel.partial else [])
 
     if query.kind == "comparison":

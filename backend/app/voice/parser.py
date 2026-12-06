@@ -47,6 +47,7 @@ class ParseContext:
     dashboards: tuple[DashboardName, ...] = ()
     report_id: str | None = None
     report_title: str | None = None
+    metrics: tuple[DimensionName, ...] = ()
     dimensions: tuple[DimensionName, ...] = ()
     components: tuple[ComponentName, ...] = ()
     periods_allowed: tuple[str, ...] = ()
@@ -114,7 +115,7 @@ FORBIDDEN = re.compile(
     r"administracion|admin|usuario|usuarios|user|users|fuente|fuentes|source|sources|"
     r"integracion|integraciones|integration|proyecto|proyectos|project|"
     r"contrasena|password|configura|configurar|ajusta|ajustes|settings|"
-    r"pregunta|question|resumen|resume|explica|explain|"
+    r"pregunta|question|explica|explain|"
     r"cocina|cocinar|cook|cooking|receta|recipe|bistec|steak|chiste|joke|clima|weather|"
     r"noticias|news|deporte|musica|pelicula|temperatura|cafe|coffee|datos|data|"
     r"base de datos)\b")
@@ -623,6 +624,15 @@ def _is_analytics_question(folded: str, ctx: ParseContext) -> bool:
     return False
 
 
+def _names_metric(folded: str, ctx: ParseContext) -> bool:
+    for metric in ctx.metrics:
+        for name in (metric.id, metric.label, metric.label_en):
+            variant = matcher.fold(name or "")
+            if variant and re.search(rf"\b{re.escape(variant)}\b", folded):
+                return True
+    return False
+
+
 def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
     """Parse one transcript. `None` = not understood (the caller may try the model)."""
     if not text or not text.strip():
@@ -631,7 +641,11 @@ def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
     if not folded:
         return None
 
-    if FORBIDDEN.search(folded) or QUESTION_START.match(folded):
+    if FORBIDDEN.search(folded):
+        return ParsedIntent(action="refused", reason="forbidden")
+    if QUESTION_START.match(folded):
+        if _ANALYTICS_PHRASES.search(folded) or _names_metric(folded, ctx):
+            return ParsedIntent(action="refused", reason="analytics_question")
         return ParsedIntent(action="refused", reason="forbidden")
     if _is_analytics_question(folded, ctx):
         return ParsedIntent(action="refused", reason="analytics_question")

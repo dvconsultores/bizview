@@ -24,6 +24,8 @@ Primero clasifica la frase como exactamente una de estas dos clases:
 - dashboard_command: pide abrir un tablero, cambiar período o comparación, filtrar por una
   dimensión, quitar o limpiar filtros, ampliar/cerrar una tarjeta, abrir/cerrar una tabla, o ir a la
   tarjeta siguiente/anterior.
+- analytics_question: pide un dato visible en el tablero actual (total, ventas, promedio, ranking,
+  tendencia o el valor de una persona/producto), incluso si incluye un mes o año concreto.
 - unsupported: cualquier otra cosa, incluidas preguntas libres, cocina, recetas, chistes, clima,
   noticias, descargas, correos, enlaces, temas, tamaños, administración, usuarios, fuentes,
   proyectos, ajustes, creación de tableros, contraseñas o cualquier mezcla de una orden de dashboard

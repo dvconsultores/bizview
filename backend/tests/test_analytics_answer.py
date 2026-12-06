@@ -35,7 +35,7 @@ def answered(locale):
 
 def test_english_answer_localizes_headline_and_scope():
     body = answered("en")
-    assert body["headline"] == "Net sales: 100 USD."
+    assert body["headline"] == "Product: A — Net sales: 100 USD."
     assert body["scope"]["report"]["title"] == "Sales"
     assert body["scope"]["report"]["currency"] == "USD"
     assert body["scope"]["metric"]["label"] == "Net sales"
@@ -48,7 +48,7 @@ def test_english_answer_localizes_headline_and_scope():
 
 def test_spanish_answer_uses_spanish_labels():
     body = answered("es")
-    assert body["headline"] == "Ventas netas: 100 USD."
+    assert body["headline"] == "Producto: A — Ventas netas: 100 USD."
     assert body["scope"]["report"]["title"] == "Ventas"
     assert body["scope"]["metric"]["label"] == "Ventas netas"
     assert body["scope"]["selection"]["period_label"] == "este mes"

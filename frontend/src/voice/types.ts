@@ -74,12 +74,24 @@ export interface VoiceChoice {
 }
 
 /** The last validated intent, kept so an ambiguity chip can be applied without a new recording. */
+export interface AnalyticsVoiceAnswer {
+  status: string;
+  headline: string | null;
+  facts: Array<{ label: string; key: string | number | null; value: number | null; format: string }>;
+  scope: {
+    report?: { currency?: string };
+    filters: Array<{ dimension: string; label: string; values: string[] }>;
+    selection: unknown;
+  } | null;
+  message: string | null;
+}
+
 export interface VoiceResult {
   status: "applied" | "ambiguous" | "refused" | "error";
   transcript: string;
   engine: "parser" | "model" | "none";
   intent: Record<string, unknown> | null;
-  resolved: ResolvedIntent | null;
+  resolved: (ResolvedIntent & { analytics?: AnalyticsVoiceAnswer }) | null;
   choices: VoiceChoice[];
   message: string | null;
   duration_ms: number;

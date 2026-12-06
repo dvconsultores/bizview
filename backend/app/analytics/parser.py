@@ -24,8 +24,15 @@ _KINDS = (
 )
 _UNRELATED = re.compile(
     r"\b(descarga|download|correo|email|envia|send|autoriza|authorize|configura|settings|"
-    r"crea|create|elimina|delete|exporta|export|filtra|filter|abre|open|cierra|close|"
+    r"crea|create|elimina|delete|exporta|export|abre|open|cierra|close|"
     r"maximiza|maximize)\b")
+_FILTER_REQUEST = re.compile(
+    r"\b(filtra|filtrar|filter|filtered|filtrado|muestra|mostrar|show|"
+    r"solo|sólo|only|focus|enfoca|enfocado|dame|give|what|cuanto|cuánto)\b")
+_REQUEST = re.compile(
+    r"\b(dime|dame|cuanto|cuánto|how much|what|total|suma|sum|necesito|quiero|"
+    r"ventas de|sales of|tell me)\b")
+
 _DEFERRED = re.compile(
     r"\b(pronostico|pronóstico|forecast|predice|prediccion|predicción|futuro|future|"
     r"proximo mes|próximo mes|next month|por que|por qué|why|causa|cause|motivo|reason)\b")
@@ -95,8 +102,6 @@ def parse_question(text: str, definition: dict) -> ParseResult:
     if _DEFERRED.search(folded):
         return ParseResult(reason="not_supported")
     kind = next((name for name, pattern in _KINDS if pattern.search(folded)), None)
-    if kind is None:
-        return ParseResult(reason="unsupported")
 
     metrics = []
     for mid, spec in (definition.get("metrics") or {}).items():
@@ -106,6 +111,17 @@ def parse_question(text: str, definition: dict) -> ParseResult:
     for did, spec in (definition.get("dimensions") or {}).items():
         spec = spec or {}
         dimensions.append((did, (spec.get("label") or did, spec.get("label_en") or did)))
+    if kind is None:
+        # A request that names a metric without a computation word ("dime las ventas de…") is a
+        # total of that metric. The service still resolves the entity and the period.
+        if _FILTER_REQUEST.search(folded):
+            return ParseResult(reason="filter_request")
+        metric, metric_choices = _best(tokens, metrics, "metric", {"kind": "total"})
+        if metric is None or not _REQUEST.search(folded):
+            return ParseResult(reason="unsupported")
+        if metric_choices:
+            return ParseResult(choices=metric_choices, reason="ambiguous_metric")
+        kind = "total"
     metric, metric_choices = _best(tokens, metrics, "metric", {"kind": kind})
     if metric_choices:
         return ParseResult(choices=metric_choices, reason="ambiguous_metric")

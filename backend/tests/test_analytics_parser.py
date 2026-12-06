@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from app.analytics import parser
@@ -42,6 +44,20 @@ def test_mixed_actions_and_deferred_questions_have_stable_reasons():
     assert forecast.query is None and forecast.reason == "not_supported"
     cause = parser.parse_question("¿por qué bajaron las ventas?", DEFINITION)
     assert cause.query is None and cause.reason == "not_supported"
+
+
+def test_entity_total_is_not_refused_by_voice_parser():
+    from app.voice import parser as voice_parser
+
+    ctx = voice_parser.ParseContext(today=date(2026, 12, 6), timezone="America/Bogota",
+                                    locale="es", report_id="ventas")
+    parsed = voice_parser.parse("dime las ventas de Jesús Castellano de febrero 2026", ctx)
+    assert parsed is not None and parsed.reason == "analytics_question"
+
+
+def test_filter_request_is_recognized_without_refusal():
+    result = parser.parse_question("filtra por Jesús Castellano", DEFINITION)
+    assert result.query is None and result.reason == "filter_request"
 
 
 def test_ranking_without_a_dimension_offers_choices():

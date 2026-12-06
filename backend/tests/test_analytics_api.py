@@ -71,6 +71,30 @@ def test_a_total_question_uses_the_report_and_is_audited(applied, superuser, mon
         assert db.query(AuditEvent).filter(AuditEvent.kind == "analytics_question").count() == 1
 
 
+def test_jesus_castellano_answer_and_filter_request_are_supported(applied, superuser, monkeypatch):
+    enable(superuser.id)
+    fake_provider(monkeypatch)
+    monkeypatch.setattr(analytics_service.engine, "filter_options",
+                        lambda ctx, dim, *args, **kwargs: (
+                            ["Jesús Castellano"] if dim == "product" else [], False))
+    monkeypatch.setattr(analytics_service.facts, "build_facts", lambda ctx, query, sel, filters, tz,
+                        locale="es": analytics_service.facts.Facts([
+                            {"metric": "net_sales", "label": "Ventas netas", "format": "currency",
+                             "better": "higher", "value": 165502.98, "previous": None,
+                             "change_pct": None, "change_new": False, "dimension": None,
+                             "key": None, "share": None}], method="aggregate"))
+    r = ask(applied, "dame el total de venta de jesús castellano")
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "answered", r.json()
+    assert r.json()["facts"][0]["value"] == 165502.98
+    r = ask(applied, "filtra por jesús castellano")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "answered", body
+    assert body["scope"]["filters"] == [{"dimension": "product", "label": "Producto",
+                                             "values": ["Jesús Castellano"]}]
+
+
 def test_a_ranking_uses_the_report_dimension(applied, superuser, monkeypatch):
     enable(superuser.id)
     fake_provider(monkeypatch)
