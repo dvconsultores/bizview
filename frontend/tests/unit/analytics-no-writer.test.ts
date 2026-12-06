@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const FORBIDDEN = /\b(applyVoiceIntent|setParams|setSearchParams|useSearchParams)\b/;
+const FORBIDDEN = /\b(setParams|setSearchParams|useSearchParams)\b/;
 
 describe("analytics surface never writes dashboard state", () => {
   it("does not import or call a report-state writer", () => {

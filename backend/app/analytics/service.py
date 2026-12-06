@@ -1,7 +1,7 @@
 """Analytics orchestration (feature 076): question -> query -> facts -> answer -> audit.
 
 This package deliberately does not import Feature 069's command parser/schema/model. It reuses only
-the generic audio checks and ASR/TTS provider, then uses the report engine for every number.
+and uses the report engine for every number.
 """
 from __future__ import annotations
 
@@ -11,7 +11,17 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.analytics import answer, catalogue, facts, limits, parser, schema, settings, timeframe
+from app.analytics import (
+    answer,
+    catalogue,
+    facts,
+    limits,
+    matcher,
+    parser,
+    schema,
+    settings,
+    timeframe,
+)
 from app.analytics import audit as analytics_audit
 from app.analytics.model import fallback as model_fallback
 from app.api import reports as reports_api
@@ -21,9 +31,6 @@ from app.engine import report as engine
 from app.errors import ApiError
 from app.i18n import t
 from app.models import AppUser
-from app.voice import audio as audio_rules
-from app.voice import matcher
-from app.voice.provider import VoiceError, get_provider
 
 
 class AnalyticsDenied(Exception):
@@ -217,7 +224,7 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
                 cue = "|".join(_FILTER_CUES)
                 has_cue = re.search(rf"\b(?:{cue})\s+{re.escape(folded_value)}\b", folded)
                 # Explicit filter commands are already unambiguous: "filtra por jesus"
-                # must be resolved the same way as the voice command parser, even when
+                # must be resolved the same way a dashboard filter is, even when
                 # the spoken value is a single token.
                 if not has_cue and not explicit_filter_request:
                     continue
@@ -290,9 +297,9 @@ def _query_from_text(question: str, definition: dict, *, locale: str,
 def ask(db: Session, user: AppUser, *, question: str, report_id: str,
         selection: schema.AnalyticsSelection, previous_scope: dict | None = None,
         previous_query: dict | None = None, choice_id: str | None = None,
-        locale: str = "es", ip: str | None = None, for_voice: bool = False) -> dict:
+        locale: str = "es", ip: str | None = None) -> dict:
     started = time.monotonic()
-    why = settings.reason(db, user, for_voice=for_voice)
+    why = settings.reason(db, user)
     if why is not None:
         _deny(db, user, why, status_code=429 if why == "rate_limited" else 403, ip=ip,
               retry_after=limits.COOLDOWN_SECONDS if why == "rate_limited" else None)
@@ -422,12 +429,6 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
         analytics_audit.record(db, row, ip=ip)
         db.commit()
         raise AnalyticsDenied(503, exc.reason, "analytics.error.model_unavailable") from None
-    except VoiceError as exc:
-        analytics_audit.finish(db, row, outcome="error", error=exc.code,
-                               duration_ms=int((time.monotonic() - started) * 1000))
-        analytics_audit.record(db, row, ip=ip)
-        db.commit()
-        raise AnalyticsDenied(502, exc.code, "analytics.error.provider") from None
     except Exception:
         # An unexpected engine/provider failure must still leave exactly one terminal attempt.
         analytics_audit.finish(db, row, outcome="error", error="internal",
@@ -435,65 +436,3 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
         analytics_audit.record(db, row, ip=ip)
         db.commit()
         raise
-
-
-def _check_audio(data: bytes) -> str:
-    """Analytics clips are 30 s; do not reuse 069's 20 s ceiling."""
-    if not data:
-        raise audio_rules.AudioError("empty_audio")
-    if len(data) > limits.MAX_BYTES:
-        raise audio_rules.AudioError("audio_too_large")
-    kind = audio_rules.sniff(data)
-    duration = (audio_rules.wav_duration_ms(data) if kind == "wav"
-                else audio_rules.ogg_duration_ms(data))
-    if duration is None:
-        raise audio_rules.AudioError("missing_duration")
-    if duration <= 0:
-        raise audio_rules.AudioError("empty_audio")
-    if duration > limits.MAX_SECONDS * 1000:
-        raise audio_rules.AudioError("audio_too_long")
-    return kind
-
-
-def ask_audio(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
-              report_id: str, selection: schema.AnalyticsSelection,
-              previous_scope: dict | None = None, locale: str = "es",
-              filename: str = "question", content_type: str = "application/octet-stream",
-              ip: str | None = None) -> dict:
-    why = settings.reason(db, user)
-    if why is not None:
-        _deny(db, user, why, status_code=429 if why == "rate_limited" else 403, ip=ip)
-    try:
-        kind = _check_audio(data)
-    except audio_rules.AudioError as exc:
-        _deny(db, user, exc.reason, status_code=422, ip=ip)
-    try:
-        provider = get_provider(get_settings())
-    except VoiceError as exc:
-        _deny(db, user, exc.code, status_code=403, ip=ip)
-    try:
-        transcript = provider.transcribe(
-            data, filename=filename,
-            content_type=content_type or audio_rules.content_type(kind))
-    except VoiceError as exc:
-        row = analytics_audit.start(db, user_id=user.id, report_id=report_id)
-        analytics_audit.finish(db, row, outcome="error", error=exc.code)
-        analytics_audit.record(db, row, ip=ip)
-        db.commit()
-        raise AnalyticsDenied(502, exc.code, "analytics.error.provider") from None
-    except Exception:
-        row = analytics_audit.start(db, user_id=user.id, report_id=report_id)
-        analytics_audit.finish(db, row, outcome="error", error="internal")
-        analytics_audit.record(db, row, ip=ip)
-        db.commit()
-        raise
-    if not transcript.text.strip():
-        row = analytics_audit.start(db, user_id=user.id, report_id=report_id)
-        analytics_audit.finish(db, row, outcome="error", error="empty_transcript")
-        analytics_audit.record(db, row, ip=ip)
-        db.commit()
-        return answer.error(code="empty_transcript",
-                            message=t("analytics.message.not_understood"),
-                            remaining=_remaining(db, user))
-    return ask(db, user, question=transcript.text, report_id=report_id, selection=selection,
-               previous_scope=previous_scope, locale=locale, ip=ip)

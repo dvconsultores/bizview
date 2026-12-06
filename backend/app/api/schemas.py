@@ -95,47 +95,7 @@ def user_json(u: AppUser, *, password_change_required: bool | None = None) -> di
     }
 
 
-# --- feature 069: voice command settings, grants and the user's own switch ------------------
-
-VoiceLanguage = Literal["es", "en", "auto"]
-
-
-class VoiceSelfIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: bool
-
-
-class VoiceSettingsIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: bool | None = None
-    provider: Literal["deepseek"] | None = None
-    language: VoiceLanguage | None = None
-    spoken_replies: bool | None = None
-    monthly_minutes: int | None = Field(default=None, ge=1, le=100_000)
-    desktop_visible: bool | None = None
-    store_transcripts: bool | None = None
-
-    @model_validator(mode="after")
-    def check_not_empty(self):
-        if not self.model_fields_set:
-            raise ValueError("empty")
-        return self
-
-
-class VoiceAccessIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    enabled: bool | None = None
-    minutes_limit: int | None = Field(default=None, ge=1, le=100_000)
-    commands_limit: int | None = Field(default=None, ge=1, le=100_000)
-
-    @model_validator(mode="after")
-    def check_not_empty(self):
-        if not self.model_fields_set:
-            raise ValueError("empty")
-        return self
-
-
-class VoiceGrantIn(BaseModel):
+class RoleGrantIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Role
     enabled: bool

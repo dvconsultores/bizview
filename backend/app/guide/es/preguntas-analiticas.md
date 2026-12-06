@@ -37,13 +37,10 @@ Si no aparece Preguntar, revisa el permiso de tu cuenta y que la instalación te
 configurados. Si la pregunta es ambigua, elige una de las opciones que aparecen. Si el panel no tiene
 una comparación, selecciónala antes de preguntar por una comparación.
 
-El audio se envía al proveedor de voz y no se guarda. La pregunta se guarda sólo si la instalación lo
-permite. La IA recibe la pregunta y los nombres de métricas, dimensiones, períodos y comparaciones;
-nunca recibe cifras, filas, valores de dimensiones, identidades ni credenciales. Las respuestas
-habladas están apagadas por defecto y sólo leen la frase validada que ves en pantalla.
+La pregunta se guarda sólo si la instalación lo permite. La IA recibe la pregunta y los nombres de métricas, dimensiones, períodos y comparaciones;
+nunca recibe cifras, filas, valores de dimensiones, identidades ni credenciales.
 
 ## Relacionados
 
-- Comandos de voz
 - Ver el reporte
 - Parámetros y filtros del reporte

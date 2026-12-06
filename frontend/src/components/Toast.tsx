@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useRef, useState, type ReactNod
 
 type Tone = "success" | "warning";
 
-/** Feature 069: a toast may carry one action (the voice command's «Deshacer»). */
+/** Feature 069: a toast may carry one action (the previous state («Deshacer»)). */
 export interface ToastAction {
   label: string;
   onClick: () => void;

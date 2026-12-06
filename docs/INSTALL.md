@@ -505,64 +505,25 @@ pack the external AI reads. One optional setting bounds a run:
 The internal prompt is data (`backend/app/ai/prompts/structure_enrich.md`) and Administración → IA
 shows it read-only, so an installation can see exactly what is asked of the provider.
 
-### Voice commands (optional)
+### Voice commands (removed)
 
-Voice is off by default at three levels: the installation toggle, the provider key, and the
-per-user grant. Everything works without it. The provider is DeepSeek speech (dictation and
-speech synthesis), reached only by the backend; the browser never sees the key.
-
-```ini
-VOICE_PROVIDER=deepseek
-VOICE_API_KEY=sk-...
-# VOICE_BASE_URL=https://api.deepseek.com
-# VOICE_MODEL=deepseek-chat          # only the model fallback of the interpreter
-# VOICE_TIMEOUT_SECONDS=30
-```
-
-`VOICE_API_KEY` may be left empty if the installation's DeepSeek `AI_API_KEY` is already set. The
-key is read from the environment and never returned by the API or shown in the interface.
-
-Then, as the super user, open **Administración → IA → Comandos de voz**: turn it on, choose the
-language (`auto`, Spanish, English), enable spoken replies if wanted (off by default), set the
-installation's monthly minutes (default 300) and, for desktop, «Mostrar también en escritorio».
-Each user then needs a grant in **Administración → Usuarios** (individually or for a whole role in
-one action). Granted users see the mic on phones and tablets, and can turn it off in Profile.
-
-The microphone needs HTTPS (or `localhost`) and the browser's permission. The edge allows it only
-on the signed-in app pages with `Permissions-Policy: microphone=(self)`; share links, widgets and
-the sign-in/password pages keep `microphone=()` and never offer voice. When the browser asks for
-the microphone the first time, choose **Allow**; if it was denied before, re-enable it in the
-browser's site settings.
-
-Limits: 10 commands per user per 5 minutes then a 2-minute cool-down; clips over 20 s or 1 MiB are
-refused before upload; 300 minutes per installation and 30 minutes / 300 commands per user per month
-(the per-user limits are editable). When a cap is reached the mic is disabled with a clear message
-until next month.
-
-What leaves the installation: the audio clip and its transcript (every command), a catalogue of
-names only when the deterministic interpreter is not confident, and — only with spoken replies on —
-the one summary sentence Bizview builds from figures the reader already sees. Never credentials,
-dimension values, warehouse rows or user identities. Audio is not stored; transcripts are kept 30
-days for the super user to review misrecognitions, then deleted (storage can be switched off).
-
-DeepSeek documents Spanish and English for speech to text. Its text-to-speech language list does not
-include Spanish, although the real sample speaks it; spoken replies therefore spell numbers in words
-and, if a provider ever refuses the sentence, the command still applies and only the audio is
-skipped.
+The audio/voice surface was removed on 2026-12-06: there is no microphone, speech-to-text,
+text-to-speech, voice command parser, voice grant or spoken reply. `VOICE_API_KEY` and the other
+`VOICE_*` variables are no longer used. Existing voice tables and history are kept for audit and
+backup; no destructive migration is included.
 
 ### Analytics questions (optional)
 
-Analytics is a second, separate surface: it answers questions about totals, averages, rankings,
-comparisons, trends or a summary of the report on screen. It never changes the dashboard. It is off
-by default and has its own installation switch, per-user grant, monthly question cap (default 300
-for the installation, 100 per user), 10 questions per 5 minutes with a 2-minute cool-down, and a
-30-second/1 MiB audio ceiling.
+Analytics answers written questions about totals, averages, rankings, comparisons, trends or a
+summary of the report on screen. It never changes the dashboard. It is off by default and has its
+own installation switch, per-user grant, monthly question cap (default 300 for the installation,
+100 per user), 10 questions per 5 minutes with a 2-minute cool-down.
 
-It needs the speech provider above and an AI provider for the question interpreter. The interpreter
-receives only the question and the names of metrics, dimensions, periods and comparisons; figures,
-rows, dimension values, identities and credentials never leave the installation. Answers are built
-from the same report engine and the same access check as the dashboard. Questions are retained for
-30 days when storage is on (the default) and can be purged by the super user.
+It needs an AI provider for the question interpreter. The interpreter receives only the question
+and the names of metrics, dimensions, periods and comparisons; figures, rows, dimension values,
+identities and credentials never leave the installation. Answers are built from the same report
+engine and the same access check as the dashboard. Questions are retained for 30 days when storage
+is on (the default) and can be purged by the super user.
 
 ### Projects (Proyectos)
 
@@ -596,7 +557,7 @@ Requirements for two API servers:
 3. **Shared `IMAGE_CACHE_DIR`** if reports use images from URL columns; the worker writes it and
    the backend reads it.
 4. **No sticky sessions are required for the map.** Each request resolves the current version from
-   the database; a load balancer may send consecutive voice commands to different servers.
+   the database; a load balancer may send consecutive questions to different servers.
 
 To verify what a server is using, compare `map_version` in the model prompt/log with the active
 workspace version checksum. A changed project only changes the map after **Aplicar** creates a new

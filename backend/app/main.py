@@ -30,7 +30,6 @@ from app.api import (
     telegram,
     themes,
     tokens,
-    voice,
     widgets,
     workspace,
 )
@@ -108,10 +107,9 @@ def create_app() -> FastAPI:
 
     for module in (health, auth, me, dashboards, admin, ai, sources, security, workspace,
                    reports, tokens, telegram, projects, shared, sharing, guide, oauth,
-                   appearance, themes, branding, google_admin, mail_lists, widgets, voice,
+                   appearance, themes, branding, google_admin, mail_lists, widgets,
                    analytics):
         app.include_router(module.router)
-    app.include_router(voice.admin_router)
     app.include_router(analytics.admin_router)
     app.include_router(analytics.users_router)
     app.include_router(analytics.me_router)

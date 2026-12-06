@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
-from app.api.schemas import ChangePasswordIn, CodeIn, PreferencesIn, VoiceSelfIn, user_json
+from app.api.schemas import ChangePasswordIn, CodeIn, PreferencesIn, user_json
 from app.auth import passwords, sessions
 from app.auth.deps import (
     Auth,
@@ -19,7 +19,6 @@ from app.errors import ApiError, forbidden
 from app.i18n import M
 from app.security import crypto, mfa, profile
 from app.services import audit, users
-from app.voice import settings as voice_settings
 
 router = APIRouter(prefix="/api/me")
 
@@ -63,25 +62,6 @@ def change_password(body: ChangePasswordIn, request: Request,
     user.failed_attempts = 0
     sessions.delete_all(db, user.id, except_hash=auth.session.id_hash)
     audit.record(db, "password_changed", actor_id=user.id, target_id=user.id, ip=ip)
-
-
-@router.patch("/voice")
-def update_voice(body: VoiceSelfIn, request: Request,
-                 auth: Auth = Depends(auth_allow_temporary), db: Session = DB):
-    """The user's own switch (feature 069): off hides the mic, on restores it *within* the grant.
-
-    An account without the administrator's grant cannot grant itself voice; the switch only
-    controls `voice_self_disabled`.
-    """
-    if body.enabled and not auth.user.voice_enabled:
-        raise forbidden(M("voice.error.not_granted"))
-    auth.user.voice_self_disabled = not body.enabled
-    audit.record(db, "voice_access_changed", actor_id=auth.user.id,
-                 target_id=auth.user.id, ip=client_ip(request),
-                 detail={"self": True, "enabled": body.enabled})
-    db.flush()
-    return {"enabled": body.enabled, "granted": bool(auth.user.voice_enabled),
-            "usage": voice_settings.usage_json(db, auth.user.id)}
 
 
 @router.patch("/preferences")

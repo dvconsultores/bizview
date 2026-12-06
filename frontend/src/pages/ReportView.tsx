@@ -1,6 +1,6 @@
 import { CalendarClock, Code, FileDown, History, Mail, Moon, Share2, Sun, Tv } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
 import type {
   Dashboard,
@@ -52,7 +52,7 @@ import { readViewerMode, reportMode, writeViewerMode, type ReportMode } from "..
 import { useReportTextSize } from "../lib/useTextSize";
 import { useTableCompare, withTableCompare } from "../lib/tableCompare";
 import type { ThemeMode } from "../theme/themes";
-import { t as liveT, useLocale, useT } from "../i18n";
+import { t as liveT, useT } from "../i18n";
 import { localized } from "../lib/labels";
 import {
   csvFileName,
@@ -106,13 +106,7 @@ import { SendHistoryPanel } from "../components/sharing/SendHistory";
 import { ShareLinksPanel } from "../components/sharing/ShareLinksPanel";
 import { WidgetsPanel } from "../components/sharing/WidgetsPanel";
 import { SubscriptionsPanel } from "../components/sharing/SubscriptionsPanel";
-import { VoiceButton } from "../components/voice/VoiceButton";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { useVoice } from "../voice/useVoice";
-import { applyVoiceIntent } from "../voice/applyIntent";
-import { summarizeIntent } from "../voice/summary";
-import { speakReply } from "../api/voice";
-import type { ResolvedIntent } from "../voice/types";
 
 async function downloadPdf(
   id: string,
@@ -150,14 +144,11 @@ const definitionCache = new Map<string, ReportDefinition>();
 
 export function ReportView() {
   const t = useT();
-  const { locale } = useLocale();
   const { user } = useAuth();
   const toast = useToast();
   const { id = "" } = useParams();
   const [tableCompare, setTableCompare] = useTableCompare(user?.id, id);
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
-  const location = useLocation();
   const [def, setDef] = useState<ReportDefinition | null>(null);
   const [data, setData] = useState<ReportData | null>(null);
   const [dataQuery, setDataQuery] = useState<string | null>(null);
@@ -627,101 +618,6 @@ export function ReportView() {
     };
   }, [applied, apply, def, crossFilterMode, sources]);
 
-  // Feature 069: one push-to-talk command; the server's validated intent is applied through the
-  // same URL state Parámetros/Filtros use, with a toast and Deshacer.
-  const speakRef = useRef(false);
-  const [speakPending, setSpeakPending] = useState(false);
-  const voice = useVoice({
-    reportId: id,
-    context: () => ({
-      maximized: maximizedId,
-      table: tableId,
-      selection: applied ? {
-        period: applied.period,
-        from: applied.from,
-        to: applied.to,
-        compare: applied.compare,
-        compare_from: applied.compareFrom,
-        compare_to: applied.compareTo,
-        filters: applied.filters,
-      } : undefined,
-    }),
-    onApply: (resolved: ResolvedIntent) => {
-      if (!def || !applied) return;
-      // A spoken command is meant to show its result: the sheet must not keep covering the
-      // dashboard on a phone after the filter/period has been applied.
-      closePanel();
-      const before = new URLSearchParams(params);
-      const application = applyVoiceIntent(resolved, def, applied, {
-        maximized: maximizedId,
-        table: tableId,
-      });
-      if (application.navigate) {
-        const path = location.pathname + location.search;
-        navigate(application.navigate);
-        toast(summarizeIntent(resolved), "success", {
-          label: t.voice.undo,
-          onClick: () => navigate(path),
-        });
-      } else {
-        const next = serializeSelection(application.selection, def);
-        for (const [key, value] of Object.entries(parseViewState(params))) {
-          if (value !== null) next.set(key, value);
-        }
-        if (application.maximized === null) next.delete("ampliar");
-        else if (application.maximized) next.set("ampliar", application.maximized);
-        if (application.table === null) next.delete("tabla");
-        else if (application.table) next.set("tabla", application.table);
-        setSources((current) => prunedSources(current, application.selection.filters));
-        setParams(next, { replace: true });
-        toast(summarizeIntent(resolved), "success", {
-          label: t.voice.undo,
-          onClick: () => setParams(new URLSearchParams(before), { replace: true }),
-        });
-      }
-      if (voice.status?.spoken_replies) {
-        speakRef.current = true;
-        setSpeakPending(true);
-      }
-    },
-  });
-
-  // The optional spoken reply: Bizview builds one sentence from the payload already on screen and
-  // only that sentence reaches text to speech (feature 069, FR-015).
-  useEffect(() => {
-    if (!speakPending || !speakRef.current || !fresh || !data || !def) return;
-    speakRef.current = false;
-    setSpeakPending(false);
-    const kpi = data.views.find(
-      (view): view is Extract<ViewPayload, { type: "kpis" }> => view.type === "kpis",
-    );
-    const item = kpi?.items.find((entry) => !entry.error);
-    if (!item) return;
-    const period = data.selection.period === "custom"
-      ? formatRange(data.selection.current)
-      : (t.reportParams.periodLabels[data.selection.period] ?? data.selection.period);
-    const compare = data.selection.compare !== "none" && data.selection.previous
-      ? (t.reportParams.compareLabels[data.selection.compare] ?? data.selection.compare)
-      : "";
-    speakReply({
-      metric: item.label,
-      value: item.value,
-      previous: item.previous,
-      change_pct: item.change?.pct ?? null,
-      format: item.format,
-      currency: def.currency,
-      period,
-      compare,
-      locale: locale === "en" ? "en" : "es",
-    }).then((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const player = new Audio(url);
-      player.onended = () => URL.revokeObjectURL(url);
-      void player.play().catch(() => URL.revokeObjectURL(url));
-    }).catch(() => undefined);
-  }, [speakPending, fresh, data, def, locale, t]);
-
   const renderViews = useCallback(
     (kpiSize: "normal" | "tv") => {
       if (!data) return null;
@@ -1105,8 +1001,6 @@ export function ReportView() {
           />
         ) : null}
       </ReportSheet>
-
-      {!tv ? <VoiceButton voice={voice} /> : null}
 
       <View
         open={sharePanel === "share"}

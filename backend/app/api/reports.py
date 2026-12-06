@@ -49,8 +49,8 @@ def _check_scope(db: Session, definition: dict) -> None:
 def report_context(db: Session, user: AppUser, report_id: str) -> engine.Context:
     """The report a caller may read, with its definition and access checks (features 005/002).
 
-    Public since 069: the voice service resolves intents against exactly the same report the
-    dashboard renders and the user may open — no second access path.
+    Public since 069: analytics questions resolve against exactly the same report the dashboard
+    renders and the user may open — no second access path.
     """
     return _context(db, user, report_id)
 

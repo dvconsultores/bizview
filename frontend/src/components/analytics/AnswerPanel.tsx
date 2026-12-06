@@ -1,9 +1,6 @@
-import { useEffect, useRef, useState } from "react";
 import { useT } from "../../i18n";
 import { formatValue } from "../../lib/numbers";
-import { speakAnalytics } from "../../api/analytics";
 import { CopyButton } from "../CopyButton";
-import { Button } from "../Button";
 import type { MetricFormat } from "../../api/types";
 import type { AnalyticsResult } from "../../analytics/types";
 import { ScopeChip } from "./ScopeChip";
@@ -12,15 +9,8 @@ function valueText(value: number | null, format: string, currency = "USD"): stri
   return value === null ? "—" : formatValue(value, format as MetricFormat, currency);
 }
 
-export function AnswerPanel({ result, spokenReplies = false }:
-  { result: AnalyticsResult; spokenReplies?: boolean }) {
+export function AnswerPanel({ result }: { result: AnalyticsResult }) {
   const t = useT();
-  const [playing, setPlaying] = useState(false);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  useEffect(() => () => {
-    audio.current?.pause();
-    audio.current = null;
-  }, []);
   if (result.status === "refused" || result.status === "error") {
     return <p role="alert" className="text-sm text-ink-muted">{result.message ?? t.analytics.empty}</p>;
   }
@@ -28,29 +18,6 @@ export function AnswerPanel({ result, spokenReplies = false }:
   const text = [result.headline, ...result.facts.map((fact) =>
     `${fact.key ?? fact.label}: ${valueText(fact.value, fact.format, currency)}`)]
     .filter(Boolean).join("\n");
-  const play = async () => {
-    const fact = result.facts[0];
-    if (!fact || playing) return;
-    setPlaying(true);
-    try {
-      const blob = await speakAnalytics({
-        metric: fact.label, value: fact.value, previous: fact.previous,
-        change_pct: fact.change_pct, format: fact.format,
-        period: result.scope?.selection.period_label ?? "",
-        compare: result.scope?.selection.compare ?? "",
-        currency,
-        locale: document.documentElement.lang === "en" ? "en" : "es",
-      });
-      const url = URL.createObjectURL(blob);
-      const player = new Audio(url);
-      audio.current = player;
-      player.onended = () => { URL.revokeObjectURL(url); setPlaying(false); };
-      player.onerror = () => { URL.revokeObjectURL(url); setPlaying(false); };
-      await player.play();
-    } catch {
-      setPlaying(false);
-    }
-  };
   return (
     <div className="space-y-4" data-testid="analytics-answer" aria-live="polite">
       <p className="text-lg font-medium text-ink">{result.headline}</p>
@@ -83,11 +50,6 @@ export function AnswerPanel({ result, spokenReplies = false }:
       ) : null}
       <div className="flex flex-wrap gap-2">
         <CopyButton text={text} />
-        {spokenReplies && result.facts.length > 0 ? (
-          <Button variant="secondary" loading={playing} onClick={() => void play()}>
-            {t.analytics.listen}
-          </Button>
-        ) : null}
       </div>
     </div>
   );

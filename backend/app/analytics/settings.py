@@ -132,27 +132,17 @@ def live_count(db: Session) -> int:
                                 AnalyticsAttempt.occurred_at >= since)) or 0)
 
 
-def reason(db: Session, user: AppUser, *, for_voice: bool = False) -> str | None:
-    """Why this user cannot ask, or None.
-
-    The text analytics surface has its own installation switch and per-user grant. A voice
-    question is already authorized by the voice grant and the audio pipeline, so it must not be
-    rejected by the separate text-analytics switches; otherwise a working microphone answers
-    every dashboard question with "analytics are disabled".
-    """
+def reason(db: Session, user: AppUser) -> str | None:
+    """Why this user cannot ask a text analytics question, or None."""
     cfg = config(db)
-    if not for_voice:
-        if not cfg["enabled"]:
-            return "disabled"
-        if not user.analytics_enabled:
-            return "no_grant"
-        if user.analytics_self_disabled:
-            return "self_disabled"
+    if not cfg["enabled"]:
+        return "disabled"
     if not user.is_active:
         return "inactive"
-    # Text analytics and voice analytics share the same entitlement. ASR availability is
-    # checked by the voice command pipeline before transcription; it must not disable a
-    # dashboard question merely because the audio provider is unavailable.
+    if not user.analytics_enabled:
+        return "no_grant"
+    if user.analytics_self_disabled:
+        return "self_disabled"
     used = usage(db, user.id)
     month = month_key()
     verdict = limits.check_quota(
@@ -178,9 +168,7 @@ def status(db: Session, user: AppUser) -> dict:
         "granted": bool(user.analytics_enabled),
         "self_disabled": bool(user.analytics_self_disabled),
         "enabled": why is None,
-        "asr_configured": provider.voice_available,
         "model_configured": provider.ai_enabled,
-        "spoken_replies": bool(cfg["spoken_replies"]),
         "store_questions": bool(cfg["store_questions"]),
         "language": "auto",
         "questions": {"used": used.questions if used else 0,

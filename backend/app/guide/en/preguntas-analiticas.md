@@ -44,6 +44,5 @@ replies are off by default and read only the validated sentence shown on screen.
 
 ## Related
 
-- Voice commands
 - View the report
 - Report parameters and filters

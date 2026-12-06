@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Voice/audio surface removed.** Microphone capture, speech-to-text, text-to-speech, voice
+  commands, voice grants/settings, the voice admin/profile cards and all audio API routes were
+  removed from the backend and the web app. The dashboard capability map and text analytics
+  questions remain. Existing voice/analytics tables and history were intentionally kept; no
+  destructive migration is included.
+
 - **Dashboard-agent audio questions**. `audio → transcript → dashboard` now accepts natural
   analytics questions instead of refusing them. The voice router recognises a named metric
   («dime las ventas…») and hands the question to the analytics engine; the entity resolver matches

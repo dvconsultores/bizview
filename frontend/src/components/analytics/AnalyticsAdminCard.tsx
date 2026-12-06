@@ -8,7 +8,6 @@ import { useT } from "../../i18n";
 
 interface Settings {
   enabled: boolean;
-  spoken_replies: boolean;
   monthly_questions: number;
   store_questions: boolean;
   retention_days: number;
@@ -60,11 +59,6 @@ export function AnalyticsAdminCard() {
         <span>{t.analytics.admin.store}</span>
         <Switch checked={data.settings.store_questions} label={t.analytics.admin.store}
           disabled={saving} onChange={(value) => patch({ store_questions: value })} />
-      </label>
-      <label className="flex items-center justify-between gap-3">
-        <span>{t.analytics.admin.spoken}</span>
-        <Switch checked={data.settings.spoken_replies} label={t.analytics.admin.spoken}
-          disabled={saving} onChange={(value) => patch({ spoken_replies: value })} />
       </label>
       <label className="block text-sm">
         <span>{t.analytics.admin.monthly}</span>

@@ -8,9 +8,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from app.analytics import catalogue
+from app.analytics import catalogue, matcher
 from app.analytics.schema import AnalyticsQuery
-from app.voice import matcher
 
 _KINDS = (
     ("recommendation", re.compile(r"\b(recomienda|recomiendame|recomiéndame|recomendacion|"

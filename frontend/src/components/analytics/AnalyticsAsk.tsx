@@ -13,6 +13,7 @@ export function AnalyticsAsk({ reportId, selection }:
   const t = useT();
   const ask = useAsk(reportId, useMemo(() => selection, [selection]));
   const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
   if (!ask.visible) return null;
   return (
     <>
@@ -21,19 +22,27 @@ export function AnalyticsAsk({ reportId, selection }:
         {t.analytics.ask}
       </Button>
       <View open={open} title={t.analytics.title}
-        onClose={() => { if (ask.state === "listening") void ask.stop(); ask.clear(); setOpen(false); }}>
+        onClose={() => { ask.clear(); setText(""); setOpen(false); }}>
         <div className="space-y-5">
           <p className="text-sm text-ink-muted">{t.analytics.intro}</p>
           <p className="text-xs text-ink-muted">{t.analytics.questionsLeft(ask.status?.questions.left ?? 0)}</p>
-          <Button variant={ask.state === "listening" ? "danger" : "primary"} block
-            loading={ask.state === "transcribing"}
-            onClick={() => ask.state === "listening" ? void ask.stop() : void ask.start()}>
-            {ask.state === "listening" ? t.analytics.stop : t.analytics.record}
-          </Button>
-          {ask.state === "listening" ? <p role="status" className="text-sm">{t.analytics.listening}</p> : null}
-          {ask.state === "transcribing" ? <p role="status" className="text-sm">{t.analytics.transcribing}</p> : null}
+          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => {
+            event.preventDefault();
+            void ask.askText(text).then(() => setText(""));
+          }}>
+            <input
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              placeholder={t.analytics.title}
+              aria-label={t.analytics.ask}
+              className="min-h-tap flex-1 rounded-xl border border-line bg-surface px-3 text-base text-ink focus:ring-2 focus:ring-focus"
+            />
+            <Button type="submit" loading={ask.state === "transcribing"} disabled={!text.trim()}>
+              {t.analytics.send}
+            </Button>
+          </form>
           {ask.error ? <p role="alert" className="text-sm text-danger">{ask.error}</p> : null}
-          {ask.result ? <AnswerPanel result={ask.result} spokenReplies={ask.status?.spoken_replies} /> : null}
+          {ask.result ? <AnswerPanel result={ask.result} /> : null}
           {ask.result?.choices.length ? (
             <ClarifyChoices choices={ask.result.choices}
               onChoose={(choice) => void ask.choose(choice)} />

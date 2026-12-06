@@ -68,9 +68,4 @@ describe("analytics answer panel", () => {
     await act(async () => root?.render(<AnswerPanel result={euro} />));
     expect(container.textContent).toMatch(/11,75\sEUR/);
   });
-
-  it("offers a spoken replay only when spoken replies are enabled", async () => {
-    await act(async () => root?.render(<AnswerPanel result={result} spokenReplies />));
-    expect(container.textContent).toContain("Escuchar respuesta");
-  });
 });

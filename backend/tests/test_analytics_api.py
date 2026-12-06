@@ -1,5 +1,4 @@
 """Analytics API: separate status, current-scope answer and one audit row (feature 076)."""
-import struct
 from types import SimpleNamespace
 
 import pytest
@@ -29,8 +28,7 @@ def enable(user_id: int):
 
 
 def fake_provider(monkeypatch):
-    settings = SimpleNamespace(voice_available=True, ai_enabled=True,
-                               timezone="America/Bogota", voice_provider="fake")
+    settings = SimpleNamespace(ai_enabled=True, timezone="America/Bogota")
     monkeypatch.setattr("app.analytics.settings.get_settings", lambda: settings)
     monkeypatch.setattr("app.analytics.service.get_settings", lambda: settings)
 
@@ -104,30 +102,6 @@ def test_a_ranking_uses_the_report_dimension(applied, superuser, monkeypatch):
     assert body["status"] == "answered", body
     assert body["facts"] and body["facts"][0]["metric"] == "net_sales"
     assert body["facts"][0]["dimension"] == "product"
-
-
-def wav(seconds: float = 1.0) -> bytes:
-    frames = b"\x00\x00" * int(16000 * seconds)
-    return (b"RIFF" + struct.pack("<I", 36 + len(frames)) + b"WAVEfmt " +
-            struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16) +
-            b"data" + struct.pack("<I", len(frames)) + frames)
-
-
-def test_an_audio_question_uses_the_fake_asr(applied, superuser, monkeypatch):
-    from app.voice import provider as voice_provider
-    enable(superuser.id)
-    fake_provider(monkeypatch)
-    voice_provider.set_fake_transcript("top 5 products by net sales")
-    r = applied.post("/api/analytics/ask/audio", content=wav(),
-                     headers={"X-Requested-With": "fetch", "Content-Type": "audio/wav",
-                              "X-Analytics-Duration-Ms": "1000",
-                              "X-Analytics-Report": "ventas",
-                              "X-Analytics-Selection": '{"period":"custom",'
-                              '"from":"2026-09-27","to":"2026-09-28"}',
-                              "X-Analytics-Locale": "es"})
-    assert r.status_code == 200, r.text
-    assert r.json()["status"] == "answered", r.text
-    voice_provider.reset_fake()
 
 
 def test_grants_and_self_off_are_separate(superuser, user):
@@ -427,21 +401,4 @@ def test_an_unexpected_engine_failure_still_records_one_terminal_attempt(applied
         row = db.query(AnalyticsAttempt).one()
         assert row.outcome == "error" and row.error == "internal"
         assert row.finished_at is not None
-    assert audit_count() == 1
-
-
-def test_provider_failure_is_recorded_once(applied, superuser, monkeypatch):
-    from app.voice.provider import VoiceError
-    enable(superuser.id)
-    fake_provider(monkeypatch)
-    monkeypatch.setattr("app.analytics.service.get_provider",
-                        lambda settings: (_ for _ in ()).throw(VoiceError("provider_down")))
-    r = applied.post("/api/analytics/ask/audio", content=wav(),
-                     headers={"X-Requested-With": "fetch", "Content-Type": "audio/wav",
-                              "X-Analytics-Duration-Ms": "1000", "X-Analytics-Report": "ventas",
-                              "X-Analytics-Selection": '{"period":"custom",'
-                              '"from":"2026-09-27","to":"2026-09-28"}'})
-    assert r.status_code == 403, r.text
-    assert r.json()["error"]["code"] == "provider_down"
-    assert attempt_count() == 1
     assert audit_count() == 1

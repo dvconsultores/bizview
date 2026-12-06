@@ -11,7 +11,6 @@ def test_cli_bootstrap_purges_analytics_with_retention(superuser, monkeypatch):
     monkeypatch.setattr(cli.sessions, "purge_expired", lambda db: None)
     monkeypatch.setattr(cli.audit, "purge_older_than", lambda db: None)
     monkeypatch.setattr(cli.throttle, "purge", lambda db: None)
-    monkeypatch.setattr("app.voice.audit.purge", lambda db, days: None)
     monkeypatch.setattr("app.analytics.audit.purge",
                         lambda db, days: calls.append(days))
     monkeypatch.setattr("app.projects.fs.check_dir", lambda: True)

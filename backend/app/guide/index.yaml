@@ -1045,20 +1045,6 @@ topics:
       es: ["correo", "smtp", "dominios permitidos", "prueba de correo"]
       en: ["email", "smtp", "allowed domains", "mail test"]
     related: [instalacion-y-ajustes, enviar-por-correo, envios-programados]
-  - id: comandos-de-voz
-    section: tableros
-    title: {es: "Comandos de voz", en: "Voice commands"}
-    summary:
-      es: "Di el período, la comparación o un filtro y el tablero los aplica; qué se puede pedir y qué no."
-      en: "Say the period, comparison or filter and the dashboard applies it; what you can ask for and what you cannot."
-    roles: [user, superuser]
-    routes: []
-    tiles: []
-    commands: []
-    aliases:
-      es: ["voz", "micrófono", "hablar", "dictado", "comando", "comandos de voz"]
-      en: ["voice", "microphone", "speak", "dictation", "command", "voice commands"]
-    related: ["ver-reporte", "parametros-y-filtros-del-reporte", "filtros-y-periodos"]
   - id: preguntas-analiticas
     section: tableros
     title: {es: "Preguntas analíticas", en: "Analytics questions"}
@@ -1072,4 +1058,4 @@ topics:
     aliases:
       es: ["preguntas", "analítica", "total", "promedio", "ranking", "tendencia", "resumen"]
       en: ["questions", "analytics", "total", "average", "ranking", "trend", "summary"]
-    related: ["comandos-de-voz", "ver-reporte", "parametros-y-filtros-del-reporte"]
+    related: ["ver-reporte", "parametros-y-filtros-del-reporte"]

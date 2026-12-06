@@ -30,28 +30,6 @@ export async function askAnalyticsJson(
   return response.json() as Promise<AnalyticsResult>;
 }
 
-export async function askAnalyticsAudio(
-  blob: Blob, durationMs: number, reportId: string, selection: AnalyticsSelection,
-  previousScope?: Record<string, unknown> | null,
-): Promise<AnalyticsResult> {
-  const response = await fetch("/api/analytics/ask/audio", {
-    method: "POST", credentials: "same-origin", ...CACHE,
-    headers: {
-      Accept: "application/json", "Accept-Language": currentLocale(),
-      "Content-Type": blob.type || "application/octet-stream",
-      "X-Requested-With": "fetch",
-      "X-Analytics-Duration-Ms": String(Math.round(durationMs)),
-      "X-Analytics-Report": reportId,
-      "X-Analytics-Selection": JSON.stringify(selection),
-      ...(previousScope ? { "X-Analytics-Previous-Scope": JSON.stringify(previousScope) } : {}),
-      "X-Analytics-Locale": currentLocale(),
-    },
-    body: blob,
-  });
-  if (!response.ok) throw await errorOf(response);
-  return response.json() as Promise<AnalyticsResult>;
-}
-
 async function errorOf(response: Response): Promise<ApiError> {
   let data: { error?: Record<string, unknown> } | null = null;
   try { data = await response.json(); } catch { data = null; }
@@ -84,27 +62,4 @@ export async function grantAnalytics(
   });
   if (!response.ok) throw await errorOf(response);
   return response.json() as Promise<{ count: number }>;
-}
-
-export interface SpokenFacts {
-  metric: string;
-  value: number | null;
-  previous?: number | null;
-  change_pct?: number | null;
-  format?: string;
-  currency?: string;
-  period?: string;
-  compare?: string;
-  locale?: string;
-}
-
-export async function speakAnalytics(facts: SpokenFacts): Promise<Blob> {
-  const response = await fetch("/api/analytics/speak", {
-    method: "POST", credentials: "same-origin", ...CACHE,
-    headers: { Accept: "audio/wav", "Accept-Language": currentLocale(),
-      "Content-Type": "application/json", "X-Requested-With": "fetch" },
-    body: JSON.stringify(facts),
-  });
-  if (!response.ok) throw await errorOf(response);
-  return response.blob();
 }

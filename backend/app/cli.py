@@ -49,8 +49,6 @@ def bootstrap(db: Session) -> str:
         raise ConfigError(str(exc)) from None
     sessions.purge_expired(db)
     audit.purge_older_than(db)
-    from app.voice.audit import purge as purge_voice_commands
-    purge_voice_commands(db, days=30)   # feature 069: transcripts are kept 30 days
     from app.analytics import audit as analytics_audit
     from app.analytics import settings as analytics_settings
     analytics_audit.purge(db, days=analytics_settings.config(db)["retention_days"])

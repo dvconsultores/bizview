@@ -12,7 +12,6 @@ import { PageHeader } from "../../components/PageHeader";
 import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
-import { VoiceAdminCard } from "../../components/voice/VoiceAdminCard";
 import { AnalyticsAdminCard } from "../../components/analytics/AnalyticsAdminCard";
 
 function Item({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
@@ -339,7 +338,6 @@ export function AI() {
       {/* Feature 052 (FR-006): the one feature that spends the provider, named where it is set up. */}
       <Alert tone="info">{t.ai.usedBy}</Alert>
       <InternalPrompt />
-      <VoiceAdminCard />
       <AnalyticsAdminCard />
       {body}
     </div>

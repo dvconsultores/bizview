@@ -21,12 +21,12 @@ import { AnalyticsAdminCard } from "../../src/components/analytics/AnalyticsAdmi
 import { AnalyticsProfileCard } from "../../src/components/analytics/AnalyticsProfileCard";
 import { t } from "../../src/i18n/es";
 
-const settings = { enabled: true, spoken_replies: true, monthly_questions: 300,
+const settings = { enabled: true, monthly_questions: 300,
   store_questions: true, retention_days: 30 };
-const admin = { settings, asr_configured: true, model_configured: true,
+const admin = { settings, model_configured: true,
   outcomes: [{ outcome: "answered", count: 2 }] };
 const status = { installed: true, granted: true, self_disabled: false, enabled: true,
-  reason: null, spoken_replies: true, questions: { used: 3, limit: 100, left: 97 },
+  reason: null, questions: { used: 3, limit: 100, left: 97 },
   limits: { max_seconds: 30, max_bytes: 1024, max_ranking: 10 } };
 
 let container: HTMLDivElement;
@@ -55,17 +55,6 @@ afterEach(async () => {
 });
 
 describe("analytics admin and profile controls", () => {
-  it("shows settings, review rows and saves the spoken toggle", async () => {
-    await act(async () => root?.render(<AnalyticsAdminCard />));
-    await act(async () => {});
-    expect(container.textContent).toContain(t.analytics.review.title);
-    expect(container.textContent).toContain("¿Total?");
-    const spoken = container.querySelector(
-      `button[aria-label="${t.analytics.admin.spoken}"]`) as HTMLButtonElement;
-    await act(async () => spoken.click());
-    expect(mocks.patch).toHaveBeenCalledWith("/api/admin/analytics", { spoken_replies: false });
-  });
-
   it("saves the retention window and the monthly installation limit", async () => {
     await act(async () => root?.render(<AnalyticsAdminCard />));
     await act(async () => {});

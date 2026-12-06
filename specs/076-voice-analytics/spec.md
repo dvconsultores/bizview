@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-05
 
-**Status**: Implemented — amended 2026-12-06 (dashboard capability map + voice bridge)
+**Status**: Text analytics implemented; voice/audio surface removed 2026-12-06
 
 **Input**: Product decision following Feature 069: create a separate, bounded voice analytics
 surface for dashboard readers who want answers to questions such as totals, averages, rankings,
@@ -175,6 +175,16 @@ remain unchanged.
   a clarification, a refusal and a provider/system error.
 - **FR-020**: The system MUST make spoken analytics replies opt-in and generate them only from the
   same validated answer shown to the reader.
+
+### Removal 2026-12-06 — audio surface
+
+The product owner removed the audio/voice surface after live testing: the map, backend voice
+package, `/api/voice` routes, recording UI, voice grants/settings and spoken replies are no longer
+part of the product. Text analytics questions and the names-only dashboard map remain. Existing
+voice tables and history are kept (no destructive migration).
+
+The amendment below describes the voice bridge as it existed before this removal and is retained
+for history.
 
 ### Amendment 2026-12-06 — Dashboard capability map and voice bridge
 

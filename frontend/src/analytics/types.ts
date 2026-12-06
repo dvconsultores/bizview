@@ -51,7 +51,6 @@ export interface AnalyticsStatus {
   self_disabled: boolean;
   enabled: boolean;
   reason: string | null;
-  spoken_replies: boolean;
   questions: { used: number; limit: number; left: number };
   limits: { max_seconds: number; max_bytes: number; max_ranking: number };
 }
