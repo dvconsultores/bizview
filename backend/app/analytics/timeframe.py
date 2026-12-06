@@ -29,6 +29,7 @@ _MONTH_YEAR = re.compile(
     + r")\s+(?:de\s+|del\s+|of\s+)?((?:19|20)\d{2})\b")
 _SHORT_YEAR = re.compile(r"\b(" + "|".join(SHORT) + r")\.?\s+((?:19|20)\d{2})\b")
 _ISO_MONTH = re.compile(r"\b((?:19|20)\d{2})-(\d{2})\b")
+_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
 _MONTH_ONLY = re.compile(
     r"\b(?:de|del|en|during|in)?\s*(" + "|".join(sorted(MONTHS, key=len, reverse=True)) + r")\b")
 
@@ -108,6 +109,11 @@ def explicit(question: str, today: date) -> Range | None:
         year = today.year - 1 if month > today.month else today.year
         start, end = _month_range(year, month)
         return Range(start, end, f"{year}-{month:02d}")
+
+    year_match = _YEAR.search(text)
+    if year_match:
+        year = int(year_match.group(1))
+        return Range(date(year, 1, 1), date(year, 12, 31), str(year))
 
     for pattern, name in _RELATIVE:
         if not pattern.search(text):

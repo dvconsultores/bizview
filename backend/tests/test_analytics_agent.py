@@ -34,6 +34,27 @@ def test_a_named_value_needs_a_filter_cue_when_it_is_one_word(monkeypatch):
     assert named is None
 
 
+def test_a_value_missing_from_the_current_period_is_found_in_the_report_history(monkeypatch):
+    from types import SimpleNamespace
+
+    scoped = SimpleNamespace(period="custom")
+    wide = SimpleNamespace(period="custom")
+
+    monkeypatch.setattr(engine, "selection", lambda ctx, pairs, today: (wide, {}))
+    monkeypatch.setattr(engine, "filter_options",
+                        lambda ctx, dim, sel, tz, limit=None, **kw: (
+                            ["OTRO"] if sel is scoped
+                            else ["ASTRAFORTe 500 ML", "OTRO"], False))
+    ctx = SimpleNamespace(definition={
+        "metrics": {"ventas": {"label": "Ventas netas"}},
+        "dimensions": {"producto": {"label": "Producto"}},
+        "periods": {"allowed": ["custom", "mtd"]},
+    })
+    named, choices = service._named_filter("dame o filtra astraforte", ctx, scoped, "UTC")
+    assert named == {"dimension": "producto", "value": "ASTRAFORTe 500 ML"}
+    assert choices == []
+
+
 def test_explicit_month_and_year_are_a_calendar_range():
     window = timeframe.explicit("ventas de febrero 2026", date(2026, 12, 6))
     assert window is not None

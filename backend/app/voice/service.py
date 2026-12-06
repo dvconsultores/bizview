@@ -166,24 +166,32 @@ def _options(db: Session, ctx, sel, dimension: str, spoken: str | None = None) -
     sheet's first page still be found by voice.
     """
     timezone = voice_settings.get_settings().timezone
-    for scope in (sel, _vocabulary_selection(ctx, sel)):
+    wide = _vocabulary_selection(ctx, sel)
+    scopes = [sel] if wide is sel else [sel, wide]
+    collected: list[str] = []
+    seen: set[str] = set()
+    for scope in scopes:
         if spoken:
             try:
                 values, _ = reports_api.engine.filter_options(ctx, dimension, scope, timezone,
                                                              q=spoken, limit=MAX_OPTIONS)
-                if values:
-                    return values
+                for value in values:
+                    if value not in seen:
+                        seen.add(value)
+                        collected.append(value)
             except Exception:
                 # Older engines/direct reports may not accept `q`; the full list below still works.
                 pass
         try:
             values, _ = reports_api.engine.filter_options(ctx, dimension, scope, timezone,
                                                          limit=MAX_OPTIONS)
-            if values:
-                return values
+            for value in values:
+                if value not in seen:
+                    seen.add(value)
+                    collected.append(value)
         except Exception:
             continue
-    return []
+    return collected
 
 
 def _match_one(spoken: str, db: Session, ctx, sel, dimensions: list[parser.DimensionName],

@@ -18,6 +18,12 @@ def test_short_month_iso_and_english_forms():
         assert result is not None and result.start == date(2026, 2, 1), text
 
 
+def test_a_bare_year_is_the_whole_calendar_year():
+    result = timeframe.explicit("dame el total de ventas 2026", TODAY)
+    assert result is not None
+    assert (result.start, result.end) == (date(2026, 1, 1), date(2026, 12, 31))
+
+
 def test_relative_periods_use_the_dashboard_clock():
     assert timeframe.explicit("el mes pasado", TODAY).start == date(2026, 11, 1)
     assert timeframe.explicit("este trimestre", TODAY).start == date(2026, 10, 1)

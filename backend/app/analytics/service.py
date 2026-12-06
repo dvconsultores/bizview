@@ -191,14 +191,17 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
         label = matcher.fold((spec or {}).get("label") or dimension_id)
         dimension_mentioned = bool(label and re.search(rf"\b{re.escape(label)}\b", folded))
         options: list[str] = []
-        for scope in (sel, wide):
+        seen: set[str] = set()
+        scopes = [sel] if wide is sel else [sel, wide]
+        for scope in scopes:
             try:
                 values, _ = engine.filter_options(ctx, dimension_id, scope, tz, limit=1000)
             except Exception:
                 continue
-            options = values
-            if values:
-                break
+            for value in values:
+                if value not in seen:
+                    seen.add(value)
+                    options.append(value)
         for value in options:
             folded_value = matcher.fold(value)
             parts = folded_value.split()
