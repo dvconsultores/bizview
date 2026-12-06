@@ -142,7 +142,7 @@ def _vocabulary_selection(ctx, sel):
     history and the requested month without unbounded scans.
     """
     definition = getattr(ctx, "definition", None) or {}
-    allowed = (definition.get("periods") or {}).get("allowed") or []
+    allowed = (definition.get("periods") or {}).get("allowed") or list(periods.PRESETS)
     if "custom" not in allowed:
         return sel
     today = _today()
@@ -350,27 +350,34 @@ def _find_dashboard(names: list[parser.DashboardName], items: list[dict], wanted
     return None
 
 
-def _filter_names_a_metric(parsed, definition: dict | None) -> bool:
-    """Whether a soft "dame …" filter is really a question about a metric.
+_ACTION_WORDS = {"table", "maximize", "close", "next", "previous", "open",
+                 "unfilter", "clear"}
 
-    The command grammar treats every "dame" as a filter value, so "dame las ventas de Jesús"
-    arrives as `filter: __value__ = "ventas de jesus"`. If that value contains a metric name it
-    is an analytics question and must be answered, not looked up as a dimension value.
+
+def _names_a_metric(parsed, transcript: str, definition: dict | None) -> bool:
+    """Whether a command-shaped transcript is really a question about a metric.
+
+    The command grammar treats "dame las ventas de Jesús 2026" as a period change, because it
+    sees the year and no filter verb. The transcript still names the metric, so it must be
+    answered by the report engine instead of silently changing the dashboard period.
     """
-    if parsed is None or parsed.action != "filter" or not definition:
+    if parsed is None or not definition:
+        return False
+    if parsed.action in _ACTION_WORDS:
         return False
     metric_words: set[str] = set()
     for spec in (definition.get("metrics") or {}).values():
         spec = spec or {}
         for text in (spec.get("label"), spec.get("label_en")):
             metric_words.update(matcher.fold(text or "").split())
-    for item in parsed.filters:
-        if item.get("dimension") not in (None, "__value__"):
-            continue
-        for value in item.get("values") or []:
-            if any(word in metric_words for word in matcher.fold(value).split()):
-                return True
-    return False
+    return any(word in metric_words for word in matcher.fold(transcript).split())
+
+
+def _should_answer_analytics(parsed, transcript: str, hint, definition: dict | None) -> bool:
+    if hint is None:
+        return False
+    return (parsed is None or parsed.reason == "analytics_question"
+            or _names_a_metric(parsed, transcript, definition))
 
 
 def _analytics_hint(transcript: str, definition: dict | None):
@@ -502,9 +509,8 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
     # Only a transcript without a dashboard action, or one the parser explicitly marked as an
     # analytics question, may be answered from the report. Otherwise "dame la tabla de productos"
     # would be hijacked by the analytics filter branch merely because it starts with "dame".
-    analytics_question = hint is not None and (
-        parsed is None or parsed.reason == "analytics_question"
-        or _filter_names_a_metric(parsed, ctx.definition if ctx is not None else None))
+    analytics_question = _should_answer_analytics(
+        parsed, transcript, hint, ctx.definition if ctx is not None else None)
     if parsed is not None and parsed.action == "refused":
         if parsed.reason == "analytics_question" and hint is not None:
             analytics_question = True
@@ -528,7 +534,7 @@ def command(db: Session, user: AppUser, *, data: bytes, declared_ms: int | None,
             analytics = analytics_service.ask(
                 db, user, question=transcript, report_id=report_id or "",
                 selection=selection, previous_scope=context.get("analytics_scope"),
-                locale=locale, ip=ip)
+                locale=locale, ip=ip, for_voice=True)
         except analytics_service.AnalyticsDenied as exc:
             # The audio endpoint already passed voice entitlement. Analytics must not
             # independently reject an otherwise valid voice question because its text

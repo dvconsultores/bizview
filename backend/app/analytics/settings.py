@@ -132,16 +132,24 @@ def live_count(db: Session) -> int:
                                 AnalyticsAttempt.occurred_at >= since)) or 0)
 
 
-def reason(db: Session, user: AppUser) -> str | None:
+def reason(db: Session, user: AppUser, *, for_voice: bool = False) -> str | None:
+    """Why this user cannot ask, or None.
+
+    The text analytics surface has its own installation switch and per-user grant. A voice
+    question is already authorized by the voice grant and the audio pipeline, so it must not be
+    rejected by the separate text-analytics switches; otherwise a working microphone answers
+    every dashboard question with "analytics are disabled".
+    """
     cfg = config(db)
-    if not cfg["enabled"]:
-        return "disabled"
+    if not for_voice:
+        if not cfg["enabled"]:
+            return "disabled"
+        if not user.analytics_enabled:
+            return "no_grant"
+        if user.analytics_self_disabled:
+            return "self_disabled"
     if not user.is_active:
         return "inactive"
-    if not user.analytics_enabled:
-        return "no_grant"
-    if user.analytics_self_disabled:
-        return "self_disabled"
     # Text analytics and voice analytics share the same entitlement. ASR availability is
     # checked by the voice command pipeline before transcription; it must not disable a
     # dashboard question merely because the audio provider is unavailable.

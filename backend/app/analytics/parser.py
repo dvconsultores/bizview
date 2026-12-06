@@ -113,15 +113,18 @@ def parse_question(text: str, definition: dict) -> ParseResult:
         dimensions.append((did, (spec.get("label") or did, spec.get("label_en") or did)))
     if kind is None:
         # A request that names a metric without a computation word ("dime las ventas de…") is a
-        # total of that metric. The service still resolves the entity and the period.
-        if _FILTER_REQUEST.search(folded):
-            return ParseResult(reason="filter_request")
+        # total of that metric. The service still resolves the entity and the period. This check
+        # comes before the filter-request branch on purpose: "dame las ventas" names a metric,
+        # while "filtra por Jesús" names only a value.
         metric, metric_choices = _best(tokens, metrics, "metric", {"kind": "total"})
-        if metric is None or not _REQUEST.search(folded):
+        if metric is not None and _REQUEST.search(folded):
+            if metric_choices:
+                return ParseResult(choices=metric_choices, reason="ambiguous_metric")
+            kind = "total"
+        elif _FILTER_REQUEST.search(folded):
+            return ParseResult(reason="filter_request")
+        else:
             return ParseResult(reason="unsupported")
-        if metric_choices:
-            return ParseResult(choices=metric_choices, reason="ambiguous_metric")
-        kind = "total"
     metric, metric_choices = _best(tokens, metrics, "metric", {"kind": kind})
     if metric_choices:
         return ParseResult(choices=metric_choices, reason="ambiguous_metric")

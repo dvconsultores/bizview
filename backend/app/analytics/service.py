@@ -176,7 +176,8 @@ def _named_filter(question: str, ctx, sel, tz: str) -> tuple[dict | None, list[d
                   if len(word) >= 3 and word not in vocabulary and not word.isdigit()]
     if not candidates:
         return None, []
-    allowed = ((ctx.definition.get("periods") or {}).get("allowed") or [])
+    allowed = ((ctx.definition.get("periods") or {}).get("allowed")
+               or list(periods.PRESETS))
     wide = sel
     if "custom" in allowed:
         today = _today()
@@ -287,9 +288,9 @@ def _query_from_text(question: str, definition: dict, *, locale: str):
 def ask(db: Session, user: AppUser, *, question: str, report_id: str,
         selection: schema.AnalyticsSelection, previous_scope: dict | None = None,
         previous_query: dict | None = None, choice_id: str | None = None,
-        locale: str = "es", ip: str | None = None) -> dict:
+        locale: str = "es", ip: str | None = None, for_voice: bool = False) -> dict:
     started = time.monotonic()
-    why = settings.reason(db, user)
+    why = settings.reason(db, user, for_voice=for_voice)
     if why is not None:
         _deny(db, user, why, status_code=429 if why == "rate_limited" else 403, ip=ip,
               retry_after=limits.COOLDOWN_SECONDS if why == "rate_limited" else None)
