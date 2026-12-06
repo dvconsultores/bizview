@@ -37,7 +37,7 @@ def test_index_loads_with_valid_ids_sections_and_related(loaded):
     # 060 added `la-fuente-no-admite-mas-conexiones`; 061 added `otros-tipos-de-fuente`;
     # 063 added `filtrar-haciendo-clic`; 064 added `ver-datos-grafico`; 065 added
     # `insertar-un-widget`; 066 added `logo-de-la-empresa`; 069 added `comandos-de-voz`.
-    assert len(ids) == len(set(ids)) == 74
+    assert len(ids) == len(set(ids)) == 75
     sections = {section.id for section in loaded.sections}
     for topic in loaded.topics:
         assert guide.TOPIC_ID.match(topic.id), topic.id

@@ -632,6 +632,29 @@ def voice_test_usage(body: dict, db: Session = DB):
     return {"ok": True, "minutes": float(row.minutes), "commands": row.commands}
 
 
+@router.post("/api/test/analytics/enable")
+def analytics_test_enable(body: dict, db: Session = DB):
+    """Enable analytics for one account: e2e setup, never in images."""
+    from app.models import AnalyticsSettings, AppUser
+
+    email = body.get("email")
+    user = db.scalar(select(AppUser).where(AppUser.email == email)) if email else None
+    if user is None:
+        raise HTTPException(404, "user not found")
+    row = db.get(AnalyticsSettings, 1)
+    if row is None:
+        row = AnalyticsSettings(id=1)
+        db.add(row)
+    row.enabled = True
+    row.spoken_replies = bool(body.get("spoken", False))
+    row.store_questions = True
+    row.monthly_questions = 300
+    user.analytics_enabled = True
+    user.analytics_self_disabled = False
+    db.commit()
+    return {"ok": True, "user": user.email}
+
+
 @router.post("/api/test/voice/disable")
 def voice_test_disable(body: dict, db: Session = DB):
     """Turn voice off (installation or one account) for the absence tests."""

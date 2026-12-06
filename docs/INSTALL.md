@@ -550,6 +550,20 @@ include Spanish, although the real sample speaks it; spoken replies therefore sp
 and, if a provider ever refuses the sentence, the command still applies and only the audio is
 skipped.
 
+### Analytics questions (optional)
+
+Analytics is a second, separate surface: it answers questions about totals, averages, rankings,
+comparisons, trends or a summary of the report on screen. It never changes the dashboard. It is off
+by default and has its own installation switch, per-user grant, monthly question cap (default 300
+for the installation, 100 per user), 10 questions per 5 minutes with a 2-minute cool-down, and a
+30-second/1 MiB audio ceiling.
+
+It needs the speech provider above and an AI provider for the question interpreter. The interpreter
+receives only the question and the names of metrics, dimensions, periods and comparisons; figures,
+rows, dimension values, identities and credentials never leave the installation. Answers are built
+from the same report engine and the same access check as the dashboard. Questions are retained for
+30 days when storage is on (the default) and can be purged by the super user.
+
 ### Projects (Proyectos)
 
 A **BI project** is a folder `projects/<slug>/` on the backend volume (`PROJECTS_DIR`, default

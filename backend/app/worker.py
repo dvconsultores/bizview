@@ -22,6 +22,8 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select, text, update
 
+from app.analytics import audit as analytics_audit
+from app.analytics import settings as analytics_settings
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.engine import direct, rollup, runner, schedule, snapshot, transform
@@ -226,6 +228,8 @@ class Worker:
                 with get_sessionmaker().begin() as db:
                     direct.prune_log(db)
                     voice_audit.purge(db, days=30)   # feature 069: transcripts last 30 days
+                    analytics_audit.purge(
+                        db, days=analytics_settings.config(db)["retention_days"])
             except Exception:
                 log.exception("housekeeping pruning failed")
             self.last_housekeeping = now

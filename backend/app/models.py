@@ -93,6 +93,9 @@ AUDIT_KINDS = (
     # 069 — voice commands: the card, the grants and every attempt
     "voice_settings_updated", "voice_access_changed", "voice_command",
     "voice_transcripts_purged",
+    # 076 — analytics questions: separate settings, grants and attempts
+    "analytics_settings_updated", "analytics_access_changed", "analytics_question",
+    "analytics_questions_purged",
 )
 #: Audit kinds a database may already contain that the product no longer emits (feature 045
 #: removed the in-app authoring agent). They exist so historical rows stay readable and so the
@@ -143,6 +146,9 @@ LOCALES = ("es", "en")
 VOICE_LANGUAGES = ("es", "en", "auto")
 VOICE_ENGINES = ("parser", "model", "none")
 VOICE_OUTCOMES = ("applied", "ambiguous", "refused", "error")
+#: Feature 076: analytics questions are a separate surface with their own closed outcomes/engines.
+ANALYTICS_ENGINES = ("parser", "model", "none")
+ANALYTICS_OUTCOMES = ("answered", "clarification", "refused", "error")
 TELEGRAM_PURPOSES = ("sign_in", "link")
 TELEGRAM_STATUSES = ("pending", "started", "approved", "refused", "expired", "consumed")
 EMAIL_SEND_STATUSES = ("queued", "sending", "sent", "partial", "failed")
@@ -212,6 +218,8 @@ class AppUser(Base):
                         name="voice_minutes_limit"),
         CheckConstraint("voice_commands_limit BETWEEN 1 AND 100000",
                         name="voice_commands_limit"),
+        CheckConstraint("analytics_questions_limit BETWEEN 1 AND 100000",
+                        name="analytics_questions_limit"),
         Index("uq_app_user_single_superuser", text("(true)"), unique=True,
               postgresql_where=text("is_superuser")),
         Index("ix_app_user_role_active", "role", "is_active"),
@@ -254,6 +262,10 @@ class AppUser(Base):
     voice_self_disabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     voice_minutes_limit: Mapped[int] = mapped_column(Integer, server_default=text("30"))
     voice_commands_limit: Mapped[int] = mapped_column(Integer, server_default=text("300"))
+    # Feature 076: analytics is a separate grant and limit; it does not reuse the voice columns.
+    analytics_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    analytics_self_disabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    analytics_questions_limit: Mapped[int] = mapped_column(Integer, server_default=text("100"))
 
 
 class UserSession(Base):
@@ -1551,3 +1563,77 @@ class VoiceCommand(Base):
     choices: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     error: Mapped[str | None] = mapped_column(Text)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AnalyticsSettings(Base):
+    """The installation's analytics-question configuration (feature 076). One row; absent = off."""
+
+    __tablename__ = "analytics_settings"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton"),
+        CheckConstraint("monthly_questions BETWEEN 1 AND 100000", name="monthly_questions"),
+        CheckConstraint("retention_days BETWEEN 1 AND 365", name="retention_days"),
+    )
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    spoken_replies: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    monthly_questions: Mapped[int] = mapped_column(Integer, server_default=text("300"))
+    store_questions: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    retention_days: Mapped[int] = mapped_column(Integer, server_default=text("30"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    updated_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+
+
+class AnalyticsUsage(Base):
+    """One user's analytics use in one installation month (feature 076)."""
+
+    __tablename__ = "analytics_usage"
+    __table_args__ = (
+        CheckConstraint("questions >= 0", name="questions"),
+        CheckConstraint("prompt_tokens >= 0", name="prompt_tokens"),
+        CheckConstraint("completion_tokens >= 0", name="completion_tokens"),
+        Index("ix_analytics_usage_month", "month_start"),
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True)
+    month_start: Mapped[date] = mapped_column(Date, primary_key=True)
+    questions: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    prompt_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    completion_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    cooldown_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class AnalyticsAttempt(Base):
+    """One analytics question attempt (feature 076): audit, rate limit and retention store."""
+
+    __tablename__ = "analytics_attempt"
+    __table_args__ = (
+        CheckConstraint(_in("engine", ANALYTICS_ENGINES), name="analytics_engine"),
+        CheckConstraint(_in("outcome", ANALYTICS_OUTCOMES), name="analytics_outcome"),
+        CheckConstraint("duration_ms >= 0", name="analytics_duration"),
+        Index("ix_analytics_attempt_user", "user_id", "occurred_at"),
+        Index("ix_analytics_attempt_occurred", "occurred_at"),
+        Index("ix_analytics_attempt_report", "report_id", "occurred_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("app_user.id", ondelete="CASCADE"))
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    report_id: Mapped[str | None] = mapped_column(Text)
+    question: Mapped[str | None] = mapped_column(Text)
+    scope: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    query: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    answer: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    outcome: Mapped[str] = mapped_column(Text, server_default=text("'error'"))
+    engine: Mapped[str] = mapped_column(Text, server_default=text("'none'"))
+    duration_ms: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(Text)
+    choices: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))

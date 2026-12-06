@@ -571,6 +571,21 @@ incluye el español, aunque la muestra real lo pronuncia; por eso las respuestas
 las cifras en palabras y, si el proveedor rechazara la frase, el comando se aplica igual y solo se
 omite el audio.
 
+### Preguntas analíticas (opcional)
+
+Las preguntas analíticas son una segunda superficie separada: responden por totales, promedios,
+rankings, comparaciones, tendencias o un resumen del reporte en pantalla. Nunca cambian el tablero.
+Están apagadas por defecto y tienen su propio interruptor de instalación, permiso por usuario, tope
+mensual de preguntas (300 por instalación y 100 por usuario por defecto), 10 preguntas cada 5
+minutos con 2 minutos de espera y un límite de audio de 30 segundos/1 MiB.
+
+Necesitan el proveedor de voz de arriba y un proveedor de IA para interpretar la pregunta. El
+intérprete recibe solo la pregunta y los nombres de métricas, dimensiones, períodos y
+comparaciones; las cifras, filas, valores de dimensiones, identidades y credenciales nunca salen de
+la instalación. Las respuestas se construyen con el mismo motor y el mismo control de acceso que el
+tablero. Las preguntas se conservan 30 días cuando el guardado está activo (por defecto) y el
+superusuario puede borrarlas.
+
 ### Proyectos (la sección Proyectos)
 
 Un **proyecto BI** es una carpeta `projects/<slug>/` en el volumen del backend (`PROJECTS_DIR`, por

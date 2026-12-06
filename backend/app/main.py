@@ -104,13 +104,17 @@ def create_app() -> FastAPI:
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    from app.api import google_admin
+    from app.api import analytics, google_admin
 
     for module in (health, auth, me, dashboards, admin, ai, sources, security, workspace,
                    reports, tokens, telegram, projects, shared, sharing, guide, oauth,
-                   appearance, themes, branding, google_admin, mail_lists, widgets, voice):
+                   appearance, themes, branding, google_admin, mail_lists, widgets, voice,
+                   analytics):
         app.include_router(module.router)
     app.include_router(voice.admin_router)
+    app.include_router(analytics.admin_router)
+    app.include_router(analytics.users_router)
+    app.include_router(analytics.me_router)
     if os.environ.get("BIZVIEW_TEST_HOOKS") == "1":   # e2e only (feature 007); never in images
         from app.api import testhooks
         app.include_router(testhooks.router)

@@ -14,6 +14,7 @@ import { RoleBadge } from "../components/UserBadges";
 import { useT } from "../i18n";
 import { Switch } from "../components/Switch";
 import { fetchVoiceStatus, setMyVoice } from "../api/voice";
+import { AnalyticsProfileCard } from "../components/analytics/AnalyticsProfileCard";
 import type { VoiceStatus } from "../voice/types";
 import { initials } from "../lib/format";
 
@@ -133,6 +134,7 @@ export function Profile() {
       <TwoFactorCard />
 
       <VoiceProfileCard />
+      <AnalyticsProfileCard />
 
       <TelegramCard />
 

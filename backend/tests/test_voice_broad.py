@@ -1,4 +1,5 @@
 """Broad natural-language voice commands and the hard safety boundary (feature 069)."""
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -106,6 +107,84 @@ def test_mixed_allowed_and_forbidden_requests_are_refused_atomically(phrase: str
 def test_arbitrary_speech_has_no_control_anchor():
     for phrase in ["hola", "gracias", "una receta de pasta", "cuál es la capital de Francia"]:
         assert not parser.is_control_utterance(phrase, parse_context())
+
+
+@pytest.mark.parametrize("phrase", [
+    "dame las ventas totales del año",
+    "give me total sales for the year",
+    "¿Quién es el mejor vendedor?",
+    "who is the best seller?",
+    "¿qué vendedor vendió más?",
+    "what seller sold the most?",
+    "dame el promedio de ventas",
+    "give me the average sales",
+    "muéstrame el ranking de vendedores",
+    "dame la tendencia del trimestre",
+    "dame el pronóstico de ventas",
+    "give me a summary of the period",
+    "dame una recomendación",
+    "dime la causa de la caída",
+])
+def test_analytics_questions_are_refused_without_a_model_anchor(phrase: str):
+    parsed = parser.parse(phrase, parse_context())
+    assert parsed is not None and parsed.action == "refused", phrase
+    assert not parser.is_control_utterance(phrase, parse_context()), phrase
+
+
+def test_soft_filters_naming_a_dimension_survive_the_analytics_guard():
+    for phrase, expected in [
+        ("dame el vendedor Jesús Castellano",
+         [{"dimension": "vendedor", "values": ["jesus castellano"]}]),
+        ("pon marca Reveex", [{"dimension": "marca", "values": ["reveex"]}]),
+        ("muestra únicamente el cliente Biológicos Forte",
+         [{"dimension": "cliente", "values": ["biologicos forte"]}]),
+        ("filtra por vendedor Juan", [{"dimension": "vendedor", "values": ["juan"]}]),
+        ("dame el cliente Total", [{"dimension": "cliente", "values": ["total"]}]),
+    ]:
+        parsed = parser.parse(phrase, parse_context())
+        assert parsed is not None and parsed.action == "filter", phrase
+        assert parsed.filters == expected, phrase
+
+
+def test_an_explicit_filter_keeps_a_value_named_like_an_analytics_term():
+    parsed = parser.parse("filtra por producto Total", parse_context())
+    assert parsed is not None and parsed.action == "filter"
+    assert parsed.filters == [{"dimension": "producto", "values": ["total"]}]
+
+
+def test_dashboard_open_survives_the_analytics_guard():
+    parsed = parser.parse("muéstrame ventas por marca", parse_context(report_id="margen"))
+    assert parsed is not None
+    assert parsed.to_document() == {"action": "open", "dashboard": "ventas-marca"}
+
+    same = parser.parse("muéstrame ventas por marca", parse_context(report_id="ventas-marca"))
+    assert same is not None and same.action == "refused" and same.reason == "already_open"
+
+
+def test_component_titles_with_analytics_words_keep_component_actions():
+    ctx = replace(parse_context(), components=(
+        parser.ComponentName("c3", "Totales por región", "Totals by region"),
+        parser.ComponentName("c4", "Ranking de vendedores", "Seller ranking"),
+    ))
+    assert _doc("muéstrame la tabla de totales por región", ctx) == {
+        "action": "table", "component": "c3"}
+    assert _doc("amplía ranking de vendedores", ctx) == {
+        "action": "maximize", "component": "c4"}
+    assert _doc("cierra totales por región", ctx) == {"action": "close"}
+
+
+def test_dashboard_title_with_analytics_words_still_opens():
+    ctx = replace(parse_context(), dashboards=(
+        parser.DashboardName("totales", "Totales por región", "totales"),))
+    assert _doc("abre totales por región", ctx) == {
+        "action": "open", "dashboard": "totales"}
+
+
+def test_a_mixed_filter_and_analytics_request_is_refused_atomically():
+    phrase = "filtra por vendedor Juan y dame el total de ventas"
+    parsed = parser.parse(phrase, parse_context())
+    assert parsed is not None and parsed.action == "refused"
+    assert not parser.is_control_utterance(phrase, parse_context())
 
 
 def test_a_valid_dimension_or_period_is_an_anchor():

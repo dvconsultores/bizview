@@ -13,6 +13,7 @@ import { Spinner } from "../../components/Spinner";
 import { useT } from "../../i18n";
 import { formatDateTime } from "../../lib/format";
 import { VoiceAdminCard } from "../../components/voice/VoiceAdminCard";
+import { AnalyticsAdminCard } from "../../components/analytics/AnalyticsAdminCard";
 
 function Item({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
@@ -339,6 +340,7 @@ export function AI() {
       <Alert tone="info">{t.ai.usedBy}</Alert>
       <InternalPrompt />
       <VoiceAdminCard />
+      <AnalyticsAdminCard />
       {body}
     </div>
   );

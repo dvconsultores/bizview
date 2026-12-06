@@ -67,11 +67,19 @@ export interface UserVoice {
   usage?: { minutes: number; commands: number; cooldown_until: string | null };
 }
 
+export interface UserAnalytics {
+  enabled: boolean;
+  self_disabled: boolean;
+  questions_limit: number;
+  usage?: { questions: number; prompt_tokens: number; completion_tokens: number };
+}
+
 export interface UserDetail {
   user: User;
   dashboards: UserDashboard[];
   telegram_linked?: boolean;
   voice?: UserVoice;
+  analytics?: UserAnalytics;
 }
 
 export interface Page<T> {

@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "../../api/client";
 import { voiceAdmin } from "../../api/voice";
-import type { Role, User, UserDashboard, UserDetail as Detail, UserVoice } from "../../api/types";
+import type { Role, User, UserAnalytics, UserDashboard, UserDetail as Detail, UserVoice } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Alert } from "../../components/Alert";
 import { Breadcrumbs } from "../../components/Breadcrumbs";
@@ -214,6 +214,69 @@ function VoiceAccessForm({ userId, voice, canManage, onSaved }: {
       ) : (
         <p className="text-sm text-ink-muted">{t.voice.users.superuserOnly}</p>
       )}
+      <Button onClick={save} loading={saving} disabled={!canManage || !changed}>
+        {t.common.save}
+      </Button>
+    </div>
+  );
+}
+
+/** Feature 076: the analytics grant is separate from voice commands. */
+function AnalyticsAccessForm({ userId, analytics, canManage, onSaved }: {
+  userId: number;
+  analytics: UserAnalytics;
+  canManage: boolean;
+  onSaved: (analytics: UserAnalytics) => void;
+}) {
+  const t = useT();
+  const toast = useToast();
+  const [enabled, setEnabled] = useState(analytics.enabled);
+  const [limit, setLimit] = useState(String(analytics.questions_limit));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setEnabled(analytics.enabled);
+    setLimit(String(analytics.questions_limit));
+  }, [analytics]);
+  const changed = enabled !== analytics.enabled || Number(limit) !== analytics.questions_limit;
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await api.patch<{ user: { analytics_enabled: boolean;
+        analytics_questions_limit: number } }>(`/api/admin/users/${userId}/analytics`, {
+        enabled, questions_limit: Number(limit),
+      });
+      onSaved({ ...analytics, enabled: res.user.analytics_enabled,
+        questions_limit: res.user.analytics_questions_limit });
+      toast(t.analytics.admin.saved);
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="space-y-4">
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="font-medium text-ink">{t.analytics.admin.enabled}</p>
+          <p className="text-sm text-ink-muted">{t.analytics.admin.hint}</p>
+          {analytics.self_disabled ? (
+            <p className="mt-1 text-sm text-warning-deep">{t.analytics.profile.hint}</p>
+          ) : null}
+        </div>
+        <Switch checked={enabled} label={t.analytics.admin.enabled} disabled={!canManage}
+                onChange={setEnabled} />
+      </div>
+      <Input label={t.analytics.admin.monthly} type="number" min={1} max={100000}
+             value={limit} disabled={!canManage} onChange={(e) => setLimit(e.target.value)} />
+      {analytics.usage ? (
+        <p className="text-sm text-ink-muted">
+          {t.analytics.profile.usage(analytics.usage.questions, analytics.questions_limit)}
+        </p>
+      ) : null}
       <Button onClick={save} loading={saving} disabled={!canManage || !changed}>
         {t.common.save}
       </Button>
@@ -503,6 +566,17 @@ export function UserDetail() {
             voice={data.voice}
             canManage={canManage}
             onSaved={(voice) => setData((d) => (d ? { ...d, voice } : d))}
+          />
+        </Section>
+      ) : null}
+
+      {data.analytics ? (
+        <Section title={t.analytics.admin.title}>
+          <AnalyticsAccessForm
+            userId={u.id}
+            analytics={data.analytics}
+            canManage={canManage}
+            onSaved={(analytics) => setData((d) => (d ? { ...d, analytics } : d))}
           />
         </Section>
       ) : null}

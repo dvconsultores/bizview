@@ -121,7 +121,28 @@ FORBIDDEN = re.compile(
 
 QUESTION_START = re.compile(
     r"^(que|qué|cual|cuál|como|cómo|cuanto|cuánto|cuantos|cuántos|por que|por qué|"
-    r"what|which|how|why|tell me|dime|cuentame|cuéntame|explicame|explícame)\b")
+    r"quien|quién|quienes|quiénes|who|what|which|how|why|tell me|dime|cuentame|cuéntame|"
+    r"explicame|explícame)\b")
+
+#: Analytics requests name a computation or an insight, not a dashboard control. The pattern is
+#: deliberately broad but the guard below protects named filters: a soft request that names a
+#: dimension («dame el cliente Total») and an explicit filter («filtra por producto Total») still
+#: keep their value for local matching. Only an analytics clause without a named dimension is
+#: refused, so Feature 069 never turns a data question into a filter.
+_ANALYTICS_PHRASES = re.compile(
+    r"\b(?:"
+    r"total|totales|ventas totales|total de ventas|monto total|total de ingresos|total general|"
+    r"total sales|total revenue|total amount|"
+    r"promedio|average|mean|"
+    r"ranking|rankings|clasificacion|clasificaciones|"
+    r"mejor vendedor|mejores vendedores|peor vendedor|peores vendedores|"
+    r"best seller|best sellers|worst seller|worst sellers|top seller|top sellers|"
+    r"bottom seller|bottom sellers|top vendedor|top vendedores|bottom vendedor|"
+    r"top|growth|crecimiento|tendencia|trend|"
+    r"pronostico|proyeccion|proyecciones|forecast|forecasts|"
+    r"recomendacion|recomendaciones|recommendation|recommendations|recomienda|recommend|"
+    r"causa|causas|cause|causes|resumen|summary|summaries"
+    r")\b")
 
 NEXT = re.compile(r"\b(siguiente|next)\b")
 PREVIOUS = re.compile(r"\b(anterior|previa|previo|previous|prev)\b")
@@ -576,6 +597,32 @@ def _current_is(dashboard: DashboardName | None, ctx: ParseContext) -> bool:
     return dashboard.report_id == ctx.report_id or dashboard.code == ctx.report_id
 
 
+def _is_analytics_question(folded: str, ctx: ParseContext) -> bool:
+    """Whether any clause asks for a computation/insight instead of a dashboard control.
+
+    Explicit filters win: «filtra por producto Total» and «dame el vendedor Jesús» are filters.
+    Only an analytics clause with no named dimension is refused. A mixed filter + analytics
+    command is refused as a whole, because Feature 069 never applies half a command.
+    """
+    if not _ANALYTICS_PHRASES.search(folded):
+        return False
+    for clause in re.split(r"\s+(?:y|and|e)\s+", folded):
+        if not _ANALYTICS_PHRASES.search(clause):
+            continue
+        if ((TABLE.search(clause) or MAXIMIZE.search(clause) or CLOSE.search(clause))
+                and _component_phrase(clause, ctx) is not None):
+            continue
+        match = FILTER.search(clause) or SOFT_FILTER.search(clause)
+        if match:
+            dimension, _ = _dimension_phrase(clause[match.end():], ctx)
+            if dimension:
+                continue
+        if OPEN.search(clause) and _dashboard_phrase(clause, ctx) is not None:
+            continue
+        return True
+    return False
+
+
 def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
     """Parse one transcript. `None` = not understood (the caller may try the model)."""
     if not text or not text.strip():
@@ -586,6 +633,8 @@ def parse(text: str, ctx: ParseContext) -> ParsedIntent | None:
 
     if FORBIDDEN.search(folded) or QUESTION_START.match(folded):
         return ParsedIntent(action="refused", reason="forbidden")
+    if _is_analytics_question(folded, ctx):
+        return ParsedIntent(action="refused", reason="analytics_question")
 
     # The comparison phrase is removed before the period is read, so "comparado con el mes pasado"
     # is a comparison and not the period.
@@ -662,6 +711,8 @@ def is_control_utterance(text: str, ctx: ParseContext) -> bool:
     """
     folded = normalize.normalize(text)
     if not folded or FORBIDDEN.search(folded):
+        return False
+    if QUESTION_START.match(folded) or _is_analytics_question(folded, ctx):
         return False
     controls = (CLEAR, UNFILTER, FILTER, SOFT_FILTER, TABLE, MAXIMIZE, CLOSE, NEXT, PREVIOUS,
                 OPEN, COMPARE_LEAD, NO_COMPARE)

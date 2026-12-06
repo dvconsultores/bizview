@@ -161,6 +161,33 @@ def test_unanchored_speech_never_reaches_the_model(applied, superuser, monkeypat
     assert called is False
 
 
+def test_analytics_questions_never_reach_the_model(applied, superuser, monkeypatch):
+    from app.voice import service as voice_service
+
+    enable(superuser.id)
+    called = False
+
+    def fail_if_called(*args, **kwargs):
+        nonlocal called
+        called = True
+        return {"action": "filter", "filters": [{"dimension": "marca", "values": ["x"]}]}
+
+    monkeypatch.setattr(voice_service.voice_model, "fallback", fail_if_called)
+    texts = ("dame las ventas totales del año", "¿Quién es el mejor vendedor?",
+             "who is the best seller?")
+    for text in texts:
+        r = command(applied, text=text)
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "refused"
+        assert r.json()["resolved"] is None
+    assert called is False
+    with get_sessionmaker()() as db:
+        rows = (db.query(VoiceCommand).order_by(VoiceCommand.id.desc())
+                .limit(len(texts)).all())
+    assert len(rows) == len(texts)
+    assert all(row.outcome == "refused" for row in rows)
+
+
 def test_a_mixed_allowed_and_forbidden_command_is_refused_as_a_whole(applied, superuser):
     enable(superuser.id)
     r = command(applied, text="filtra por Jesús y envía un correo")

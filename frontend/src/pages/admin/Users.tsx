@@ -1,5 +1,5 @@
 import { BackLink } from "../../components/BackLink";
-import { ChevronRight, Headphones, Plus, Search, UserPlus, Users as UsersIcon } from "lucide-react";
+import { BarChart3, ChevronRight, Headphones, Plus, Search, UserPlus, Users as UsersIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError, qs } from "../../api/client";
@@ -16,6 +16,7 @@ import { RoleBadge, StatusBadges } from "../../components/UserBadges";
 import { useT } from "../../i18n";
 import { useAuth } from "../../auth/AuthContext";
 import { voiceAdmin } from "../../api/voice";
+import { grantAnalytics } from "../../api/analytics";
 import { useToast } from "../../components/Toast";
 import { formatDateTime, initials } from "../../lib/format";
 
@@ -108,6 +109,54 @@ function VoiceBulkCard() {
   );
 }
 
+/** Feature 076: analytics is granted separately from voice commands. */
+function AnalyticsBulkCard() {
+  const t = useT();
+  const toast = useToast();
+  const [role, setRole] = useState<"user" | "admin">("user");
+  const [saving, setSaving] = useState(false);
+  const run = async (enabled: boolean) => {
+    setSaving(true);
+    try {
+      const result = await grantAnalytics(role, enabled);
+      toast(t.analytics.admin.bulkDone(result.count, enabled));
+    } catch {
+      toast(t.common.unexpected, "warning");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Card className="mb-5 p-4 sm:p-5">
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+          <BarChart3 className="h-5 w-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-medium text-ink">{t.analytics.admin.bulkTitle}</p>
+          <p className="text-sm text-ink-muted">{t.analytics.admin.bulkHint}</p>
+        </div>
+      </div>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="mb-1 block font-medium text-ink-2">{t.voice.users.bulkRole}</span>
+          <select value={role} onChange={(event) => setRole(event.target.value as "user" | "admin")}
+            className="min-h-tap rounded-xl border border-transparent bg-field px-3 text-base text-ink focus:ring-2 focus:ring-field-focus">
+            <option value="user">{t.roles.user}</option>
+            <option value="admin">{t.roles.admin}</option>
+          </select>
+        </label>
+        <Button variant="secondary" loading={saving} onClick={() => void run(true)}>
+          {t.analytics.admin.bulkOn}
+        </Button>
+        <Button variant="ghost" loading={saving} onClick={() => void run(false)}>
+          {t.analytics.admin.bulkOff}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
 export function Users() {
   const t = useT();
   const { user: me } = useAuth();
@@ -176,7 +225,12 @@ export function Users() {
         }
       />
 
-      {me?.is_superuser ? <VoiceBulkCard /> : null}
+      {me?.is_superuser ? (
+        <>
+          <VoiceBulkCard />
+          <AnalyticsBulkCard />
+        </>
+      ) : null}
 
       <Link
         to="/admin/usuarios/nuevo"

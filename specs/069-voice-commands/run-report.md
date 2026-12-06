@@ -59,3 +59,36 @@ by the run; the voice suites above are the feature's contract).
   captured provider; the prompt is asserted to contain no warehouse value.
 - Migration `0063_voice_commands` was applied by the test fixture (the full migration chain ran);
   the audit CHECK is rebuilt from the live definition, as in 0059/0060/0062.
+
+## Safety fix — analytics questions (2026-12-05)
+
+Feature 069 stays command-only. The parser now refuses analytics/free-data questions before the
+soft-filter branch and before model fallback, while explicit filters and soft filters that name a
+dimension keep their value for local matching:
+
+- `dame las ventas totales del año` and `give me total sales for the year` → `refused`;
+- `¿Quién es el mejor vendedor?` and `who is the best seller?` → `refused` with no control anchor,
+  so the model is never called;
+- `filtra por producto Total` and `dame el cliente Total` remain filters;
+- `filtra por vendedor Juan`, `dame el vendedor Jesús Castellano`, `pon marca Reveex` and
+  `muestra únicamente el cliente Biológicos Forte` remain filters;
+- a mixed filter + analytics command is refused as a whole;
+- component titles containing an analytics word still take `table`, `maximize` and `close`, and a
+  dashboard title containing one still opens.
+
+No schema action, service, model, TTS, audio or frontend change.
+
+| Check | Result |
+|---|---|
+| Focused voice suites (parser, broad, matcher, schema, model fallback, limits, reply, API) | **260 passed** |
+| API voice suite on its own | **19 passed** |
+| `backend/.venv/bin/python -m ruff check app/voice …` | passed |
+| `npx vitest run` | 1005 passed, 1 unrelated pre-existing guide-drift failure (`otros-tipos-de-fuente.md`) |
+| `npm run build` | passed |
+| `npx playwright test tests/e2e/voice.spec.ts --project=chromium-393` | **5 passed** |
+| `sh scripts/gates/all.sh` | all gates passed |
+| `python3 scripts/check_docs_parity.py` | 96 document pairs checked |
+
+The API suite used the disposable PostgreSQL through a private-interface proxy because the source
+SSRF guard refuses loopback. The Playwright run used a local `uv` shim forwarding to
+`backend/.venv` because `uv` is not installed in this environment.

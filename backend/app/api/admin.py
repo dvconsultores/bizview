@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, aliased
 
+from app.analytics import settings as analytics_settings
 from app.api.schemas import (
     CreateUserIn,
     GrantsIn,
@@ -121,9 +122,14 @@ def get_user(user_id: int, actor: AppUser = Depends(require_admin), db: Session 
     # The super user sees every user's minutes this month (feature 069); an administrator does not.
     if actor.is_superuser:
         voice["usage"] = voice_settings.usage_json(db, target.id)
+    analytics = {"enabled": bool(target.analytics_enabled),
+                 "self_disabled": bool(target.analytics_self_disabled),
+                 "questions_limit": target.analytics_questions_limit}
+    if actor.is_superuser:
+        analytics["usage"] = analytics_settings.usage_json(db, target.id)
     return {"user": user_json(target), "dashboards": _dashboards_for(db, target),
             "telegram_linked": db.get(TelegramLink, target.id) is not None,
-            "voice": voice}
+            "voice": voice, "analytics": analytics}
 
 
 @router.patch("/users/{user_id}/voice")

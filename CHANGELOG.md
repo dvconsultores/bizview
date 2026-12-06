@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Voice analytics questions (076)**. A separate, opt-in surface asks for totals, averages,
+  rankings, comparisons, trends, summaries and bounded recommendations from the report on screen.
+  Answers are built by the report engine from the same access-checked selection; the model only
+  interprets the question against a names-only catalogue and never sees figures, rows or values.
+  `analytics_settings`, per-user grants/limits, one attempt/audit row, 30-day question retention and
+  the report-header panel are included. Forecasts and causal explanations are deferred; Feature 069
+  remains command-only.
+
+
 ### Added
 
 - **Voice commands audit (069)**. Transcript normalization now folds accents, repairs only safe

@@ -1059,3 +1059,17 @@ topics:
       es: ["voz", "micrófono", "hablar", "dictado", "comando", "comandos de voz"]
       en: ["voice", "microphone", "speak", "dictation", "command", "voice commands"]
     related: ["ver-reporte", "parametros-y-filtros-del-reporte", "filtros-y-periodos"]
+  - id: preguntas-analiticas
+    section: tableros
+    title: {es: "Preguntas analíticas", en: "Analytics questions"}
+    summary:
+      es: "Pregunta por totales, promedios, rankings, comparaciones, tendencias o un resumen del reporte abierto."
+      en: "Ask for totals, averages, rankings, comparisons, trends or a summary of the open report."
+    roles: [user, superuser]
+    routes: []
+    tiles: []
+    commands: []
+    aliases:
+      es: ["preguntas", "analítica", "total", "promedio", "ranking", "tendencia", "resumen"]
+      en: ["questions", "analytics", "total", "average", "ranking", "trend", "summary"]
+    related: ["comandos-de-voz", "ver-reporte", "parametros-y-filtros-del-reporte"]
