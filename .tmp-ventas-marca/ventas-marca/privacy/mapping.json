@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "generated": true,
+  "project": "ventas-marca",
+  "description": "Privacy policy for AI requests over the Ventas por marca project.",
+  "defaults": {
+    "action": "mask",
+    "type": "VALUE"
+  },
+  "analysis": {
+    "report_title": {
+      "action": "mask",
+      "type": "REPORT"
+    },
+    "ranking_keys": {
+      "action": "mask",
+      "type": "VALUE"
+    },
+    "table_dimension_cells": {
+      "action": "mask",
+      "type": "VALUE"
+    },
+    "filter_values": {
+      "action": "mask",
+      "type": "VALUE"
+    },
+    "metric_labels": {
+      "action": "keep"
+    },
+    "view_labels": {
+      "action": "keep"
+    },
+    "question": {
+      "action": "keep"
+    },
+    "previous_analysis": {
+      "action": "mask",
+      "type": "ANALYSIS"
+    }
+  },
+  "structure": {
+    "source_name": {
+      "action": "mask",
+      "type": "SOURCE"
+    },
+    "notes": {
+      "action": "keep"
+    },
+    "enum_values": {
+      "action": "mask",
+      "type": "VALUE"
+    },
+    "table_names": {
+      "action": "drop"
+    },
+    "field_names": {
+      "action": "keep"
+    }
+  },
+  "fields": {
+    "tipo": {
+      "action": "keep"
+    },
+    "detalle_id": {
+      "action": "drop"
+    },
+    "comprobante_id": {
+      "action": "drop"
+    },
+    "fecha": {
+      "action": "keep"
+    },
+    "empresa": {
+      "action": "mask",
+      "type": "COMPANY"
+    },
+    "marca": {
+      "action": "mask",
+      "type": "BRAND"
+    },
+    "producto": {
+      "action": "mask",
+      "type": "PRODUCT"
+    },
+    "cliente": {
+      "action": "mask",
+      "type": "CUSTOMER"
+    },
+    "vendedor": {
+      "action": "mask",
+      "type": "PERSON"
+    },
+    "cantidad": {
+      "action": "keep"
+    },
+    "costo": {
+      "action": "drop"
+    },
+    "costo_total": {
+      "action": "drop"
+    },
+    "precio": {
+      "action": "keep"
+    },
+    "total_producto": {
+      "action": "keep"
+    },
+    "exento": {
+      "action": "keep"
+    },
+    "imponible": {
+      "action": "keep"
+    },
+    "subtotal": {
+      "action": "keep"
+    },
+    "iva": {
+      "action": "keep"
+    },
+    "total": {
+      "action": "keep"
+    }
+  },
+  "dimensions": {
+    "marca": {
+      "action": "mask",
+      "type": "BRAND"
+    },
+    "producto": {
+      "action": "mask",
+      "type": "PRODUCT"
+    },
+    "cliente": {
+      "action": "mask",
+      "type": "CUSTOMER"
+    },
+    "cliente_vendedor": {
+      "action": "mask",
+      "type": "CUSTOMER_SELLER"
+    },
+    "vendedor": {
+      "action": "mask",
+      "type": "PERSON"
+    },
+    "empresa": {
+      "action": "mask",
+      "type": "COMPANY"
+    }
+  },
+  "always_drop": [
+    "credentials",
+    "passwords",
+    "api_keys",
+    "authorization_headers",
+    "connection_strings",
+    "database_hosts",
+    "database_names",
+    "raw_sql",
+    "hidden_rows",
+    "hidden_views"
+  ],
+  "review_required": [
+    "precio",
+    "exento",
+    "imponible",
+    "subtotal",
+    "iva",
+    "total",
+    "field_names"
+  ]
+}

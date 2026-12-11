@@ -1,0 +1,142 @@
+id: ventas-marca
+spec: specs/002-ventas-marca
+title: Ventas por marca
+title_en: Sales by brand
+description: Total vendido y los diez primeros de marcas, productos, clientes y vendedores, por unidades y por monto
+description_en: Total sold and the top ten brands, products, customers and sellers, by units and by amount
+icon: chart
+
+uses:
+  f: ventas-medicalvet.ventas
+
+date: f.fecha
+materialize: none
+
+metrics:
+  ventas_netas:
+    label: Ventas netas
+    label_en: Net sales
+    description: Proformas con pedido menos devoluciones, sin IVA (suma de total_producto)
+    format: currency
+    better: higher
+    sql: sum(f.total_producto)
+  ventas_brutas:
+    label: Ventas brutas
+    label_en: Gross sales
+    format: currency
+    better: higher
+    sql: sum(case when f.tipo = 'venta' then f.total_producto else 0 end)
+  devoluciones:
+    label: Devoluciones
+    label_en: Returns
+    format: currency
+    better: lower
+    sql: sum(case when f.tipo = 'devolucion' then -f.total_producto else 0 end)
+  unidades:
+    label: Unidades
+    label_en: Units
+    format: integer
+    better: higher
+    sql: sum(f.cantidad)
+  documentos:
+    label: Proformas
+    label_en: Invoices
+    format: integer
+    better: higher
+    sql: count(distinct case when f.tipo = 'venta' then f.comprobante_id end)
+  ticket:
+    label: Ticket promedio
+    label_en: Average ticket
+    format: currency
+    better: higher
+    formula: ventas_netas / documentos
+
+dimensions:
+  marca: {label: Marca, label_en: Brand, sql: f.marca}
+  producto: {label: Producto, label_en: Product, sql: f.producto}
+  cliente: {label: Cliente, label_en: Customer, sql: f.cliente}
+  cliente_vendedor: {label: Cliente · Vendedor, label_en: Customer · Seller, sql: "f.cliente || ' · ' || f.vendedor"}
+  vendedor: {label: Vendedor, label_en: Seller, sql: f.vendedor}
+  empresa: {label: Empresa, label_en: Company, sql: f.empresa}
+
+periods:
+  default: mtd
+  allowed: [today, yesterday, last_7_days, mtd, last_month, qtd, ytd, last_12_months, custom]
+compare:
+  default: previous_period
+  allowed: [none, previous_period, previous_year]
+
+interactions:
+  cross_filter: true
+  data_table: true
+
+views:
+  - {id: resumen, type: kpis, metrics: [ventas_netas, unidades, documentos, ticket]}
+  - {id: marca_unidades, type: table, dimensions: [marca], metrics: [unidades, ventas_netas], limit: 25, title: Marcas por unidades top 10, title_en: Brands by units top 10}
+  - {id: marca_monto, type: table, dimensions: [marca], metrics: [ventas_netas, unidades], limit: 25, title: Marcas por monto top 10, title_en: Brands by amount top 10}
+  - {id: producto_unidades, type: table, dimensions: [producto], metrics: [unidades, ventas_netas], limit: 25, title: Productos por unidades top 10, title_en: Products by units top 10}
+  - {id: producto_monto, type: table, dimensions: [producto], metrics: [ventas_netas, unidades], limit: 25, title: Productos por monto top 10, title_en: Products by amount top 10}
+  - {id: cliente_unidades, type: table, dimensions: [cliente_vendedor], metrics: [unidades, ventas_netas], limit: 25, title: Clientes por unidades top 10, title_en: Customers by units top 10}
+  - {id: cliente_monto, type: table, dimensions: [cliente_vendedor], metrics: [ventas_netas, unidades], limit: 25, title: Clientes por monto top 10, title_en: Customers by amount top 10}
+  - {id: vendedor_unidades, type: table, dimensions: [vendedor], metrics: [unidades, ventas_netas], limit: 25, title: Vendedores por unidades top 10, title_en: Sellers by units top 10}
+  - {id: vendedor_monto, type: table, dimensions: [vendedor], metrics: [ventas_netas, unidades], limit: 25, title: Vendedores por monto top 10, title_en: Sellers by amount top 10}
+filters: [empresa, vendedor, marca, producto, cliente]
+
+access:
+  roles: [admin, user]
+
+pdf:
+  enabled: true
+
+layout:
+  web:
+    gutter: md
+    components:
+      - {id: k_ventas, type: kpi, view: resumen, metric: ventas_netas, delta: previous_period, sparkline: true, span: 3, colors: [primary]}
+      - {id: k_unidades, type: kpi, view: resumen, metric: unidades, delta: previous_period, sparkline: true, span: 3}
+      - {id: k_docs, type: kpi, view: resumen, metric: documentos, delta: previous_period, span: 3}
+      - {id: k_ticket, type: kpi, view: resumen, metric: ticket, delta: previous_period, span: 3}
+
+      - {id: t_marca, type: text, style: heading, text: Marcas, text_en: Brands, span: 12}
+      - {id: c_marca_unidades, type: donut, view: marca_unidades, category: marca, value: unidades, top_n: 10, labels: percent, other_label: Otras marcas, other_label_en: Other brands, title: Marcas por unidades top 10, title_en: Brands by units top 10, totals: true, span: 6}
+      - {id: c_marca_monto, type: donut, view: marca_monto, category: marca, value: ventas_netas, top_n: 10, labels: percent, other_label: Otras marcas, other_label_en: Other brands, title: Marcas por monto top 10, title_en: Brands by amount top 10, totals: true, span: 6}
+
+      - {id: t_producto, type: text, style: heading, text: Productos, text_en: Products, span: 12}
+      - {id: c_producto_unidades, type: donut, view: producto_unidades, category: producto, value: unidades, top_n: 10, labels: percent, other_label: Otros productos, other_label_en: Other products, title: Productos por unidades top 10, title_en: Products by units top 10, totals: true, span: 6}
+      - {id: c_producto_monto, type: donut, view: producto_monto, category: producto, value: ventas_netas, top_n: 10, labels: percent, other_label: Otros productos, other_label_en: Other products, title: Productos por monto top 10, title_en: Products by amount top 10, totals: true, span: 6}
+
+      - {id: t_cliente, type: text, style: heading, text: Clientes, text_en: Customers, span: 12}
+      - {id: c_cliente_unidades, type: donut, view: cliente_unidades, category: cliente_vendedor, value: unidades, top_n: 10, labels: percent, other_label: Otros clientes, other_label_en: Other customers, title: Clientes por unidades top 10, title_en: Customers by units top 10, totals: true, span: 6}
+      - {id: c_cliente_monto, type: donut, view: cliente_monto, category: cliente_vendedor, value: ventas_netas, top_n: 10, labels: percent, other_label: Otros clientes, other_label_en: Other customers, title: Clientes por monto top 10, title_en: Customers by amount top 10, totals: true, span: 6}
+
+      - {id: t_vendedor, type: text, style: heading, text: Vendedores, text_en: Sellers, span: 12}
+      - {id: c_vendedor_unidades, type: donut, view: vendedor_unidades, category: vendedor, value: unidades, top_n: 10, labels: percent, other_label: Otros vendedores, other_label_en: Other sellers, title: Vendedores por unidades top 10, title_en: Sellers by units top 10, totals: true, span: 6}
+      - {id: c_vendedor_monto, type: donut, view: vendedor_monto, category: vendedor, value: ventas_netas, top_n: 10, labels: percent, other_label: Otros vendedores, other_label_en: Other sellers, title: Vendedores por monto top 10, title_en: Sellers by amount top 10, totals: true, span: 6}
+
+      - {id: nota, type: text, style: caption, text: "Ventas netas sin IVA: proformas con pedido, no anuladas, menos devoluciones. Sin descuentos ni ajustes. Fechas en hora de Venezuela.", text_en: "Net sales excluding VAT: non-cancelled invoices with an order, minus returns. No discounts or adjustments. Dates in Venezuela time.", span: 12}
+
+  pdf:
+    page: {size: a4, orientation: portrait}
+    blocks:
+      - {id: h, type: header, title: true, subtitle: true, period: true}
+      - {id: kr, type: kpi_row, view: resumen, items: [ventas_netas, unidades, documentos, ticket]}
+      - {id: p_marca_u_t, type: text, style: heading, text: Marcas por unidades top 10}
+      - {id: p_marca_u, type: chart, kind: donut, view: marca_unidades, category: marca, value: unidades, top_n: 10, height_mm: 75}
+      - {id: p_marca_m_t, type: text, style: heading, text: Marcas por monto top 10}
+      - {id: p_marca_m, type: chart, kind: donut, view: marca_monto, category: marca, value: ventas_netas, top_n: 10, height_mm: 75}
+      - {id: pb1, type: page_break}
+      - {id: p_producto_u_t, type: text, style: heading, text: Productos por unidades top 10}
+      - {id: p_producto_u, type: chart, kind: donut, view: producto_unidades, category: producto, value: unidades, top_n: 10, height_mm: 75}
+      - {id: p_producto_m_t, type: text, style: heading, text: Productos por monto top 10}
+      - {id: p_producto_m, type: chart, kind: donut, view: producto_monto, category: producto, value: ventas_netas, top_n: 10, height_mm: 75}
+      - {id: pb2, type: page_break}
+      - {id: p_cliente_u_t, type: text, style: heading, text: Clientes por unidades top 10}
+      - {id: p_cliente_u, type: chart, kind: donut, view: cliente_unidades, category: cliente_vendedor, value: unidades, top_n: 10, height_mm: 75}
+      - {id: p_cliente_m_t, type: text, style: heading, text: Clientes por monto top 10}
+      - {id: p_cliente_m, type: chart, kind: donut, view: cliente_monto, category: cliente_vendedor, value: ventas_netas, top_n: 10, height_mm: 75}
+      - {id: pb3, type: page_break}
+      - {id: p_vendedor_u_t, type: text, style: heading, text: Vendedores por unidades top 10}
+      - {id: p_vendedor_u, type: chart, kind: donut, view: vendedor_unidades, category: vendedor, value: unidades, top_n: 10, height_mm: 75}
+      - {id: p_vendedor_m_t, type: text, style: heading, text: Vendedores por monto top 10}
+      - {id: p_vendedor_m, type: chart, kind: donut, view: vendedor_monto, category: vendedor, value: ventas_netas, top_n: 10, height_mm: 75}
+      - {id: ft, type: footer, page_numbers: true, generated_at: true, legal: Ventas netas sin IVA. Fechas en America/Caracas.}

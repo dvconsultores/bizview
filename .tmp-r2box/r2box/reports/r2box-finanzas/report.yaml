@@ -1,0 +1,227 @@
+id: r2box-finanzas
+spec: specs/002-r2box-finanzas
+title: R2BOX
+description: Ingresos, egresos y resultado del box en USD, del período y del mes en curso, con nómina, alquiler y el detalle por categoría
+icon: chart
+
+uses:
+  m: r2box.movimientos
+
+date: m.fecha
+
+metrics:
+  ingresos:
+    label: Ingresos
+    sql: sum(case when m.tipo = 'ingreso' then m.monto_usd else 0 end)
+    format: currency
+    better: higher
+    description: Ingresos del período en USD; los cambios de moneda y traspasos no cuentan
+  egresos:
+    label: Egresos
+    sql: sum(case when m.tipo = 'egreso' then m.monto_usd else 0 end)
+    format: currency
+    better: lower
+    description: Gastos del período en USD; los cambios de moneda y traspasos no cuentan
+  resultado:
+    label: Resultado
+    formula: ingresos - egresos
+    format: currency
+    better: higher
+    description: Ingresos menos egresos del período
+  margen:
+    label: Margen
+    formula: (ingresos - egresos) / ingresos * 100
+    format: percent
+    better: higher
+    description: Resultado sobre ingresos. Referencia del sector para un box sano, 33 % o más
+  ingresos_mes:
+    label: Ingresos del mes en curso
+    sql: sum(case when m.tipo = 'ingreso' then case when date_trunc('month', m.fecha) = date_trunc('month', current_date) then m.monto_usd else 0 end else 0 end)
+    format: currency
+    better: higher
+    description: Ingresos del mes calendario actual; se ve cuando el período elegido incluye hoy
+  egresos_mes:
+    label: Egresos del mes en curso
+    sql: sum(case when m.tipo = 'egreso' then case when date_trunc('month', m.fecha) = date_trunc('month', current_date) then m.monto_usd else 0 end else 0 end)
+    format: currency
+    better: lower
+    description: Gastos del mes calendario actual; se ve cuando el período elegido incluye hoy
+  resultado_mes:
+    label: Resultado del mes en curso
+    formula: ingresos_mes - egresos_mes
+    format: currency
+    better: higher
+    description: Ingresos menos egresos del mes calendario actual
+  membresias:
+    label: Ingresos por membresías
+    sql: sum(case when m.tipo = 'ingreso' then case when m.categoria = 'Membresías' then m.monto_usd else 0 end else 0 end)
+    format: currency
+    better: higher
+    description: Mensualidades e inscripciones cobradas
+  nomina:
+    label: Nómina
+    sql: sum(case when m.tipo = 'egreso' then case when m.categoria = 'Nómina' then m.monto_usd else 0 end else 0 end)
+    format: currency
+    better: lower
+    description: Pagos a coaches y personal
+  alquiler:
+    label: Alquiler y condominio
+    sql: sum(case when m.tipo = 'egreso' then case when m.categoria = 'Alquiler y condominio' then m.monto_usd else 0 end else 0 end)
+    format: currency
+    better: lower
+    description: Canon, alquileres y condominio
+  pct_nomina:
+    label: Nómina sobre ingresos
+    formula: nomina / ingresos * 100
+    format: percent
+    better: lower
+    description: Parte de los ingresos que se va en nómina. Referencia del sector, 44 % como máximo
+  pct_alquiler:
+    label: Alquiler sobre ingresos
+    formula: alquiler / ingresos * 100
+    format: percent
+    better: lower
+    description: Parte de los ingresos que se va en alquiler y condominio. Referencia del sector, 22 % como máximo para todos los gastos fijos
+  monto:
+    label: Monto USD
+    sql: sum(m.monto_usd)
+    format: currency
+    description: Suma en USD de los movimientos mostrados; úsalo con el filtro Tipo
+  movimientos:
+    label: Movimientos
+    sql: count(m.movimiento_id)
+    format: integer
+    description: Cantidad de movimientos registrados
+  sin_tasa:
+    label: Movimientos en Bs sin tasa
+    sql: sum(m.sin_tasa)
+    format: integer
+    better: lower
+    description: Movimientos en bolívares sin tasa en la hoja; no suman en USD hasta que se complete la tasa
+
+dimensions:
+  tipo: {label: Tipo, sql: m.tipo}
+  categoria: {label: Categoría, sql: m.categoria}
+  moneda: {label: Moneda, sql: m.moneda}
+  descripcion: {label: Descripción, sql: m.descripcion}
+
+periods:
+  default: ytd
+  allowed: [mtd, last_month, qtd, ytd, last_12_months, custom]
+
+compare:
+  default: previous_period
+  allowed: [none, previous_period, previous_year]
+
+interactions:
+  cross_filter: true
+  data_table: true
+
+views:
+  - type: kpis
+    id: resumen
+    metrics: [ingresos, egresos, resultado, margen]
+  - type: kpis
+    id: mes_actual
+    metrics: [ingresos_mes, egresos_mes, resultado_mes]
+  - type: kpis
+    id: salud
+    metrics: [margen, pct_nomina, pct_alquiler, membresias, nomina, alquiler, sin_tasa]
+  - type: trend
+    id: ingresos_por_mes
+    metric: ingresos
+    grain: month
+  - type: trend
+    id: egresos_por_mes
+    metric: egresos
+    grain: month
+  - type: trend
+    id: resultado_por_mes
+    metric: resultado
+    grain: month
+  - type: ranking
+    id: egresos_por_categoria
+    dimension: categoria
+    metric: egresos
+    limit: 15
+    title: Egresos por categoría
+  - type: ranking
+    id: ingresos_por_categoria
+    dimension: categoria
+    metric: ingresos
+    limit: 10
+    title: Ingresos por categoría
+  - type: ranking
+    id: ingresos_por_moneda
+    dimension: moneda
+    metric: ingresos
+    limit: 6
+    title: Ingresos por moneda
+  - type: table
+    id: por_categoria
+    dimensions: [tipo, categoria]
+    metrics: [monto, movimientos]
+    limit: 60
+    title: Detalle por tipo y categoría
+  - type: table
+    id: mayores_movimientos
+    dimensions: [tipo, categoria, descripcion]
+    metrics: [monto, movimientos]
+    limit: 100
+    title: Movimientos por descripción
+
+filters: [tipo, categoria, moneda]
+
+access:
+  roles: [admin, user]
+
+pdf:
+  enabled: true
+
+layout:
+  web:
+    gutter: md
+    components:
+      - {id: t_periodo, type: text, style: heading, text: Período seleccionado, span: 12}
+      - {id: k_ingresos, type: kpi, view: resumen, metric: ingresos, delta: previous_period, span: 3}
+      - {id: k_egresos, type: kpi, view: resumen, metric: egresos, delta: previous_period, span: 3}
+      - {id: k_resultado, type: kpi, view: resumen, metric: resultado, delta: previous_period, span: 3}
+      - {id: k_margen, type: kpi, view: resumen, metric: margen, delta: previous_period, span: 3}
+      - {id: t_mes, type: text, style: heading, text: Mes en curso, span: 12}
+      - {id: k_ingresos_mes, type: kpi, view: mes_actual, metric: ingresos_mes, delta: none, span: 4}
+      - {id: k_egresos_mes, type: kpi, view: mes_actual, metric: egresos_mes, delta: none, span: 4}
+      - {id: k_resultado_mes, type: kpi, view: mes_actual, metric: resultado_mes, delta: none, span: 4}
+      - {id: t_meses, type: text, style: heading, text: Mes a mes, span: 12}
+      - {id: g_ingresos, type: bar, view: ingresos_por_mes, x: month, series: [ingresos], title: Ingresos por mes, span: 4}
+      - {id: g_egresos, type: bar, view: egresos_por_mes, x: month, series: [egresos], title: Egresos por mes, span: 4}
+      - {id: g_resultado, type: bar, view: resultado_por_mes, x: month, series: [resultado], title: Resultado por mes, span: 4}
+      - {id: t_salud, type: text, style: heading, text: Salud del negocio, span: 12}
+      - {id: s_margen, type: gauge, view: salud, metric: margen, min: 0, max: 60, title: "Margen (meta 33 %)", span: 4}
+      - {id: s_nomina, type: index, view: salud, metric: pct_nomina, min: 0, max: 100, low_label: Sano, high_label: Alto, title: "Nómina sobre ingresos (máx. 44 %)", span: 4}
+      - {id: s_alquiler, type: index, view: salud, metric: pct_alquiler, min: 0, max: 100, low_label: Sano, high_label: Alto, title: "Alquiler sobre ingresos (máx. 22 %)", span: 4}
+      - {id: k_membresias, type: kpi, view: salud, metric: membresias, delta: previous_period, span: 4}
+      - {id: k_nomina, type: kpi, view: salud, metric: nomina, delta: previous_period, span: 4}
+      - {id: k_alquiler, type: kpi, view: salud, metric: alquiler, delta: previous_period, span: 4}
+      - {id: t_detalle, type: text, style: heading, text: En qué se va y de dónde viene, span: 12}
+      - {id: d_egresos, type: donut, view: egresos_por_categoria, category: categoria, value: egresos, top_n: 8, labels: percent, other_label: Otros, title: Egresos por categoría, span: 6}
+      - {id: d_ingresos_moneda, type: donut, view: ingresos_por_moneda, category: moneda, value: ingresos, top_n: 6, labels: percent, other_label: Otros, title: Ingresos por moneda, span: 6}
+      - {id: b_egresos, type: bar, view: egresos_por_categoria, x: categoria, series: [egresos], orientation: horizontal, title: Ranking de egresos, span: 6}
+      - {id: b_ingresos, type: bar, view: ingresos_por_categoria, x: categoria, series: [ingresos], orientation: horizontal, title: Ingresos por categoría, span: 6}
+      - {id: tabla_categoria, type: table, view: por_categoria, columns: [tipo, categoria, monto, movimientos], totals: true, page_size: 25, sort: {by: monto, dir: desc}, title: Detalle por tipo y categoría, span: 12}
+      - {id: k_sin_tasa, type: kpi, view: salud, metric: sin_tasa, delta: none, span: 4}
+      - {id: nota, type: text, style: caption, text: "Cifras en USD. Los movimientos en Bs se convierten con la tasa de la hoja; los que no tienen tasa no suman. Los cambios de moneda y traspasos no cuentan como ingreso ni gasto. «Mes en curso» se ve cuando el período incluye hoy. Las metas (33 %, 44 %, 22 %) son referencias de la industria del fitness en EE. UU., no reglas.", span: 8}
+  pdf:
+    page:
+      size: a4
+      orientation: portrait
+      margins: {top: 12, right: 10, bottom: 12, left: 10}
+    overflow: continue
+    blocks:
+      - {id: cabecera, type: header, title: true, period: true, logo: true}
+      - {id: fila1, type: kpi_row, view: resumen, items: [ingresos, egresos, resultado, margen], delta: true}
+      - {id: fila2, type: kpi_row, view: mes_actual, items: [ingresos_mes, egresos_mes, resultado_mes], delta: false}
+      - {id: fila3, type: kpi_row, view: salud, items: [membresias, nomina, alquiler, pct_nomina], delta: false}
+      - {id: g1, type: chart, view: ingresos_por_mes, kind: bar, x: month, series: [ingresos], height_mm: 50}
+      - {id: g2, type: chart, view: egresos_por_mes, kind: bar, x: month, series: [egresos], height_mm: 50}
+      - {id: tabla, type: table, view: por_categoria, columns: [tipo, categoria, monto, movimientos], totals: true, overflow: truncate}
+      - {id: pie, type: footer, generated_at: true, page_numbers: true}

@@ -1,0 +1,5 @@
+name: "Ventas por marca"
+slug: ventas-marca
+description: "Tablero de ventas de Medicalvet: total vendido, top 10 de marcas, productos, clientes y vendedores por unidades y por monto"
+locale: es
+created: "2026-11-05"

@@ -1,0 +1,179 @@
+{
+  "version": 1,
+  "generated": true,
+  "project": "r2box",
+  "description": "Privacy policy for AI requests over the R2BOX finance report.",
+  "defaults": {
+    "action": "mask",
+    "type": "VALUE"
+  },
+  "analysis": {
+    "report_title": {
+      "action": "mask",
+      "type": "REPORT"
+    },
+    "ranking_keys": {
+      "action": "mask",
+      "type": "VALUE"
+    },
+    "table_dimension_cells": {
+      "action": "mask",
+      "type": "VALUE"
+    },
+    "filter_values": {
+      "action": "mask",
+      "type": "VALUE"
+    },
+    "metric_labels": {
+      "action": "keep"
+    },
+    "view_labels": {
+      "action": "keep"
+    },
+    "question": {
+      "action": "keep"
+    },
+    "previous_analysis": {
+      "action": "mask",
+      "type": "ANALYSIS"
+    }
+  },
+  "structure": {
+    "source_name": {
+      "action": "mask",
+      "type": "SOURCE"
+    },
+    "notes": {
+      "action": "keep"
+    },
+    "enum_values": {
+      "action": "mask",
+      "type": "VALUE"
+    },
+    "table_names": {
+      "action": "drop"
+    },
+    "field_names": {
+      "action": "keep"
+    }
+  },
+  "fields": {
+    "movimiento_id": {
+      "action": "drop"
+    },
+    "fecha": {
+      "action": "keep"
+    },
+    "tipo": {
+      "action": "keep"
+    },
+    "categoria": {
+      "action": "mask",
+      "type": "CATEGORY"
+    },
+    "descripcion": {
+      "action": "mask",
+      "type": "DESCRIPTION"
+    },
+    "moneda": {
+      "action": "keep"
+    },
+    "monto": {
+      "action": "keep"
+    },
+    "tasa": {
+      "action": "keep"
+    },
+    "monto_usd": {
+      "action": "keep"
+    },
+    "sin_tasa": {
+      "action": "keep"
+    }
+  },
+  "dimensions": {
+    "tipo": {
+      "action": "keep"
+    },
+    "categoria": {
+      "action": "mask",
+      "type": "CATEGORY"
+    },
+    "moneda": {
+      "action": "keep"
+    },
+    "descripcion": {
+      "action": "mask",
+      "type": "DESCRIPTION"
+    }
+  },
+  "metrics": {
+    "ingresos": {
+      "action": "keep"
+    },
+    "egresos": {
+      "action": "keep"
+    },
+    "resultado": {
+      "action": "keep"
+    },
+    "margen": {
+      "action": "keep"
+    },
+    "ingresos_mes": {
+      "action": "keep"
+    },
+    "egresos_mes": {
+      "action": "keep"
+    },
+    "resultado_mes": {
+      "action": "keep"
+    },
+    "membresias": {
+      "action": "keep"
+    },
+    "nomina": {
+      "action": "keep"
+    },
+    "alquiler": {
+      "action": "keep"
+    },
+    "pct_nomina": {
+      "action": "keep"
+    },
+    "pct_alquiler": {
+      "action": "keep"
+    },
+    "monto": {
+      "action": "keep"
+    },
+    "movimientos": {
+      "action": "keep"
+    },
+    "sin_tasa": {
+      "action": "keep"
+    }
+  },
+  "always_drop": [
+    "credentials",
+    "passwords",
+    "api_keys",
+    "authorization_headers",
+    "connection_strings",
+    "database_hosts",
+    "database_names",
+    "raw_sql",
+    "hidden_rows",
+    "hidden_views",
+    "source_urls",
+    "access_tokens"
+  ],
+  "review_required": [
+    "categoria",
+    "descripcion",
+    "monto",
+    "tasa",
+    "monto_usd",
+    "field_names"
+  ]
+}

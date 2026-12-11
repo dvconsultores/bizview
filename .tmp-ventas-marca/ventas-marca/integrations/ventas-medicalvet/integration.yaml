@@ -1,0 +1,41 @@
+id: ventas-medicalvet
+spec: specs/001-ventas-medicalvet
+source: Medicalvet
+schedule: "0 * * * *"
+timezone: America/Caracas
+datasets:
+  ventas:
+    description: "Líneas de venta desde el 1 de enero de 2025 (proformas con pedido menos devoluciones; sin descuentos ni ajustes) con marca, producto, cliente, vendedor y empresa"
+    extract:
+      query: queries/ventas.sql
+      params: [window_start, window_end]
+    primary_key: [tipo, detalle_id]
+    date_column: fecha
+    incremental:
+      window_days: 45
+      full_rebuild_cron: "0 3 * * 0"
+    columns:
+      tipo: {type: text, nullable: false, enum: [venta, devolucion], description: Origen de la línea}
+      detalle_id: {type: bigint, nullable: false, description: Id de la línea en su tabla de detalle}
+      comprobante_id: {type: bigint, nullable: false, description: "Id de la proforma o de la nota de devolución"}
+      fecha: {type: date, nullable: false, description: Fecha de negocio en America/Caracas}
+      empresa: {type: text, nullable: false}
+      marca: {type: text, nullable: false}
+      producto: {type: text, nullable: false}
+      cliente: {type: text, nullable: false}
+      vendedor: {type: text, nullable: false}
+      cantidad: {type: numeric, nullable: false, description: "Unidades; negativas en devoluciones"}
+      costo: {type: numeric, nullable: true, description: Costo unitario de la línea}
+      costo_total: {type: numeric, nullable: true, description: "Costo por cantidad; negativo en devoluciones"}
+      precio: {type: numeric, nullable: true, description: Precio unitario seleccionado}
+      total_producto: {type: numeric, nullable: false, description: "Monto de la línea sin IVA; negativo en devoluciones. Es el monto que se suma por marca, producto, cliente y vendedor"}
+      exento: {type: numeric, nullable: true, description: "Exento del documento (se repite en cada línea)"}
+      imponible: {type: numeric, nullable: true, description: "Imponible del documento (se repite en cada línea)"}
+      subtotal: {type: numeric, nullable: true, description: "Subtotal del documento (se repite en cada línea)"}
+      iva: {type: numeric, nullable: true, description: "IVA neto de retención del documento (se repite en cada línea)"}
+      total: {type: numeric, nullable: true, description: "Total neto del documento (se repite en cada línea; no sumar por línea)"}
+    checks:
+      - type: not_null
+        columns: [tipo, detalle_id, comprobante_id, fecha, cantidad, total_producto]
+      - type: row_count
+        min: 1

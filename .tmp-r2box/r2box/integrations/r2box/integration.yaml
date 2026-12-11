@@ -1,0 +1,62 @@
+id: r2box
+spec: specs/001-r2box
+source: R2BOX
+schedule: "0 * * * *"
+timezone: America/Caracas
+time_limit_minutes: 10
+
+datasets:
+  movimientos:
+    description: Un movimiento de dinero del box (ingreso, egreso o cambio de moneda), con su equivalente en USD
+    extract:
+      request: requests/movimientos.yaml
+    transform:
+      input:
+        fecha: {type: text, nullable: true}
+        tipo: {type: text, nullable: true}
+        categoria: {type: text, nullable: true}
+        descripcion: {type: text, nullable: true}
+        moneda: {type: text, nullable: true}
+        monto: {type: text, nullable: true}
+        tasa: {type: text, nullable: true}
+      sql: |
+        WITH limpio AS (
+          SELECT
+            CASE WHEN fecha LIKE '%/%' THEN CAST(STRPTIME(fecha, '%d/%m/%Y') AS DATE)
+                 ELSE CAST(STRPTIME(fecha, '%Y-%m-%d') AS DATE) END AS fecha,
+            LOWER(TRIM(tipo)) AS tipo,
+            COALESCE(TRIM(categoria), 'Sin categoría') AS categoria,
+            TRIM(descripcion) AS descripcion,
+            COALESCE(TRIM(moneda), 'USD efectivo') AS moneda,
+            TRY_CAST(CASE WHEN monto LIKE '%,%' THEN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(monto, 'Bs.S', ''), '$', ''), '€', ''), ' ', ''), '.', ''), ',', '.') ELSE REPLACE(REPLACE(REPLACE(REPLACE(monto, 'Bs.S', ''), '$', ''), '€', ''), ' ', '') END AS DECIMAL(18,2)) AS monto,
+            TRY_CAST(CASE WHEN tasa LIKE '%,%' THEN REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(tasa, 'Bs.S', ''), '$', ''), '€', ''), ' ', ''), '.', ''), ',', '.') ELSE REPLACE(REPLACE(REPLACE(REPLACE(tasa, 'Bs.S', ''), '$', ''), '€', ''), ' ', '') END AS DECIMAL(18,4)) AS tasa
+          FROM input
+          WHERE fecha IS NOT NULL AND monto IS NOT NULL AND tipo IS NOT NULL
+        )
+        SELECT
+          CAST(ROW_NUMBER() OVER (ORDER BY fecha) AS INTEGER) AS movimiento_id,
+          fecha, tipo, categoria, descripcion, moneda, monto, tasa,
+          CAST(CASE WHEN moneda = 'Bs' THEN monto / tasa ELSE monto END AS DECIMAL(18,2)) AS monto_usd,
+          CASE WHEN moneda = 'Bs' AND tasa IS NULL THEN 1 ELSE 0 END AS sin_tasa
+        FROM limpio
+        WHERE monto IS NOT NULL AND fecha IS NOT NULL
+    primary_key: [movimiento_id]
+    date_column: fecha
+    incremental:
+      mode: full
+    columns:
+      movimiento_id: {type: integer, nullable: false, description: Número de fila del movimiento en la carga}
+      fecha: {type: date, nullable: false, description: Fecha del movimiento}
+      tipo: {type: text, nullable: false, description: "ingreso, egreso o cambio (cambio de moneda o traspaso, no cuenta como ingreso ni gasto)"}
+      categoria: {type: text, nullable: false, description: Categoría del movimiento}
+      descripcion: {type: text, nullable: true, description: Descripción escrita en la hoja}
+      moneda: {type: text, nullable: false, description: "Bs, USD efectivo, USD transferencia o USDT/Apolo"}
+      monto: {type: numeric, nullable: false, description: Monto en la moneda original}
+      tasa: {type: numeric, nullable: true, description: Bolívares por dólar; solo para movimientos en Bs}
+      monto_usd: {type: numeric, nullable: true, description: Monto en USD (Bs dividido por la tasa)}
+      sin_tasa: {type: integer, nullable: false, description: 1 cuando un movimiento en Bs no tiene tasa y no puede sumarse en USD}
+    checks:
+      - type: row_count
+        min: 1
+      - type: not_null
+        columns: [movimiento_id, fecha, tipo, categoria, moneda, monto]
