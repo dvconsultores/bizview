@@ -1,0 +1,46 @@
+{
+  "id": "zero-previous-es",
+  "spec_ref": "U3",
+  "locale": "es",
+  "fetch_payload": {
+    "views": [
+      {
+        "type": "kpis",
+        "id": "resumen",
+        "items": [
+          {
+            "metric": "net_sales",
+            "label": "Ventas netas",
+            "format": "currency",
+            "better": "higher",
+            "value": 10,
+            "previous": 0,
+            "change": {
+              "pct": null,
+              "new": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "selection": {
+    "period": "custom",
+    "from": "2026-09-27",
+    "to": "2026-09-28",
+    "compare": "previous_period"
+  },
+  "filters": {},
+  "expected": {
+    "report": "Ventas",
+    "period": "2026-09-27 – 2026-09-28",
+    "compare": "previous_period",
+    "filters": [],
+    "values": [
+      "Ventas netas: 10 USD",
+      "Ventas netas anterior: 0 USD"
+    ],
+    "unsupported": false,
+    "limitation_required": true
+  }
+}

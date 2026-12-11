@@ -1,4 +1,19 @@
 <!--
+Sync Impact Report (amendment 2026-12-07, feature 077)
+- Version change: 3.3.1 → 3.4.0 (MINOR: Principle VIII materially expanded to authorize a bounded,
+  read-only result-analysis surface; no principle was removed or redefined incompatibly.)
+- Modified principles:
+  - VIII. AI Is Optional and Private: AI inside the product may also perform read-only interpretation
+    of a dashboard result the reader has already fetched — one pass that explains the visible
+    aggregates and metadata of an approved report, with no tools, no writes, no dashboard re-query
+    and no access to hidden rows, other reports or credentials.
+- Added constraints: result analysis is limited to the already-fetched visible result and remains
+  optional, private, text-only and product-grounded.
+- Removed constraints: none.
+- Trigger: owner approval for feature 077 on 2026-12-07.
+- Templates: not modified.
+-->
+<!--
 Sync Impact Report (amendment 2026-11-07, feature 060)
 - Version change: 3.3.0 → 3.3.1 (PATCH: one bullet of principle II made complete. No principle added,
   removed or redefined.)
@@ -518,7 +533,10 @@ Rationale: one codebase serves every customer and every customer receives every 
 - Bizview does not author artifacts with AI. AI inside the product is limited to read-only help,
   to **AI-assisted structure generation** — one internal pass per data source that turns a scan of
   the source into the structure pack, with no tools, no file writes, no commands and no row values,
-  verified by product code before it is saved — and to connectors that consume approved reports.
+  verified by product code before it is saved — to connectors that consume approved reports, and to
+  **read-only interpretation of a dashboard result the reader has already fetched** — one pass that
+  explains the visible aggregates and metadata of an approved report, with no tools, no writes, no
+  dashboard re-query and no access to hidden rows, other reports or credentials.
 - A **structure pack** — what a customer hands to an external AI — contains structure, counts and
   shapes only: table and column names, types, cardinalities and value distributions. It MUST NOT
   contain credentials, hosts, connection strings or row values. The CLI and the product build it
@@ -624,4 +642,4 @@ source code. The license does not grant use of the product name.
   the constitution amended first.
 - Reviews MUST verify compliance with the Constraints and Quality Gates above.
 
-**Version**: 3.3.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-07
+**Version**: 3.4.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-12-07

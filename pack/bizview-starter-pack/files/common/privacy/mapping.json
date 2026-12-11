@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "surfaces": {
+    "analysis": {
+      "slots": {
+        "report_title": {"action": "mask", "type": "REPORT"},
+        "ranking_keys": {"action": "mask", "type": "VALUE"},
+        "table_dimension_cells": {"action": "mask", "type": "VALUE"},
+        "filter_values": {"action": "mask", "type": "VALUE"},
+        "metric_labels": {"action": "keep"},
+        "view_labels": {"action": "keep"},
+        "question": {"action": "keep"},
+        "previous_analysis": {"action": "keep"}
+      }
+    },
+    "query": {
+      "slots": {
+        "report_title": {"action": "mask", "type": "REPORT"},
+        "labels": {"action": "keep"}
+      }
+    },
+    "structure": {
+      "slots": {
+        "source_name": {"action": "mask", "type": "SOURCE"},
+        "notes": {"action": "keep"},
+        "enum_values": {"action": "mask", "type": "VALUE"},
+        "table_names": {"action": "keep"},
+        "field_names": {"action": "keep"}
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "id": "unsupported-question-es",
+  "spec_ref": "FR-009+US2.3",
+  "locale": "es",
+  "fetch_payload": {
+    "views": [
+      {
+        "type": "kpis",
+        "id": "resumen",
+        "items": [
+          {
+            "metric": "net_sales",
+            "label": "Ventas netas",
+            "format": "currency",
+            "better": "higher",
+            "value": 165502.98
+          }
+        ]
+      }
+    ]
+  },
+  "selection": {
+    "period": "custom",
+    "from": "2026-09-27",
+    "to": "2026-09-28",
+    "compare": "previous_period"
+  },
+  "filters": {},
+  "question": "¿Cuál fue el margen bruto del cliente?",
+  "expected": {
+    "report": "Ventas",
+    "period": "2026-09-27 – 2026-09-28",
+    "compare": "previous_period",
+    "filters": [],
+    "values": [
+      "Ventas netas: 165 502,98 USD"
+    ],
+    "unsupported": true,
+    "limitation_required": true
+  }
+}

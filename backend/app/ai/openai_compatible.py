@@ -38,6 +38,23 @@ def retry_after_seconds(headers) -> float:
     return RETRY_AFTER_DEFAULT
 
 
+def parse_reply(data: dict, model: str) -> AIReply:
+    """The one reading of a chat-completions body, shared by the direct client and the OPP path.
+
+    OPP restores placeholders before it answers, so what arrives here is already the final text."""
+    try:
+        choice = data["choices"][0]
+        text = (choice.get("message") or {}).get("content") or ""
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise AIError("provider_error", "unexpected response shape") from None
+    if choice.get("finish_reason") == "content_filter":
+        raise AIError("refused", "content_filter")
+    usage = data.get("usage") or {}
+    return AIReply(text=text.strip(), model=data.get("model") or model,
+                   tokens_in=int(usage.get("prompt_tokens") or 0),
+                   tokens_out=int(usage.get("completion_tokens") or 0))
+
+
 class OpenAICompatibleProvider:
     name = "openai_compatible"
 
@@ -56,17 +73,7 @@ class OpenAICompatibleProvider:
         messages = ([{"role": "system", "content": system}] if system else []) + \
             [{"role": "user", "content": prompt}]
         data = self._post({"model": self.model, "messages": messages, "max_tokens": max_tokens})
-        try:
-            choice = data["choices"][0]
-            text = (choice.get("message") or {}).get("content") or ""
-        except (KeyError, IndexError, TypeError, AttributeError):
-            raise AIError("provider_error", "unexpected response shape") from None
-        if choice.get("finish_reason") == "content_filter":
-            raise AIError("refused", "content_filter")
-        usage = data.get("usage") or {}
-        return AIReply(text=text.strip(), model=data.get("model") or self.model,
-                       tokens_in=int(usage.get("prompt_tokens") or 0),
-                       tokens_out=int(usage.get("completion_tokens") or 0))
+        return parse_reply(data, self.model)
 
 
 

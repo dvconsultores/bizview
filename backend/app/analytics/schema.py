@@ -161,3 +161,102 @@ def parse_query(document: object) -> AnalyticsQuery:
         return AnalyticsQuery.model_validate(document)
     except ValueError as exc:
         raise AnalyticsError("invalid_query", str(exc)) from None
+
+
+# --- Feature 077: result-based AI analysis -----------------------------------------------------
+
+ANALYSIS_MAX_SECTION_ITEMS = 20
+ANALYSIS_MAX_EVIDENCE = 8
+ANALYSIS_MAX_TEXT = 2000
+# Limitations and suggested follow-up questions are short lines, not paragraphs.
+ANALYSIS_MAX_SHORT_TEXT = 400
+
+
+class ResultAnalysisItem(BaseModel):
+    """One evidence-backed finding inside a section (feature 077).
+
+    `text` is a plain-language claim and `evidence` lists the visible labels/values that support
+    it. Nothing else is accepted, so the model cannot smuggle in internal ids or extra keys.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=ANALYSIS_MAX_TEXT)
+    evidence: list[str] = Field(default_factory=list, max_length=ANALYSIS_MAX_EVIDENCE)
+
+    @model_validator(mode="after")
+    def _evidence(self):
+        for entry in self.evidence:
+            if not isinstance(entry, str) or not entry.strip() or len(entry) > ANALYSIS_MAX_TEXT:
+                raise ValueError("evidence entry invalid")
+        return self
+
+
+class ResultAnalysis(BaseModel):
+    """The closed, structured analysis the AI returns (feature 077).
+
+    Sections are capped so a runaway provider cannot produce an unbounded payload, and every item
+    is a plain string or an evidence-backed finding — never a nested object or an identifier the
+    client would have to trust.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(min_length=1, max_length=ANALYSIS_MAX_TEXT)
+    observations: list[ResultAnalysisItem] = Field(
+        default_factory=list, max_length=ANALYSIS_MAX_SECTION_ITEMS)
+    changes: list[ResultAnalysisItem] = Field(
+        default_factory=list, max_length=ANALYSIS_MAX_SECTION_ITEMS)
+    risks: list[ResultAnalysisItem] = Field(
+        default_factory=list, max_length=ANALYSIS_MAX_SECTION_ITEMS)
+    opportunities: list[ResultAnalysisItem] = Field(
+        default_factory=list, max_length=ANALYSIS_MAX_SECTION_ITEMS)
+    recommendations: list[ResultAnalysisItem] = Field(
+        default_factory=list, max_length=ANALYSIS_MAX_SECTION_ITEMS)
+    limitations: list[str] = Field(
+        default_factory=list, max_length=ANALYSIS_MAX_SECTION_ITEMS)
+    follow_up_questions: list[str] = Field(
+        default_factory=list, max_length=ANALYSIS_MAX_SECTION_ITEMS)
+    result_version: str = Field(default="", max_length=200)
+
+    @model_validator(mode="after")
+    def _texts(self):
+        for limitation in self.limitations:
+            if not isinstance(limitation, str) or not limitation.strip() \
+                    or len(limitation) > ANALYSIS_MAX_SHORT_TEXT:
+                raise ValueError("limitation entry invalid")
+        for question in self.follow_up_questions:
+            if not isinstance(question, str) or not question.strip() \
+                    or len(question) > ANALYSIS_MAX_SHORT_TEXT:
+                raise ValueError("follow-up question invalid")
+        # FR-006: a factual observation or a recommendation that cites no visible evidence is not
+        # grounded, so the closed schema refuses it instead of showing an unsupported claim.
+        for section in (self.observations, self.recommendations):
+            for item in section:
+                if not item.evidence:
+                    raise ValueError("grounded item needs evidence")
+        return self
+
+
+def parse_analysis(document: object) -> ResultAnalysis:
+    """Validate the AI's structured analysis; never accept extra keys or unknown fields."""
+    try:
+        return ResultAnalysis.model_validate(document)
+    except ValueError as exc:
+        raise AnalyticsError("invalid_analysis", str(exc)) from None
+
+
+class AnalyzeResultIn(BaseModel):
+    """A request to analyze one already-fetched dashboard result (feature 077).
+
+    `result` is the payload the dashboard already fetched (`GET /api/reports/{id}/data`), sent back
+    so the analysis uses exactly what the reader saw without triggering a new data query. The
+    backend re-validates the scope and result version and bounds the context it sends to the AI.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    report_id: str = Field(min_length=1, max_length=120)
+    selection: AnalyticsSelection = Field(default_factory=AnalyticsSelection)
+    result_version: str = Field(default="", max_length=200)
+    result: dict | None = Field(default=None)
+    question: str | None = Field(default=None, max_length=2000)
+    previous_analysis: dict | None = None
+    locale: Literal["es", "en"] = "es"

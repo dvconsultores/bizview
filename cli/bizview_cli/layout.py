@@ -30,6 +30,9 @@ PROJECT_PATTERNS: tuple[re.Pattern[str], ...] = (
     # `assets/coins/BTC.png`), and the extension decides what may be stored (assets.py sniffs it).
     re.compile(rf"assets/(?:[a-z0-9][a-z0-9._-]{{0,40}}/)?{_ASSET}\."
                r"(?:png|jpg|jpeg|webp|svg)", re.IGNORECASE),
+    # 078: the privacy skeleton of the project. It is data versioned with the project, so the
+    # values an AI may see travel with the version that was applied, not with a mutable setting.
+    re.compile(r"privacy/mapping\.json"),
 )
 
 
@@ -79,6 +82,7 @@ FOLDER_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(rf"reports/{_ID}"),
     re.compile(r"distributions"),
     re.compile(r"themes"),
+    re.compile(r"privacy"),
     re.compile(r"assets"),
     re.compile(r"assets/[a-z0-9][a-z0-9._-]{0,40}"),
 )
@@ -96,7 +100,7 @@ ALLOWED_TEXT: str = (
     "specs/NNN-nombre/checklists/<nombre>.md; integrations/<id>/integration.yaml; "
     "integrations/<id>/queries/<nombre>.sql; integrations/<id>/requests/<nombre>.yaml; "
     "reports/<id>/report.yaml; distributions/<id>.yaml; themes/<id>.yaml; "
-    "assets/[<carpeta>/]<nombre>.{png,jpg,jpeg,webp,svg}"
+    "privacy/mapping.json; assets/[<carpeta>/]<nombre>.{png,jpg,jpeg,webp,svg}"
 )
 
 KINDS = ("fuente", "integracion", "reporte", "distribucion")

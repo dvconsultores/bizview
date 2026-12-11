@@ -1,0 +1,51 @@
+{
+  "id": "scope-kpis-es",
+  "spec_ref": "US1.1+US1.3",
+  "locale": "es",
+  "fetch_payload": {
+    "views": [
+      {
+        "type": "kpis",
+        "id": "resumen",
+        "items": [
+          {
+            "metric": "net_sales",
+            "label": "Ventas netas",
+            "format": "currency",
+            "better": "higher",
+            "value": 165502.98,
+            "previous": 150000,
+            "change": {
+              "pct": 10.3,
+              "new": false
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "selection": {
+    "period": "custom",
+    "from": "2026-09-27",
+    "to": "2026-09-28",
+    "compare": "previous_period"
+  },
+  "filters": {
+    "product": [
+      "Vacuna_triple"
+    ]
+  },
+  "expected": {
+    "report": "Ventas",
+    "period": "2026-09-27 – 2026-09-28",
+    "compare": "previous_period",
+    "filters": [
+      "Producto: Vacuna_triple"
+    ],
+    "values": [
+      "Ventas netas: 165 502,98 USD"
+    ],
+    "unsupported": false,
+    "limitation_required": false
+  }
+}

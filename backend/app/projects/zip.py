@@ -20,7 +20,7 @@ from app.services import audit
 
 MAX_RATIO = 100
 LAYOUT_TOPS = {"specs", "integrations", "reports", "distributions", "themes", "assets", ".specify",
-               "project.yaml"}
+               "privacy", "project.yaml"}
 
 README = """# {name}
 

@@ -178,9 +178,10 @@ Entorno de desarrollo, pruebas y convenciones: [CONTRIBUTING.md](CONTRIBUTING.md
   pide por URL.
 - La importación valida antes de que algo corra: tipos de archivo, tamaños, contenido comprobado por
   bytes y SVG saneado.
-- Ninguna IA escribe dentro del producto. El proveedor opcional sirve la página de ayuda de solo
-  lectura; los paquetes de estructura que le das a una IA externa llevan estructura, conteos y
-  formas: nunca credenciales, hosts ni valores de filas.
+- Ninguna IA escribe dentro del producto. La IA opcional sirve las preguntas y el análisis de
+  resultados de analítica y el generador de paquetes de estructura, y cada petición sale por el
+  proxy interno de privacidad de la instalación (078). Los paquetes de estructura que le das a una
+  IA externa llevan estructura, conteos y formas: nunca credenciales, hosts ni valores de filas.
 
 Reporta vulnerabilidades en privado desde la pestaña *Security* de GitHub: [SECURITY.md](SECURITY.md).
 

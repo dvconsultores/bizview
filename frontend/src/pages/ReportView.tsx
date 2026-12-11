@@ -1,4 +1,4 @@
-import { CalendarClock, Code, FileDown, History, Mail, Moon, Share2, Sun, Tv } from "lucide-react";
+import { CalendarClock, Code, FileDown, History, Mail, Moon, Share2, Sparkles, Sun, Tv } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { api, ApiError } from "../api/client";
@@ -107,6 +107,8 @@ import { ShareLinksPanel } from "../components/sharing/ShareLinksPanel";
 import { WidgetsPanel } from "../components/sharing/WidgetsPanel";
 import { SubscriptionsPanel } from "../components/sharing/SubscriptionsPanel";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { ResultAnalysisPanel } from "../components/analytics/ResultAnalysisPanel";
+import type { AnalyticsSelection } from "../analytics/types";
 
 async function downloadPdf(
   id: string,
@@ -158,6 +160,8 @@ export function ReportView() {
   const [pdfError, setPdfError] = useState<string | null>(null);
   // Feature 030: filters open the side/bottom sheet; parameters open a compact inline panel.
   const [panel, setPanel] = useState<"filters" | "params" | null>(null);
+  // Feature 077: the "Analyze this dashboard result" view.
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   const { setPalette, tokens, resolved } = useTheme();
   const [shownAt, setShownAt] = useState<Date | null>(null);
   const [storedMode, setStoredMode] = useAutoRefreshMode(id);
@@ -356,6 +360,15 @@ export function ReportView() {
   const applied = useMemo(
     () => (def ? parseSelection(params, def) : null),
     [params, def],
+  );
+  // Feature 077: the analysis uses the same selection the dashboard fetched.
+  const analyticsSelection = useMemo<AnalyticsSelection | null>(
+    () => (applied ? {
+      period: applied.period, from: applied.from || null, to: applied.to || null,
+      compare: applied.compare, compare_from: applied.compareFrom || null,
+      compare_to: applied.compareTo || null, filters: applied.filters,
+    } : null),
+    [applied],
   );
   // Feature 065: installation default → report override → the viewer's own choice.
   const textSize = useReportTextSize(def);
@@ -756,6 +769,13 @@ export function ReportView() {
                   show: csvAvailable,
                 },
                 {
+                  id: "analyze",
+                  label: t.analytics.analyze,
+                  icon: Sparkles,
+                  onClick: () => setAnalysisOpen(true),
+                  show: fresh && !!data && !!analyticsSelection,
+                },
+                {
                   id: "share",
                   label: t.reportActions.share,
                   icon: Share2,
@@ -1053,6 +1073,21 @@ export function ReportView() {
       >
         {sharePanel === "schedules" && dashCode ? (
           <SubscriptionsPanel code={dashCode} def={def} />
+        ) : null}
+      </View>
+
+      <View
+        open={analysisOpen}
+        title={t.analytics.analysis.title}
+        onClose={() => setAnalysisOpen(false)}
+      >
+        {analysisOpen && analyticsSelection && data ? (
+          <ResultAnalysisPanel
+            reportId={id}
+            selection={analyticsSelection}
+            resultVersion={data.freshness.data_version}
+            result={data}
+          />
         ) : null}
       </View>
       </div>

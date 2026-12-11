@@ -858,5 +858,9 @@ MESSAGES: dict[str, str] = {
     "analytics.error.user_cap": "Alcanzaste tu límite de preguntas de este mes.",
     "analytics.error.rate_limited": "Demasiadas preguntas seguidas. Espera unos minutos.",
     "analytics.error.busy": "Hay demasiadas preguntas en curso. Inténtalo en un momento.",
+    # feature 077 — result-based AI analysis
+    "analytics.error.stale_result": "El resultado del panel cambió. Recarga el panel e inténtalo de nuevo.",
+    "analytics.error.invalid_result": "No pude leer el resultado del panel. Recarga e inténtalo de nuevo.",
+    "analytics.error.invalid_analysis": "El modelo devolvió una respuesta que no se pudo validar.",
 
 }

@@ -15,6 +15,7 @@ from app.analytics.schema import (
     AnalyticsAccessIn,
     AnalyticsAskIn,
     AnalyticsSettingsIn,
+    AnalyzeResultIn,
 )
 from app.api.schemas import RoleGrantIn
 from app.auth.deps import client_ip, current_user, require_admin, require_superuser
@@ -55,6 +56,15 @@ def analytics_ask(body: AnalyticsAskIn, request: Request,
             selection=body.selection, previous_scope=body.previous_scope,
             previous_query=body.previous_query, choice_id=body.choice_id,
             locale=body.locale, ip=client_ip(request))
+    except analytics_service.AnalyticsDenied as exc:
+        raise ApiError(exc.status, exc.code, t(exc.message_key)) from None
+
+
+@router.post("/analyze")
+def analytics_analyze(body: AnalyzeResultIn, request: Request,
+                      user: AppUser = Depends(current_user), db: Session = DB):
+    try:
+        return analytics_service.analyze(db, user, body=body, ip=client_ip(request))
     except analytics_service.AnalyticsDenied as exc:
         raise ApiError(exc.status, exc.code, t(exc.message_key)) from None
 

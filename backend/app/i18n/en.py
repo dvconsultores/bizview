@@ -864,5 +864,9 @@ MESSAGES: dict[str, str] = {
     "analytics.error.user_cap": "You reached this month's question limit.",
     "analytics.error.rate_limited": "Too many questions in a row. Wait a few minutes.",
     "analytics.error.busy": "Too many questions in progress. Try again in a moment.",
+    # feature 077 — result-based AI analysis
+    "analytics.error.stale_result": "The dashboard result changed. Reload the dashboard and try again.",
+    "analytics.error.invalid_result": "I could not read the dashboard result. Reload and try again.",
+    "analytics.error.invalid_analysis": "The model returned a response that could not be validated.",
 
 }

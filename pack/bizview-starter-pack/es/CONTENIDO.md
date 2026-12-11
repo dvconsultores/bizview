@@ -37,6 +37,7 @@ toca · **CLI** = lo genera `bizview`.
 | `.bizview/schemas/*` | Para tu IA | BizView | Los esquemas JSON que valida BizView. Nunca se importan. |
 | `.bizview/preset.yaml` | Para tu IA | BizView | El resumen del contrato: qué esquema aplica a cada archivo y las reglas. Nunca se importa. |
 | `bizview.lock` | No | CLI | Huella de un árbol ya validado. Informativo; la importación lo ignora. |
+| `privacy/mapping.json` | No | BizView | El esqueleto de privacidad: qué valores puede ver una IA y qué hace BizView con ellos. Se importa y viaja con la versión aplicada; sin él rigen los valores por defecto del producto. |
 
 ## Reglas de nombres
 

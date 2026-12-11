@@ -5,12 +5,15 @@ and uses the report engine for every number.
 """
 from __future__ import annotations
 
+import json
 import re
 import time
 from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.ai import AIError, get_provider
+from app.ai import privacy as opp_privacy
 from app.analytics import (
     answer,
     catalogue,
@@ -18,11 +21,13 @@ from app.analytics import (
     limits,
     matcher,
     parser,
+    result_context,
     schema,
     settings,
     timeframe,
 )
 from app.analytics import audit as analytics_audit
+from app.analytics import privacy as analysis_privacy
 from app.analytics.model import fallback as model_fallback
 from app.api import reports as reports_api
 from app.config import get_settings
@@ -436,3 +441,164 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
         analytics_audit.record(db, row, ip=ip)
         db.commit()
         raise
+
+
+def _has_visible_values(payload: dict | None) -> bool:
+    """True when the fetched result carries at least one non-null visible value to interpret."""
+    if not isinstance(payload, dict):
+        return False
+    for view in payload.get("views") or []:
+        if not isinstance(view, dict):
+            continue
+        if view.get("error") or view.get("empty"):
+            continue
+        kind = view.get("type")
+        if kind == "kpis":
+            if any(item.get("value") is not None for item in (view.get("items") or [])
+                   if isinstance(item, dict)):
+                return True
+        elif kind == "trend":
+            if any(point.get("value") is not None for point in (view.get("points") or [])
+                   if isinstance(point, dict)):
+                return True
+        elif kind == "ranking":
+            if any(item.get("value") is not None for item in (view.get("items") or [])
+                   if isinstance(item, dict)):
+                return True
+        elif kind == "table":
+            if view.get("rows"):
+                return True
+    return False
+
+
+def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
+            ip: str | None = None) -> dict:
+    """Feature 077: analyze the already-fetched dashboard result without a new data query.
+
+    The scope and result version are revalidated server-side, the context is bounded and
+    privacy-safe, and the AI is used only for interpretation. The same entitlement, rate limit,
+    audit and usage policies as `ask` apply.
+    """
+    started = time.monotonic()
+    why = settings.reason(db, user)
+    if why is not None:
+        _deny(db, user, why, status_code=429 if why == "rate_limited" else 403, ip=ip,
+              retry_after=limits.COOLDOWN_SECONDS if why == "rate_limited" else None)
+    if not limits.check_concurrency(settings.live_count(db)).allowed:
+        _deny(db, user, "busy", status_code=429, ip=ip)
+
+    stored = (body.question if settings.config(db)["store_questions"] and body.question else None)
+    row = analytics_audit.start(db, user_id=user.id, report_id=body.report_id, question=stored)
+    try:
+        ctx = reports_api.report_context(db, user, body.report_id)
+        try:
+            sel, filters = _selection(ctx, body.selection)
+        except ApiError:
+            # The engine re-validates the closed selection: a forged scope is refused.
+            _deny_result(db, user, row, "invalid_selection", status_code=422, ip=ip,
+                         started=started)
+        current_version, _ = engine.data_version(db, ctx)
+        result_version = body.result_version or current_version
+        # A direct report's `data_version` is a cache bucket (`v{id}-d{bucket}`): when the bucket
+        # rolls (the source's `cache_seconds`), a result fetched before the roll is refused here as
+        # stale even if the source data did not change. The reader refreshes the dashboard and
+        # analyzes the newly fetched result; the comparison itself stays a plain equality check.
+        if body.result_version and body.result_version != current_version:
+            _deny_result(db, user, row, "stale_result", status_code=409, ip=ip, started=started)
+        payload = body.result
+        if not isinstance(payload, dict):
+            _deny_result(db, user, row, "invalid_result", status_code=422, ip=ip, started=started)
+        if len(json.dumps(payload, default=str)) > limits.MAX_BYTES:
+            _deny_result(db, user, row, "invalid_result", status_code=422, ip=ip, started=started)
+
+        scope = result_context.scope_document(ctx, sel, filters, body.locale)
+        tokens_in = tokens_out = 0
+        if not _has_visible_values(payload):
+            analysis = result_context.empty_analysis(result_version, body.locale)
+            engine_used = "none"
+            caveats = ["partial_period"] if sel.partial else []
+        else:
+            context = result_context.build_context(ctx, payload, sel, filters, result_version,
+                                                   body.locale)
+            caveats = context.get("caveats") or []
+            try:
+                provider = get_provider(get_settings())
+                plan = analysis_privacy.analysis_plan(
+                    ctx.version, body.report_id, context, question=body.question,
+                    previous_analysis=body.previous_analysis)
+                with opp_privacy.scope(plan):
+                    reply = provider.complete(
+                        result_context.user_prompt(context, body.question,
+                                                   body.previous_analysis, body.locale),
+                        system=result_context.system_prompt(), max_tokens=1600, effort="low")
+            except AIError as exc:
+                raise schema.AnalyticsError("model_unavailable", exc.code) from None
+            try:
+                analysis = result_context.parse_model_output(
+                    reply.text, result_version=result_version)
+            except ValueError as exc:
+                raise schema.AnalyticsError("invalid_analysis", str(exc)) from None
+            engine_used = "model"
+            tokens_in = getattr(reply, "tokens_in", 0) or 0
+            tokens_out = getattr(reply, "tokens_out", 0) or 0
+
+        limitations = list(analysis.limitations)
+        for caveat in result_context.caveat_limitations(caveats, body.locale):
+            if caveat not in limitations:
+                limitations.append(caveat)
+
+        # Count exactly once, then read the remaining quota so the returned number includes it.
+        settings.add_usage(db, user.id, questions=1, prompt_tokens=tokens_in,
+                           completion_tokens=tokens_out)
+        document = {
+            "status": "answered", "engine": engine_used, "scope": scope,
+            "summary": analysis.summary,
+            "observations": [item.model_dump() for item in analysis.observations],
+            "changes": [item.model_dump() for item in analysis.changes],
+            "risks": [item.model_dump() for item in analysis.risks],
+            "opportunities": [item.model_dump() for item in analysis.opportunities],
+            "recommendations": [item.model_dump() for item in analysis.recommendations],
+            "limitations": limitations,
+            "follow_up_questions": analysis.follow_up_questions,
+            "result_version": analysis.result_version,
+            "duration_ms": int((time.monotonic() - started) * 1000),
+            "remaining": _remaining(db, user),
+        }
+        analytics_audit.finish(db, row, outcome="answered", engine=engine_used, scope=scope,
+                               query={"kind": "analysis"}, answer=document,
+                               duration_ms=document["duration_ms"])
+        analytics_audit.record(db, row, ip=ip)
+        db.commit()
+        return document
+    except AnalyticsDenied:
+        raise
+    except ApiError:
+        analytics_audit.finish(db, row, outcome="refused", error="report_unavailable",
+                               duration_ms=int((time.monotonic() - started) * 1000))
+        analytics_audit.record(db, row, ip=ip)
+        db.commit()
+        raise
+    except schema.AnalyticsError as exc:
+        message_key = ("analytics.error.model_unavailable" if exc.reason == "model_unavailable"
+                       else "analytics.error.invalid_analysis")
+        analytics_audit.finish(db, row, outcome="error", error=exc.reason,
+                               duration_ms=int((time.monotonic() - started) * 1000))
+        analytics_audit.record(db, row, ip=ip)
+        db.commit()
+        raise AnalyticsDenied(503, exc.reason, message_key) from None
+    except Exception:
+        analytics_audit.finish(db, row, outcome="error", error="internal",
+                               duration_ms=int((time.monotonic() - started) * 1000))
+        analytics_audit.record(db, row, ip=ip)
+        db.commit()
+        raise
+
+
+def _deny_result(db: Session, user: AppUser, row, code: str, *, status_code: int,
+                 ip: str | None, started: float) -> None:
+    """Refuse an analysis attempt after it started, leaving exactly one terminal audit row."""
+    analytics_audit.finish(db, row, outcome="refused", error=code,
+                           duration_ms=int((time.monotonic() - started) * 1000))
+    analytics_audit.record(db, row, ip=ip)
+    db.commit()
+    raise AnalyticsDenied(status_code, code, f"analytics.error.{code}")

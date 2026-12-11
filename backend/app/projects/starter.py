@@ -26,7 +26,7 @@ from app.projects import zip as project_zip
 TEMPLATE_ENV = "STARTER_TEMPLATE_PATH"
 
 
-def _source_structure(db: Session, source: str) -> tuple[dict[str, str], str | None]:
+def _source_structure(db: Session, source: str) -> tuple[dict[str, str], str | None, dict | None]:
     """`sources/<name>/structure.{md,json}` for one registered source, or no files and a reason.
 
     Structure only: the generator of 048/052 never carries a credential, a host or a row value
@@ -44,9 +44,49 @@ def _source_structure(db: Session, source: str) -> tuple[dict[str, str], str | N
     try:
         document = structure_service.build(db, src, get_settings())
     except Exception:                                   # unreachable source: the pack still serves
-        return {}, "unavailable"
+        return {}, "unavailable", None
     return {f"{folder}/structure.md": enriched_markdown(document),
-            f"{folder}/structure.json": enriched_json(document)}, "included"
+            f"{folder}/structure.json": enriched_json(document)}, "included", document
+
+
+def _privacy_mapping(document: dict | None) -> str:
+    """The privacy skeleton of feature 078, as the project's `privacy/mapping.json`.
+
+    It carries the surface defaults every AI key goes through and, when a source was chosen, one
+    row per scanned field: `mask` when the scan flags it personal or its name is a personal kind,
+    `keep` otherwise. It is data, versioned with the project: the applied workspace version is
+    what the AI surfaces read, so no setting and no migration can drift from it.
+    """
+    import json
+
+    from app.ai import privacy
+
+    fields = []
+    seen = set()
+    for table in (document or {}).get("tables") or []:
+        table_id = str(table.get("id") or "")
+        for field in table.get("fields") or []:
+            name = str(field.get("name") or "")
+            if not name:
+                continue
+            key = (table_id, name)
+            if key in seen:
+                continue
+            seen.add(key)
+            entity_type = privacy.type_for(name, context=table_id)
+            personal = bool(field.get("personal")) or entity_type != "VALUE"
+            entry = {"table": table_id, "field": name,
+                     "action": "mask" if personal else "keep"}
+            if personal:
+                entry["type"] = entity_type
+            fields.append(entry)
+    surfaces = {
+        surface: {"slots": {slot: {"action": action, **({"type": label} if label else {})}
+                            for slot, (action, label) in rules.items()}}
+        for surface, rules in privacy.DEFAULT_ACTIONS.items() if rules
+    }
+    document = {"version": 1, "surfaces": surfaces, "fields": fields}
+    return json.dumps(document, indent=2, ensure_ascii=False, sort_keys=False) + "\n"
 
 
 def build(db: Session, *, name: str, source: str | None = None, lang: str = "es",
@@ -60,10 +100,12 @@ def build(db: Session, *, name: str, source: str | None = None, lang: str = "es"
         files = pack.render(name=display, slug=slug, lang=lang, kind=kind)
     except pack.PackError as e:
         raise ApiError(422, "starter_invalid", str(e)) from e
-    structure, structure_state = ({}, None)
+    structure, structure_state, scanned = ({}, None, None)
     if source:
-        structure, structure_state = _source_structure(db, source)
+        structure, structure_state, scanned = _source_structure(db, source)
         files.update(structure)
+    # 078: every package carries the skeleton of what an AI may see, even when it has no source.
+    files["privacy/mapping.json"] = _privacy_mapping(scanned)
     limits = project_budgets.effective(db)
     report = shared_budgets.tally(
         [(path, len(text.encode("utf-8")), text.encode("utf-8")) for path, text in files.items()],

@@ -468,27 +468,32 @@ owned by the engine.
 
 ## 7. AI (optional)
 
-AI is off by default and everything works without it. It is used for the read-only help agent
-(033) and for **Generar estructura con IA**, the structure generator of each data source (052):
-authoring happens outside Bizview (043/045). The provider never receives detailed records, passwords, or personal data.
+AI is off by default and everything works without it. Every request goes through the installation's
+**internal privacy proxy** (OPP, feature 078): BizView declares the sensitive values of each request,
+the proxy masks them before they reach the provider and restores them in the answer. No provider is
+called directly, and an installation with AI enabled but no proxy configured fails closed.
 
-Claude (Anthropic):
-
-```ini
-AI_PROVIDER=anthropic
-AI_API_KEY=sk-ant-...
-# AI_MODEL=claude-opus-5-5   (default)
-```
-
-A local model, so no data leaves the customer's network (any OpenAI-compatible server, e.g.
-[Ollama](https://ollama.com), vLLM, LM Studio):
+The provider must speak the OpenAI Chat Completions contract and is set once, by the installation:
 
 ```ini
 AI_PROVIDER=openai_compatible
-AI_BASE_URL=http://ollama.internal:11434/v1
-AI_MODEL=llama3.1
-# AI_API_KEY=   (only if the server needs one)
+AI_BASE_URL=https://api.deepseek.com
+AI_MODEL=deepseek-chat
+AI_API_KEY=sk-...
+# The proxy's own upstream. Keep it equal to AI_BASE_URL; the OPP container reads it.
+OPP_UPSTREAM_BASE_URL=https://api.deepseek.com
+# Recommended: pin the proxy image by digest instead of the tag.
+# OPP_IMAGE=dvconsultores/opp@sha256:<digest>
 ```
+
+Anthropic's Messages API is not an OpenAI-compatible protocol and is **not proxied**:
+`AI_PROVIDER=anthropic` is refused at runtime. A local model works through the proxy when its
+container joins the `ai_private` network: add it there and point `OPP_UPSTREAM_BASE_URL` at its base
+(OPP appends `/chat/completions`).
+
+The proxy is internal-only: no host port, no Caddy route, no authentication of its own; only the
+backend and the worker resolve `opp:8080`, and Caddy answers 404 on its paths. Its health is
+`GET /healthz` (Administración → IA shows `opp.reachable`; a call never depends on that probe).
 
 Restart, sign in as the super user → **IA** → **Probar conexión**. The page reports success and
 response time, or the reason for failure (invalid key, model not found, unreachable, …). The key
@@ -496,7 +501,9 @@ is never shown.
 
 **Generar estructura con IA** (Fuentes de datos → a source → **Estructura**) spends the same
 provider: one press runs a scan, at most six model calls and a verification, and saves the structure
-pack the external AI reads. One optional setting bounds a run:
+pack the external AI reads. Each authoring package also carries `privacy/mapping.json`, the project's
+privacy skeleton (which fields an AI may see and what BizView masks on the way out). One optional
+setting bounds a run:
 
 ```ini
 # AI_STRUCTURE_TOKENS=150000    # tokens one generation may spend; 0 turns the button off
@@ -588,8 +595,9 @@ A failed call records its code and a redacted detail in `ai_status`, which
 `GET /api/health` reads (`configured`, `provider`, `model`, `healthy`, `blocking_code`) and
 **Administración → IA** shows with the provider's own words.
 
-Since 0.2.0 the AI is used **only** by the read-only help page: authoring moved outside Bizview
-(see [AUTHORING.md](./AUTHORING.md)) and no data, no project and no query is ever sent to a provider.
+The AI serves the analytics surfaces (questions and result analysis) and the structure generator;
+every request leaves through the internal privacy proxy described above. Authoring still happens
+outside Bizview (see [AUTHORING.md](./AUTHORING.md)): no project is authored inside the product.
 
 ### Sign in with Telegram (optional)
 

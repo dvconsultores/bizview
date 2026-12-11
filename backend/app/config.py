@@ -80,6 +80,16 @@ class Settings(BaseSettings):
     # Feature 052: one structure generation is a super user's deliberate action, so the ceiling is
     # per run (not per day): past it the run stops chunking and says what it did not examine.
     ai_structure_tokens: int = Field(default=150_000, ge=0)
+    # Feature 078: OPP is the internal privacy boundary. It is derived from AI_BASE_URL: when AI
+    # points at the internal proxy, no second proxy URL is needed in .env. The container's upstream
+    # remains installation-controlled by OPP_UPSTREAM_BASE_URL in Compose.
+    @property
+    def opp_base_url(self) -> str | None:
+        return self.ai_base_url if self.ai_provider == "openai_compatible" else None
+
+    # The same ceiling the deployment passes to OPP: the request is measured here first, so an
+    # oversized body is refused before it reaches the proxy.
+    opp_max_body_bytes: int = Field(default=1_048_576, ge=1024, le=16_777_216)
     # Origin checks run inside this window (SQL/HTTP), on the explicit validate action only.
     origin_check_timeout_seconds: float = Field(default=20, ge=1, le=120)
 
@@ -255,6 +265,7 @@ class Settings(BaseSettings):
         return v
 
     @field_validator("logo_url", "source_url", "ai_api_key", "ai_model", "ai_base_url",
+
                      "bizview_secret_key", "bizview_secret_key_previous", "database_url_origin",
                      "direct_bi_role", "google_client_id", "google_client_secret",
                      "google_allowed_domains", "google_redirect_uri", "legal_privacy_url",
@@ -509,6 +520,11 @@ class Settings(BaseSettings):
     @property
     def ai_enabled(self) -> bool:
         return self.ai_provider != "none" and not self.ai_missing
+
+    @property
+    def opp_missing(self) -> list[str]:
+        """What the installation still has to configure for AI to work through the proxy."""
+        return [] if self.opp_base_url else ["AI_BASE_URL"]
 
     @property
     def voice_key(self) -> SecretStr | None:

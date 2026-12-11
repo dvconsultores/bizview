@@ -1,0 +1,56 @@
+{
+  "id": "mixed-currency-en",
+  "spec_ref": "U2",
+  "locale": "en",
+  "fetch_payload": {
+    "views": [
+      {
+        "type": "kpis",
+        "id": "resumen",
+        "currency": "USD",
+        "items": [
+          {
+            "metric": "net_sales",
+            "label": "Net sales (USD)",
+            "format": "currency",
+            "better": "higher",
+            "value": 1000
+          }
+        ]
+      },
+      {
+        "type": "kpis",
+        "id": "resumen_eur",
+        "currency": "EUR",
+        "items": [
+          {
+            "metric": "net_sales",
+            "label": "Net sales (EUR)",
+            "format": "currency",
+            "better": "higher",
+            "value": 900
+          }
+        ]
+      }
+    ]
+  },
+  "selection": {
+    "period": "custom",
+    "from": "2026-09-27",
+    "to": "2026-09-28",
+    "compare": "previous_period"
+  },
+  "filters": {},
+  "expected": {
+    "report": "Sales",
+    "period": "2026-09-27 – 2026-09-28",
+    "compare": "previous_period",
+    "filters": [],
+    "values": [
+      "Net sales (USD): 1 000 USD",
+      "Net sales (EUR): 900 EUR"
+    ],
+    "unsupported": false,
+    "limitation_required": true
+  }
+}

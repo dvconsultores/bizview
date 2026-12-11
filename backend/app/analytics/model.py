@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 
 from app.ai import AIError, get_provider
+from app.ai import privacy as opp_privacy
+from app.analytics.privacy import query_plan
 from app.analytics.schema import AnalyticsError, AnalyticsQuery
 from app.config import Settings
 
@@ -64,8 +66,9 @@ def fallback(question: str, catalogue: dict, *, locale: str,
     except AIError as exc:
         raise AnalyticsError("model_unavailable", exc.code) from None
     try:
-        reply = provider.complete(_prompt(question, catalogue, locale), system=SYSTEM,
-                                  max_tokens=400, effort="low")
+        with opp_privacy.scope(query_plan(catalogue)):
+            reply = provider.complete(_prompt(question, catalogue, locale), system=SYSTEM,
+                                      max_tokens=400, effort="low")
     except AIError as exc:
         raise AnalyticsError("model_unavailable", exc.code) from None
     text = _FENCE.sub("", (reply.text or "").strip()).strip()

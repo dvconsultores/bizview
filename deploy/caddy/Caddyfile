@@ -68,6 +68,15 @@
 		respond "Unknown host" 421
 	}
 
+	# 078: the privacy proxy is never public. These are the paths of OPP itself and of the internal
+	# hop; they answer 404 at the edge even if a future route, a misconfigured upstream or an
+	# operator's test asks for them. There is no reverse_proxy to `opp` anywhere in this file, and
+	# Caddy is not a member of the proxy's network, so the edge cannot reach it either.
+	@opp_paths path /health /healthz /v1/chat/completions /chat/completions /opp /opp/*
+	handle @opp_paths {
+		respond "Not found" 404
+	}
+
 	handle /api/* {
 		reverse_proxy backend:8000 {
 			health_uri /api/health

@@ -150,7 +150,7 @@ def enable_app_loggers():
                 obj.disabled = False
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def database():
     before = outside_snapshot()
     drop_test_schema()
@@ -164,7 +164,13 @@ def database():
 
 
 @pytest.fixture(autouse=True)
-def clean(database):
+def clean(request):
+    # Pure tests (marked `nodatabase`) run without PostgreSQL; every other test keeps the full
+    # migrate/truncate cycle exactly as before, because the fixture is requested lazily here.
+    if request.node.get_closest_marker("nodatabase"):
+        yield
+        return
+    request.getfixturevalue("database")
     sql("TRUNCATE audit_event, user_session, dashboard_access, recovery_code, data_source, "
         "security_state, login_throttle, integration_run_request, integration_run, "
         "report_cache, api_token, workspace_version, integration_control, share_link, "

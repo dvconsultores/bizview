@@ -28,7 +28,7 @@ from bizview_cli.structure import (
 )
 from sqlalchemy.orm import Session
 
-from app.ai import AIError, get_provider, state
+from app.ai import AIError, get_provider, privacy, state
 from app.config import Settings
 from app.engine.extract import Cancelled
 from app.errors import ApiError, is_timeout_text
@@ -36,6 +36,7 @@ from app.i18n import M
 from app.models import DataSource
 from app.sources import structure_scan
 from app.sources.connectors import registry
+from app.sources.privacy import structure_plan
 
 log = logging.getLogger("app.structure_ai")
 
@@ -213,12 +214,14 @@ def enrich(scan: dict, settings: Settings,
                  "suggested_metrics": [], "dropped": []}
     usage = {"tokens": 0, "chunks": 0, "incomplete": []}
     seen_tables: set[str] = set()
+    plan = structure_plan(scan)
     for chunk in chunks(scan, ceiling=settings.ai_structure_tokens):
         _check_cancel(cancel)
         if usage["tokens"] >= settings.ai_structure_tokens:
             usage["incomplete"].append(str(chunk.get("scope")))
             continue
-        reply, answer = _answer(chunk, provider)
+        with privacy.scope(plan):
+            reply, answer = _answer(chunk, provider)
         usage["tokens"] += (reply.tokens_in or 0) + (reply.tokens_out or 0)
         usage["chunks"] += 1
         for table in answer.get("tables") or []:

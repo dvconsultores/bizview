@@ -173,9 +173,10 @@ Development setup, tests and conventions: [CONTRIBUTING.md](CONTRIBUTING.md).
 - The origin databases are read-only for Bizview; connections refuse loopback, link-local and
   cloud-metadata addresses, and so do the fetches of an image a report asks for by URL.
 - Import validates before anything runs: file types, sizes, content sniffing and SVG sanitisation.
-- No AI authors inside the product. The optional provider serves the read-only help page; the
-  structure packs you hand to an external AI contain structure, counts and shapes — never
-  credentials, hosts or row values.
+- No AI authors inside the product. The optional AI serves analytics questions and result
+  analysis plus the structure pack generator, and every request leaves through the installation's
+  internal privacy proxy (078). The structure packs you hand to an external AI contain structure,
+  counts and shapes — never credentials, hosts or row values.
 
 Report vulnerabilities privately through GitHub's *Security* tab: [SECURITY.md](SECURITY.md).
 

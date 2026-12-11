@@ -62,7 +62,7 @@ bizview-cli = { path = "../cli", editable = true }
 testpaths = ["tests"]
 addopts = "-q"
 pythonpath = ["."]
-markers = ["slow: opt-in performance tests (run with BIZVIEW_SLOW_TESTS=1)"]
+markers = ["slow: opt-in performance tests (run with BIZVIEW_SLOW_TESTS=1)", "nodatabase: pure tests that run without the PostgreSQL test database"]
 
 [tool.ruff]
 line-length = 100

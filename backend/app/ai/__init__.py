@@ -1,11 +1,15 @@
 """Optional AI provider layer (constitution VIII).
 
 Only strings composed by product code reach a provider: aggregates and metadata, never raw source
-records, credentials, or users' personal data. Two features call `complete()`: the read-only help
-agent (feature 033), and the structure generator of 052, which sends the scan of a source — describe
-output, response shapes and formats — never a row value. The in-app authoring agent that 045 removed
-does not come back through either of them.
-Provider keys never leave this package: errors are redacted before they surface.
+records, credentials, or users' personal data. The structure generator of 052 sends the scan of a
+source — describe output, response shapes and formats — never a row value; the analytics surfaces
+send bounded context and a names-only catalogue.
+
+Feature 078: the one provider this module answers is the internal OPP privacy proxy. Every request
+declares its sensitive values (`app.ai.privacy`) and leaves through OPP, which masks them before
+the upstream sees them and restores them in the answer. There is no direct provider client in the
+product path; when OPP is unavailable the call fails closed. Provider keys never leave this
+package: errors are redacted before they surface.
 """
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -68,11 +72,15 @@ def redact(text: str, secret: str | None, limit: int = 200) -> str:
 
 
 def get_provider(settings: Settings) -> Provider:
-    """The configured provider; raises AIError('not_configured') when AI is off or incomplete."""
+    """The configured provider — always OPP. Raises `not_configured` when AI is off, incomplete or
+    the proxy is not configured: an installation without the proxy sends nothing."""
     if not settings.ai_enabled:
         raise AIError("not_configured")
-    if settings.ai_provider == "anthropic":
-        from app.ai.anthropic_provider import AnthropicProvider
-        return AnthropicProvider(settings)
-    from app.ai.openai_compatible import OpenAICompatibleProvider
-    return OpenAICompatibleProvider(settings)
+    if settings.ai_provider != "openai_compatible":
+        # OPP fronts an OpenAI-compatible chat API. A protocol it cannot proxy (the Anthropic
+        # Messages API) is refused here instead of being sent around the proxy.
+        raise AIError("provider_error", "opp:unsupported_provider")
+    if not settings.opp_base_url:
+        raise AIError("not_configured")
+    from app.ai.opp import OPPProvider
+    return OPPProvider(settings)

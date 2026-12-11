@@ -1,6 +1,12 @@
 import { ApiError } from "../api/client";
 import { currentLocale } from "../i18n/live";
-import type { AnalyticsResult, AnalyticsSelection, AnalyticsStatus } from "../analytics/types";
+import type { ReportData } from "../api/types";
+import type {
+  AnalyticsResult,
+  AnalyticsSelection,
+  AnalyticsStatus,
+  ResultAnalysis,
+} from "../analytics/types";
 
 const CACHE = { cache: "no-store" as RequestCache };
 
@@ -49,6 +55,22 @@ export async function setMyAnalytics(enabled: boolean): Promise<{ enabled: boole
   });
   if (!response.ok) throw await errorOf(response);
   return response.json() as Promise<{ enabled: boolean }>;
+}
+
+export async function analyzeResultJson(
+  reportId: string, selection: AnalyticsSelection, resultVersion: string,
+  result: ReportData, question?: string, previousAnalysis?: ResultAnalysis,
+): Promise<ResultAnalysis> {
+  const response = await fetch("/api/analytics/analyze", {
+    method: "POST", credentials: "same-origin", ...CACHE,
+    headers: { Accept: "application/json", "Accept-Language": currentLocale(),
+      "Content-Type": "application/json", "X-Requested-With": "fetch" },
+    body: JSON.stringify({ report_id: reportId, selection, result_version: resultVersion,
+      result, question: question ?? null,
+      previous_analysis: previousAnalysis ?? null, locale: currentLocale() }),
+  });
+  if (!response.ok) throw await errorOf(response);
+  return response.json() as Promise<ResultAnalysis>;
 }
 
 export async function grantAnalytics(

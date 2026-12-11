@@ -64,3 +64,35 @@ export interface AnalyticsSelection {
   compare_to?: string | null;
   filters?: Record<string, string[]>;
 }
+
+// --- Feature 077: result-based AI analysis ----------------------------------------------------
+
+export interface ResultAnalysisItem {
+  text: string;
+  evidence: string[];
+}
+
+export interface ResultAnalysis {
+  status: "answered";
+  engine: "model" | "none";
+  scope: {
+    report: { id: string; title: string; currency?: string };
+    selection: {
+      period: string; period_label?: string;
+      current: { from: string; to: string };
+      compare: string; previous: { from: string; to: string } | null;
+    };
+    filters: { dimension: string; label: string; values: string[] }[];
+  };
+  summary: string;
+  observations: ResultAnalysisItem[];
+  changes: ResultAnalysisItem[];
+  risks: ResultAnalysisItem[];
+  opportunities: ResultAnalysisItem[];
+  recommendations: ResultAnalysisItem[];
+  limitations: string[];
+  follow_up_questions: string[];
+  result_version: string;
+  duration_ms: number;
+  remaining: { questions?: number; month?: string };
+}

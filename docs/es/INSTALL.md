@@ -486,28 +486,33 @@ ejecución de cada integración, y ejecuta una a demanda. Las tablas de dataset 
 
 ## 7. IA (opcional)
 
-La IA está apagada por defecto y todo funciona sin ella. Se usa para el agente de ayuda de solo
-lectura (033) y para **Generar estructura con IA**, el generador de estructura de cada fuente de datos
-(052): la autoría ocurre fuera de Bizview (043/045). El proveedor nunca recibe registros detallados,
-contraseñas ni datos personales.
+La IA está apagada por defecto y todo funciona sin ella. Cada petición pasa por el **proxy interno de
+privacidad** de la instalación (OPP, feature 078): BizView declara los valores sensibles de la
+petición, el proxy los enmascara antes de que lleguen al proveedor y los restaura en la respuesta.
+Ningún proveedor se llama directamente; una instalación con IA activada y sin proxy configurado falla
+cerrada.
 
-Claude (Anthropic):
-
-```ini
-AI_PROVIDER=anthropic
-AI_API_KEY=sk-ant-...
-# AI_MODEL=claude-opus-5-5   (por defecto)
-```
-
-Un modelo local, para que ningún dato salga de la red del cliente (cualquier servidor compatible con
-OpenAI, p. ej. [Ollama](https://ollama.com), vLLM, LM Studio):
+El proveedor debe hablar el contrato OpenAI Chat Completions y se configura una vez, por instalación:
 
 ```ini
 AI_PROVIDER=openai_compatible
-AI_BASE_URL=http://ollama.internal:11434/v1
-AI_MODEL=llama3.1
-# AI_API_KEY=   (solo si el servidor necesita una)
+AI_BASE_URL=https://api.deepseek.com
+AI_MODEL=deepseek-chat
+AI_API_KEY=sk-...
+# El destino propio del proxy. Déjalo igual que AI_BASE_URL; lo lee el contenedor OPP.
+OPP_UPSTREAM_BASE_URL=https://api.deepseek.com
+# Recomendado: fija la imagen del proxy por digest en vez de por etiqueta.
+# OPP_IMAGE=dvconsultores/opp@sha256:<digest>
 ```
+
+La API de mensajes de Anthropic no es un protocolo compatible con OpenAI y **no se proxifica**:
+`AI_PROVIDER=anthropic` se rechaza en ejecución. Un modelo local funciona a través del proxy cuando
+su contenedor se une a la red `ai_private`: añádelo a esa red y apunta `OPP_UPSTREAM_BASE_URL` a su
+base (OPP añade `/chat/completions`).
+
+El proxy es solo interno: sin puerto en el host, sin ruta en Caddy, sin autenticación propia; solo el
+backend y el worker resuelven `opp:8080`, y Caddy responde 404 en sus rutas. Su salud es
+`GET /healthz` (Administración → IA muestra `opp.reachable`; una llamada nunca depende de esa sonda).
 
 Reinicia, entra como superusuario → **IA** → **Probar conexión**. La página informa el éxito y el
 tiempo de respuesta, o el motivo del fallo (clave inválida, modelo inexistente, inalcanzable, …). La
@@ -515,7 +520,9 @@ clave nunca se muestra.
 
 **Generar estructura con IA** (Fuentes de datos → una fuente → **Estructura**) gasta el mismo
 proveedor: una pulsación hace un escaneo, como mucho seis llamadas al modelo y una verificación, y
-guarda el paquete de estructura que lee la IA externa. Un ajuste opcional limita una ejecución:
+guarda el paquete de estructura que lee la IA externa. Además, cada paquete de autoría lleva
+`privacy/mapping.json`, el esqueleto de privacidad del proyecto (qué campos puede ver una IA y qué
+enmascara BizView al salir). Un ajuste opcional limita una ejecución:
 
 ```ini
 # AI_STRUCTURE_TOKENS=150000    # tokens que puede gastar una generación; 0 apaga el botón
@@ -581,9 +588,9 @@ Una llamada fallida registra su código y un detalle redactado en `ai_status`, q
 lee (`configured`, `provider`, `model`, `healthy`, `blocking_code`) y **Administración → IA** muestra
 con las palabras del propio proveedor.
 
-Desde la 0.2.0 la IA se usa **solo** en la página de ayuda de solo lectura: la autoría se mudó fuera
-de Bizview (ver [AUTHORING.md](AUTHORING.md)) y ningún dato, proyecto ni consulta se envía jamás a
-un proveedor.
+La IA sirve las superficies de analítica (preguntas y análisis de resultados) y el generador de
+estructura; cada petición sale por el proxy interno de privacidad descrito arriba. La autoría sigue
+fuera de Bizview (ver [AUTHORING.md](AUTHORING.md)): ningún proyecto se escribe dentro del producto.
 
 ### Ingreso con Telegram (opcional)
 

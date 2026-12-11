@@ -301,15 +301,22 @@ PROJECT_MAX_MB=20
 # services of this installation. With a fixed version tag it waits until the tag changes.
 WATCHTOWER_POLL_INTERVAL=300
 
-# AI (optional, off by default; used only by the read-only help agent since 045).
-# Providers: none | anthropic | openai_compatible
-#   anthropic:          AI_API_KEY required; AI_MODEL defaults to claude-opus-5-5
-#   openai_compatible:  AI_BASE_URL (e.g. http://ollama:11434/v1) and AI_MODEL required
+# AI (optional, off by default). Since 078 every AI request leaves through the internal privacy
+# proxy (OPP): no provider is called directly and an installation without the proxy sends nothing.
+# Providers: none | openai_compatible
+#   openai_compatible:  AI_BASE_URL (e.g. https://api.deepseek.com) and AI_MODEL required
+#   anthropic:          not proxied by OPP (it speaks the OpenAI chat contract) and refused.
 AI_PROVIDER=none
 AI_API_KEY=
 AI_MODEL=
 AI_BASE_URL=
 AI_TIMEOUT_SECONDS=30
+# The proxy is internal-only: no published port, no Caddy route, no authentication of its own.
+# OPP_UPSTREAM_BASE_URL is the OpenAI-compatible base the proxy forwards to; keep it equal to
+# AI_BASE_URL. It is read by the proxy container, so no user request can choose the destination.
+OPP_UPSTREAM_BASE_URL=https://api.deepseek.com
+# Pin the proxy image by digest for this installation (recommended):
+# OPP_IMAGE=dvconsultores/opp@sha256:<digest>
 
 # Email and shared links (optional, off by default). Email is on when SMTP_HOST and SMTP_FROM
 #   are set; the worker service sends the mail. Test: docker compose run --rm backend python -m
@@ -358,6 +365,11 @@ services:
     environment:
       PROJECTS_DIR: /app/data/projects
       IMAGE_CACHE_DIR: /app/data/image-cache
+      AI_BASE_URL: http://opp:8080/v1     # 078: the only AI destination this process has
+    networks: [default, ai_private]
+    depends_on:
+      opp:
+        condition: service_started
     volumes:
       - ./projects:/app/data/projects
       - ./image-cache:/app/data/image-cache
@@ -372,6 +384,8 @@ services:
     env_file: .env
     environment:
       IMAGE_CACHE_DIR: /app/data/image-cache
+      AI_BASE_URL: http://opp:8080/v1     # 071/078: worker AI uses the internal proxy
+    networks: [default, ai_private]
     restart: unless-stopped
     volumes:
       - ./image-cache:/app/data/image-cache   # the worker downloads the images here
@@ -410,6 +424,28 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # 078: the internal privacy proxy. No host port, no Caddy route, no authentication of its own:
+  # only the backend, the worker and the proxy share `ai_private`. The image is installation-pinned
+  # (OPP_IMAGE) and watchtower does not manage it.
+  opp:
+    container_name: bizview-opp
+    image: ${OPP_IMAGE:-dvconsultores/opp:0.1.0}
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    expose: ["8080"]
+    networks: [ai_private]
+    environment:
+      OPP_BIND: "0.0.0.0:8080"
+      OPP_UPSTREAM_BASE_URL: ${OPP_UPSTREAM_BASE_URL:-https://api.deepseek.com}
+      OPP_MAX_BODY_BYTES: ${OPP_MAX_BODY_BYTES:-1048576}
+      OPP_MAX_UPSTREAM_BODY_BYTES: ${OPP_MAX_UPSTREAM_BODY_BYTES:-8388608}
+      OPP_UPSTREAM_TIMEOUT_SECS: ${OPP_UPSTREAM_TIMEOUT_SECS:-120}
+      OPP_STRICT_FIELDS: ${OPP_STRICT_FIELDS:-true}
+      OPP_LOG_LEVEL: ${OPP_LOG_LEVEL:-info}
+
   # Pulls a new image when the tag in BIZVIEW_VERSION is republished, and recreates only the
   # three services above. The label alone does not protect other stacks: WATCHTOWER_LABEL_ENABLE
   # filters by com.centurylinklabs.watchtower.enable, which another stack may also be using. The
@@ -433,6 +469,10 @@ services:
       WATCHTOWER_POLL_INTERVAL: ${WATCHTOWER_POLL_INTERVAL:-300}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+
+networks:
+  # Only the backend, the worker and the proxy: the edge and the host cannot address opp:8080.
+  ai_private:
 
 volumes:
   caddy_data:

@@ -7,7 +7,34 @@
 #              # pulls what deploy.sh pushed: <BIZVIEW_IMAGE_PREFIX>/bizview-{backend,web}:<tag>
 name: bizview
 
+networks:
+  app:
+  opp_internal:
+    internal: true
+  opp_egress:
+
 services:
+  opp:
+    container_name: bizview-opp
+    image: ${OPP_IMAGE:-dvconsultores/opp:0.1.0}
+    restart: unless-stopped
+    read_only: true
+    user: "65532:65532"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    expose: ["8080"]
+    environment:
+      OPP_BIND: ${OPP_BIND:-0.0.0.0:8080}
+      OPP_UPSTREAM_BASE_URL: ${OPP_UPSTREAM_BASE_URL:-https://api.deepseek.com}
+      OPP_MAX_BODY_BYTES: ${OPP_MAX_BODY_BYTES:-1048576}
+      OPP_MAX_UPSTREAM_BODY_BYTES: ${OPP_MAX_UPSTREAM_BODY_BYTES:-8388608}
+      OPP_UPSTREAM_TIMEOUT_SECS: ${OPP_UPSTREAM_TIMEOUT_SECS:-120}
+      OPP_STRICT_FIELDS: ${OPP_STRICT_FIELDS:-false}
+      OPP_LOG_LEVEL: ${OPP_LOG_LEVEL:-info}
+    networks:
+      opp_internal:
+      opp_egress:
+
   backend:
     container_name: bizview-backend
     labels:
@@ -20,10 +47,18 @@ services:
     env_file: .env
     restart: unless-stopped
     expose: ["8000"]
+    networks:
+      app:
+      opp_internal:
+    depends_on:
+      opp:
+        condition: service_started
     environment:
       POLARS_TEMP_DIR: ${POLARS_TEMP_DIR:-/tmp/bizview-polars}
       PROJECTS_DIR: /app/data/projects
       IMAGE_CACHE_DIR: /app/data/image-cache
+      # 078: AI_BASE_URL points to the internal OPP endpoint; the provider never sees a public URL.
+      AI_BASE_URL: ${AI_BASE_URL:-http://opp:8080/v1}
     volumes:
       - ${PROJECTS_DIR_HOST:-./projects}:/app/data/projects     # BI projects (feature 020), read-write, backend only
       - ${IMAGE_CACHE_DIR_HOST:-./image-cache}:/app/data/image-cache   # images cached from a URL column (feature 044)
@@ -42,6 +77,11 @@ services:
     environment:
       POLARS_TEMP_DIR: ${POLARS_TEMP_DIR:-/tmp/bizview-polars}  # Polars streaming spill (whole-mode transforms)
       IMAGE_CACHE_DIR: /app/data/image-cache   # feature 044: the worker downloads the images here
+      # 071/078: worker AI uses the same internal OPP endpoint as the backend.
+      AI_BASE_URL: ${AI_BASE_URL:-http://opp:8080/v1}
+    networks:
+      app:
+      opp_internal:
     restart: unless-stopped
     healthcheck:
       disable: true
@@ -83,6 +123,8 @@ services:
       - ${CADDY_TLS_DIR:-./deploy/caddy/certs}:/certs:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      app:
     depends_on:
       backend:
         condition: service_healthy

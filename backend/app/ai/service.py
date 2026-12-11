@@ -3,7 +3,7 @@ import logging
 import time
 from urllib.parse import urlsplit
 
-from app.ai import AIError, get_provider, state
+from app.ai import AIError, get_provider, privacy, state
 from app.config import Settings
 from app.i18n import t
 
@@ -40,7 +40,20 @@ def status(settings: Settings) -> dict:
         "last_model": recorded["last_model"],
         "healthy": state.healthy(),
         "blocking_code": state.blocked_reason(),
+        # 078: the privacy proxy every AI request goes through. `reachable` is informational and
+        # short-lived: the call itself fails closed when OPP is down, probe or no probe.
+        "opp": _opp_status(settings),
     }
+
+
+def _opp_status(settings: Settings) -> dict:
+    from app.ai.opp import probe
+
+    if not settings.opp_base_url:
+        return {"configured": False, "base_url": None, "reachable": None,
+                "missing": settings.opp_missing}
+    return {"configured": True, "base_url": public_base_url(settings.opp_base_url),
+            "reachable": probe(settings), "missing": []}
 
 
 def test_connection(settings: Settings) -> dict:
@@ -64,7 +77,8 @@ def test_connection(settings: Settings) -> dict:
         return result
 
     try:
-        reply = provider.complete(TEST_PROMPT, max_tokens=64, effort="low")
+        with privacy.scope(privacy.Plan(surface="connection", scope="installation")):
+            reply = provider.complete(TEST_PROMPT, max_tokens=64, effort="low")
     except AIError as e:
         log.warning("AI connection test failed: %s (%s)", e.code, e.detail or "-")
         result["error"] = _error(e)

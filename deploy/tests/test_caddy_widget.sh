@@ -124,6 +124,15 @@ forged=$(headers -H "Content-Security-Policy: frame-ancestors *" "http://127.0.0
 check "a client cannot forge the framing policy" \
   'printf "%s" "$forged" | grep -Fq "Content-Security-Policy: $WIDGET_CSP"'
 
+# Feature 078: the internal privacy proxy has no public path. The edge answers 404 for its own
+# endpoints and never forwards them to the app or to an upstream.
+for opp_path in /health /healthz /v1/chat/completions /chat/completions /opp/x; do
+  status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT$opp_path")
+  check "$opp_path is refused at the edge" '[[ $status == 404 ]]'
+done
+check "the proxy paths never reach the app" \
+  '! docker logs "$NET-backend" 2>&1 | grep -qE "GET /(health|healthz|v1/chat/completions|chat/completions|opp)"'
+
 curl -sS -o /dev/null "http://127.0.0.1:$PORT/w/allowed?period=mtd"
 sleep 1
 check "the backend is asked about the widget, query included" \

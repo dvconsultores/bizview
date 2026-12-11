@@ -37,6 +37,7 @@ Legend: **You** = you edit it · **Your AI** = the AI writes it · **BizView** =
 | `.bizview/schemas/*` | For your AI | BizView | The JSON Schemas BizView validates against. Never imported. |
 | `.bizview/preset.yaml` | For your AI | BizView | The contract summary: which schema applies to each file, and the rules. Never imported. |
 | `bizview.lock` | No | CLI | Fingerprint of an already validated tree. Informative; import ignores it. |
+| `privacy/mapping.json` | No | BizView | The privacy skeleton: which values an AI may see and what BizView does with them. It is imported and travels with the applied version; without it the product defaults apply. |
 
 ## Naming rules
 
