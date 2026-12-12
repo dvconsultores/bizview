@@ -153,7 +153,7 @@ Pensado para el móvil: cada pantalla funciona desde 320 px, WCAG 2.2 AA. Cómo 
 ```text
 navegador ──HTTPS──▶ Caddy (SPA + /api + certificados) ──▶ backend FastAPI ──▶ PostgreSQL (externa)
                                                                ├──▶ worker (ETL, correo, horarios, caché de imágenes)
-                                                               └──▶ proveedor de IA (opcional, solo la ayuda)
+                                                               └──▶ proxy interno OPP ──▶ DeepSeek (opcional)
 projects/ (specs, YAML, SQL, assets) ────────────────────▶ backend + worker ──▶ fuentes de datos
                                         la autoría ocurre fuera ──▶ importar ──┘
 ```
@@ -165,6 +165,31 @@ backend y el paquete de autoría: una sola fuente para el contrato. Las specs vi
 [`.specify/memory/constitution.md`](.specify/memory/constitution.md).
 
 Entorno de desarrollo, pruebas y convenciones: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Límite de privacidad de la IA
+
+Para las preguntas analíticas y el análisis de resultados, Bizview no envía directamente los valores
+del reporte a DeepSeek. La petición cruza primero el límite del [OpenPrivacyProxy (OPP)](https://github.com/dvconsultores/Opp):
+
+```text
+Petición de BizView
+  └─ valores originales + mapa x-opp
+       ↓
+OPP enmascara los valores
+       ↓
+DeepSeek recibe marcadores
+       ↓
+OPP restaura los valores en la respuesta
+       ↓
+Bizview recibe los valores originales
+```
+
+El mapa `x-opp` declara los valores que OPP puede enmascarar y restaurar. La petición enviada a
+DeepSeek contiene marcadores en lugar de esos valores declarados. OPP restaura los marcadores solo
+en la respuesta que devuelve al backend autorizado de Bizview. OPP permanece como servicio interno;
+configura Bizview con un `AI_BASE_URL` interno como `http://opp:8080/v1`, nunca con una URL pública
+directa del proveedor para esta integración. Consulta el [repositorio de OPP](https://github.com/dvconsultores/Opp)
+para conocer su implementación, contrato y despliegue.
 
 ## Seguridad
 

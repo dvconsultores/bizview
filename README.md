@@ -151,7 +151,7 @@ Mobile first: every screen works from 320 px, WCAG 2.2 AA. How to write reports:
 ```text
 browser ──HTTPS──▶ Caddy (SPA + /api + certificates) ──▶ FastAPI backend ──▶ PostgreSQL (external)
                                                               ├──▶ worker (ETL, mail, schedules, image cache)
-                                                              └──▶ AI provider (optional, help page only)
+                                                              └──▶ internal OPP privacy proxy ──▶ DeepSeek (optional)
 projects/ (specs, YAML, SQL, assets) ────────────────────▶ backend + worker ──▶ data sources
                                                   authoring happens outside ──▶ import ──┘
 ```
@@ -163,6 +163,32 @@ backend and the authoring pack all read — one source for the contract. Specs l
 [`.specify/memory/constitution.md`](.specify/memory/constitution.md).
 
 Development setup, tests and conventions: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## AI privacy boundary
+
+For AI-powered analytics and result analysis, Bizview does not send report values directly to
+DeepSeek. The request crosses the internal [OpenPrivacyProxy (OPP)](https://github.com/dvconsultores/Opp)
+boundary first:
+
+```text
+BizView request
+  └─ original values + x-opp map
+       ↓
+OPP masks values
+       ↓
+DeepSeek receives placeholders
+       ↓
+OPP restores values in response
+       ↓
+BizView receives original values
+```
+
+The `x-opp` map declares the values that OPP may mask and restore. The upstream DeepSeek request
+contains placeholders instead of those declared values. OPP restores the placeholders only in the
+response returned to the authorized Bizview backend. OPP remains an internal service; configure
+Bizview with an internal `AI_BASE_URL` such as `http://opp:8080/v1`, never a direct public provider
+URL for this integration. See the [OPP repository](https://github.com/dvconsultores/Opp) for its
+implementation, contract and deployment details.
 
 ## Security
 

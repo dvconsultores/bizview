@@ -480,6 +480,8 @@ describe("result analysis presentation (feature 079)", () => {
     const paragraphs = Array.from(
       container.querySelector("[data-testid=analysis-finding]")?.querySelectorAll("p") ?? []);
     expect(paragraphs[0].className).toContain("font-semibold");
+    expect(paragraphs[0].className).toContain("text-base");
+    expect(paragraphs[1].className).toContain("text-base");
     expect(paragraphs[0].textContent).toBe("Los Ingresos crecieron 255,64 %.");
     expect(paragraphs[1].textContent).toContain("La Nómina explica el 60,83 % de los Egresos.");
   });
@@ -541,6 +543,34 @@ describe("result analysis presentation (feature 079)", () => {
     const strip = container.querySelector("[data-testid=analysis-kpis] ul");
     expect(strip?.className).toContain("grid-cols-1");
     expect(strip?.className).toContain("lg:grid-cols-4");
+  });
+
+  it("sets the reading text a step larger and keeps the secondary blocks compact", async () => {
+    await act(async () => root?.render(
+      <ResultAnalysisView analysis={longAnalysis} result={kpiReport} />,
+    ));
+    const summaryText = container.querySelector("[data-testid=analysis-summary] > p");
+    expect(summaryText?.className).toContain("text-base");
+    expect(summaryText?.className).toContain("sm:text-lg");
+
+    const finding = container.querySelector("[data-testid=analysis-finding]");
+    const body = finding?.querySelector("p");
+    expect(body?.className).toContain("text-base");
+    expect(body?.className).toContain("leading-relaxed");
+
+    // Evidence stays one step under the claim it supports.
+    const evidence = finding?.querySelector("ul");
+    expect(evidence?.className).toContain("text-sm");
+    expect(evidence?.className).not.toContain("text-xs");
+
+    const heading = panel()?.querySelector("h3");
+    expect(heading?.className).toContain("text-base");
+
+    // Limitations and follow-up questions are the long tail: smaller than the findings.
+    expect(container.querySelector("[data-testid=analysis-limitations] ul")?.className)
+      .toContain("text-sm");
+    expect(container.querySelector("[data-testid=analysis-follow-up] li")?.className)
+      .toContain("text-sm");
   });
 
   it("paints with theme tokens only, so both themes stay readable", async () => {

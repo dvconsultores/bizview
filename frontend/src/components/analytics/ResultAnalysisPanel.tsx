@@ -64,7 +64,7 @@ function Evidence({ evidence }: { evidence: string[] }) {
   if (!evidence.length) return null;
   if (evidence.length <= 3) {
     return (
-      <ul className="mt-2 space-y-1 border-t border-line-soft pt-2 text-xs text-ink-muted">
+      <ul className="mt-2 space-y-1 border-t border-line-soft pt-2 text-sm text-ink-muted">
         {evidence.map((entry) => (
           <li key={entry} className="break-words">{entry}</li>
         ))}
@@ -73,10 +73,10 @@ function Evidence({ evidence }: { evidence: string[] }) {
   }
   return (
     <details className="mt-2 border-t border-line-soft pt-2" data-testid="analysis-evidence">
-      <summary className="cursor-pointer text-xs font-semibold text-ink-3">
+      <summary className="cursor-pointer text-sm font-semibold text-ink-3">
         {t.analytics.analysis.evidenceLabel} ({evidence.length})
       </summary>
-      <ul className="mt-1 space-y-1 text-xs text-ink-muted">
+      <ul className="mt-1 space-y-1 text-sm text-ink-muted">
         {evidence.map((entry) => (
           <li key={entry} className="break-words">{entry}</li>
         ))}
@@ -104,8 +104,8 @@ function Finding({ item, index, numbered }: { item: ResultAnalysisItem; index: n
         </span>
       ) : null}
       <div className="min-w-0">
-        {title ? <p className="break-words text-sm font-semibold text-ink">{title}</p> : null}
-        <p className={`break-words text-sm leading-relaxed ${title ? "mt-1 text-ink-2" : "text-ink"}`}>
+        {title ? <p className="break-words text-base font-semibold text-ink">{title}</p> : null}
+        <p className={`break-words text-base leading-relaxed ${title ? "mt-1 text-ink-2" : "text-ink"}`}>
           {body}
         </p>
         <Evidence evidence={item.evidence} />
@@ -164,7 +164,7 @@ function Summary({ analysis, result }: { analysis: ResultAnalysis; result: Repor
         <h3 className="text-base font-semibold text-ink">{T.executiveSummary}</h3>
         {partial ? <Badge tone="amber">{T.partialPeriod}</Badge> : null}
       </div>
-      <p className="max-w-prose text-sm leading-relaxed break-words text-ink sm:text-base">
+      <p className="max-w-prose text-base leading-relaxed break-words text-ink sm:text-lg">
         {analysis.summary}
       </p>
       {period || comparison || filters.length || analysis.result_version ? (
@@ -246,7 +246,7 @@ export function ResultAnalysisView({ analysis, result }:
 
       {kpis.length ? (
         <section className="space-y-2" aria-label={T.keyFigures} data-testid="analysis-kpis">
-          <h3 className="text-sm font-semibold text-ink">{T.keyFigures}</h3>
+          <h3 className="text-base font-semibold text-ink">{T.keyFigures}</h3>
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {kpis.map((item) => <KpiTile key={item.metric} item={item} currency={currency} />)}
           </ul>
@@ -283,7 +283,7 @@ export function ResultAnalysisView({ analysis, result }:
               <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${active.chip}`}>
                 <active.icon className="h-4 w-4" aria-hidden />
               </span>
-              <h3 className="text-sm font-semibold text-ink">{T[active.key]}</h3>
+              <h3 className="text-base font-semibold text-ink">{T[active.key]}</h3>
             </div>
             <ul className="grid grid-cols-1 gap-2 md:grid-cols-2">
               {(expanded[active.key] ? active.items : active.items.slice(0, VISIBLE_FINDINGS))
@@ -319,7 +319,7 @@ export function ResultAnalysisView({ analysis, result }:
               {analysis.limitations.length}
             </span>
           </summary>
-          <ul className="mt-2 space-y-1 text-xs text-ink-muted">
+          <ul className="mt-2 space-y-1 text-sm text-ink-muted">
             {analysis.limitations.map((limitation) => (
               <li key={limitation} className="break-words">{limitation}</li>
             ))}
