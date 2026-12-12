@@ -615,8 +615,11 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
             try:
                 analysis = result_context.parse_model_output(
                     reply.text, result_version=result_version)
-            except ValueError as exc:
-                raise schema.AnalyticsError("invalid_analysis", str(exc)) from None
+            except Exception as exc:
+                # Keep the public error deliberately generic. The provider response is never
+                # logged or returned, but the concrete validation cause helps operators diagnose
+                # malformed JSON/schema responses without exposing model output.
+                raise schema.AnalyticsError("invalid_analysis", type(exc).__name__) from None
             engine_used = "model"
             tokens_in = getattr(reply, "tokens_in", 0) or 0
             tokens_out = getattr(reply, "tokens_out", 0) or 0

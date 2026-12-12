@@ -188,8 +188,10 @@ def _table_view(view: dict, currency: str, locale: str) -> dict:
         columns.append({"id": col.get("id"), "label": _label(col, locale) or col.get("id"),
                         "kind": col.get("kind"), "format": col.get("format")})
     rows = []
+    allowed = {column.get("id") for column in columns if column.get("id")}
     for row in (view.get("rows") or [])[:MAX_TABLE_ROWS]:
-        rows.append({key: value for key, value in (row or {}).items()})
+        if isinstance(row, dict):
+            rows.append({key: value for key, value in row.items() if key in allowed})
     doc = {"type": "table", "title": _label(view, locale), "columns": columns, "rows": rows}
     if view.get("truncated"):
         doc["truncated"] = True
