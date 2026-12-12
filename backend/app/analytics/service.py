@@ -616,15 +616,29 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
                                                    body.locale)
             context = analysis_privacy.apply_drops(context, policy)
             caveats = context.get("caveats") or []
+            prompt = result_context.user_prompt(
+                context, body.question, body.previous_analysis, body.locale)
+            log.info(
+                "result analysis request report=%s version=%s context_bytes=%d "
+                "prompt_bytes=%d views=%d entities=%d",
+                body.report_id,
+                result_version,
+                len(json.dumps(context, ensure_ascii=False).encode("utf-8")),
+                len(prompt.encode("utf-8")),
+                len(context.get("views") or []),
+                0,
+            )
             try:
                 provider = get_provider(get_settings())
                 plan = analysis_privacy.analysis_plan(
                     policy, body.report_id, context, question=body.question,
                     previous_analysis=body.previous_analysis)
+                log.info(
+                    "result analysis request mapped report=%s entities=%d",
+                    body.report_id, len(plan.entities))
                 with opp_privacy.scope(plan):
                     reply = provider.complete(
-                        result_context.user_prompt(context, body.question,
-                                                   body.previous_analysis, body.locale),
+                        prompt,
                         system=result_context.system_prompt(), effort="low")
             except AIError as exc:
                 raise schema.AnalyticsError(_ai_reason(exc), exc.code) from None
@@ -634,6 +648,9 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
             except Exception as exc:
                 # Keep the public error deliberately generic. Log only a compact, redacted reason:
                 # never the model response, prompt, question, entities or restored values.
+                log.warning(
+                    "result analysis provider reply report=%s chars=%d",
+                    body.report_id, len(getattr(reply, "text", "") or ""))
                 detail = type(exc).__name__
                 if isinstance(exc, schema.AnalyticsError):
                     detail = exc.detail or detail
