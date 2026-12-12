@@ -33,6 +33,18 @@ function StatusBadge({ status }: { status: AIStatus }) {
   return <Badge tone="amber" icon={<AlertTriangle className="h-4 w-4" aria-hidden />}>{t.ai.incomplete}</Badge>;
 }
 
+/** 078: whether the backend can reach the internal privacy proxy right now. */
+function OppBadge({ opp }: { opp: AIStatus["opp"] }) {
+  const t = useT();
+  if (!opp.configured) {
+    return <Badge tone="gray" icon={<Power className="h-3.5 w-3.5" aria-hidden />}>{t.ai.opp.notConfigured}</Badge>;
+  }
+  if (opp.reachable) {
+    return <Badge tone="green" icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden />}>{t.ai.opp.ready}</Badge>;
+  }
+  return <Badge tone="red" icon={<AlertTriangle className="h-3.5 w-3.5" aria-hidden />}>{t.ai.opp.unreachable}</Badge>;
+}
+
 /** The prompt the structure generator sends: data that ships with the release, shown read-only. */
 function InternalPrompt() {
   const t = useT();
@@ -312,6 +324,14 @@ export function AI() {
             <Item icon={<Timer className="h-4 w-4" aria-hidden />} label={t.ai.timeout}>
               {t.ai.seconds(status.timeout_seconds)}
             </Item>
+            <Item icon={<ShieldCheck className="h-4 w-4" aria-hidden />} label={t.ai.opp.label}>
+              <OppBadge opp={status.opp} />
+            </Item>
+            {status.opp.configured && status.opp.base_url ? (
+              <Item icon={<Server className="h-4 w-4" aria-hidden />} label={t.ai.opp.endpoint}>
+                {status.opp.base_url}
+              </Item>
+            ) : null}
           </dl>
           {status.missing.length ? (
             <Alert tone="warning">
@@ -320,6 +340,16 @@ export function AI() {
                 <CodeChip key={name} className="mr-1.5">{name}</CodeChip>
               ))}
             </Alert>
+          ) : null}
+          {!status.opp.configured ? (
+            <Alert tone="warning">
+              <span>{t.ai.opp.notConfiguredHelp}</span>{" "}
+              {status.opp.missing.map((name) => (
+                <CodeChip key={name} className="mr-1.5">{name}</CodeChip>
+              ))}
+            </Alert>
+          ) : status.opp.reachable === false ? (
+            <Alert tone="error">{t.ai.opp.unreachableHelp}</Alert>
           ) : null}
         </Card>
         {off ? <HowTo enabled={false} /> : testCard}

@@ -177,6 +177,13 @@ export interface BrandingProblem {
 
 export type AIProvider = "none" | "anthropic" | "openai_compatible";
 
+export interface AIOppStatus {
+  configured: boolean;
+  base_url: string | null;
+  reachable: boolean | null;
+  missing: string[];
+}
+
 export interface AIStatus {
   enabled: boolean;
   provider: AIProvider;
@@ -193,6 +200,8 @@ export interface AIStatus {
   last_model: string | null;
   healthy: boolean;
   blocking_code: string | null;
+  /** 078: the internal privacy proxy every AI request goes through. */
+  opp: AIOppStatus;
 }
 
 /** 035: the unauthenticated AI block of `/api/health`, read by the pills. */

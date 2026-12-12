@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **OPP readiness in Administración → IA.** The AI status card now shows the internal privacy
+  proxy as **Listo / No responde / No configurado**, with its internal address and the exact
+  `AI_BASE_URL` hint when it is missing or unreachable. The backend already returned
+  `opp.reachable` from `GET /api/admin/ai`; the page now surfaces it instead of hiding it, so
+  "is Bizview ready to send AI data through OPP?" is answerable without reading logs.
+
 - **Result analysis with DeepSeek thinking.** `POST /api/analytics/analyze` now requests
   `max_tokens = 8192` for the analysis call. DeepSeek enables thinking by default and counts its
   reasoning tokens against `max_tokens`; with the previous 1024 default the model finished with

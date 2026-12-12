@@ -23,6 +23,7 @@ const status: AIStatus = {
   last_model: "deepseek-flash",
   healthy: false,
   blocking_code: "no_credit",
+  opp: { configured: true, base_url: "http://opp:8080/v1", reachable: true, missing: [] },
 };
 const failing: AITestResult = {
   ok: false,
@@ -96,6 +97,24 @@ describe("Administración → IA (feature 035)", () => {
     expect(container.textContent).toContain(t.ai.lastError);
     expect(container.textContent).toContain("no_credit");
     expect(container.textContent).toContain("Insufficient Balance");
+  });
+
+  it("shows the privacy proxy as ready when the backend can reach it", async () => {
+    await open();
+    expect(container.textContent).toContain(t.ai.opp.label);
+    expect(container.textContent).toContain(t.ai.opp.ready);
+    expect(container.textContent).toContain("http://opp:8080/v1");
+  });
+
+  it("shows the privacy proxy as not responding when the probe fails", async () => {
+    status.opp.reachable = false;
+    try {
+      await open();
+      expect(container.textContent).toContain(t.ai.opp.unreachable);
+      expect(container.textContent).toContain(t.ai.opp.unreachableHelp);
+    } finally {
+      status.opp.reachable = true;
+    }
   });
 
   it("names the failing code, its action and the provider's words", async () => {
