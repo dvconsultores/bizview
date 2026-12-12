@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Result analysis reads like a dashboard, not a wall of text.** The answer now opens with an
+  executive summary carrying its period, comparison range, active filters and partial-period state;
+  the result's own key figures follow as four tiles whose delta honours whether higher or lower is
+  the good direction; and the five finding sections sit behind tabs with their counts. Each finding
+  is its own card with its evidence beneath it, long evidence lists and limitations fold away, and
+  recommendations are numbered. Only presentation changed: the schema, the prompt, OPP and the
+  stored answer are untouched.
+
 - **OPP readiness in Administración → IA.** The AI status card now shows the internal privacy
   proxy as **Listo / No responde / No configurado**, with its internal address and the exact
   `AI_BASE_URL` hint when it is missing or unreachable. The backend already returned

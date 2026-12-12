@@ -307,3 +307,213 @@ describe("analysis translations", () => {
     }
   });
 });
+
+// --- Feature 079: the analysis reads as an executive dashboard, not a wall of text -----------------
+
+const kpiReport = {
+  selection: {
+    period: "ytd", current: { from: "2026-01-01", to: "2026-12-11" },
+    compare: "previous_period", previous: { from: "2025-01-01", to: "2025-12-12" },
+    partial: true, grain: "month",
+  },
+  filters: {},
+  freshness: { data_version: "v1-r1" },
+  views: [{
+    type: "kpis",
+    items: [
+      { metric: "ingresos", label: "Ingresos", format: "currency", better: "higher",
+        value: 26986.68, previous: 7588.11, change: { pct: 255.64, new: false } },
+      { metric: "egresos", label: "Egresos", format: "currency", better: "lower",
+        value: 25209.96, previous: 4104.61, change: { pct: 514.19, new: false } },
+      { metric: "resultado", label: "Resultado", format: "currency", better: "higher",
+        value: 1776.72, previous: 3483.5, change: { pct: -49, new: false } },
+      { metric: "margen", label: "Margen", format: "percent", better: "higher",
+        value: 6.58, previous: 45.9, change: { pct: -85.66, new: false } },
+    ],
+  }],
+} as unknown as ReportData;
+
+const longAnalysis: ResultAnalysis = {
+  ...analysis,
+  observations: Array.from({ length: 6 }, (_, index) => ({
+    text: `Observación número ${index + 1}.`,
+    evidence: [`Evidencia ${index + 1}`],
+  })),
+  risks: [{ text: "El producto P1 concentra la venta.", evidence: ["Producto: P1 — 60 %"] }],
+};
+
+function tablist(): HTMLElement | null {
+  return container.querySelector("[data-testid=analysis-section-tabs]");
+}
+
+function tabs(): HTMLButtonElement[] {
+  return Array.from(tablist()?.querySelectorAll("[role=tab]") ?? []) as HTMLButtonElement[];
+}
+
+function panel(): HTMLElement | null {
+  return container.querySelector("[data-testid=analysis-section-panel]");
+}
+
+describe("result analysis presentation (feature 079)", () => {
+  it("opens with an executive summary, its period metadata and partial-period state", async () => {
+    await act(async () => root?.render(
+      <ResultAnalysisView analysis={analysis} result={kpiReport} />,
+    ));
+    const summary = container.querySelector("[data-testid=analysis-summary]");
+    expect(summary?.textContent).toContain("Resumen ejecutivo");
+    expect(summary?.textContent).toContain("Ventas netas de 165 502,98 USD");
+    // The period the analysis was bound to, and what it was compared with.
+    expect(summary?.textContent).toContain("2026-09-27 - 2026-09-28");
+    expect(summary?.textContent).toContain("Producto: P1");
+    expect(summary?.textContent).toContain("v1-r1");
+    expect(summary?.textContent).toContain("Período parcial");
+  });
+
+  it("shows the result's own key figures with the direction their metric considers good", async () => {
+    await act(async () => root?.render(
+      <ResultAnalysisView analysis={analysis} result={kpiReport} />,
+    ));
+    const strip = container.querySelector("[data-testid=analysis-kpis]");
+    expect(strip?.textContent).toContain("Cifras clave");
+    expect(strip?.textContent).toContain("Ingresos");
+    expect(strip?.textContent).toContain("Margen");
+    const tiles = Array.from(strip?.querySelectorAll("li") ?? []);
+    expect(tiles.length).toBe(4);
+    // Rising revenue is good news; rising expenses are not: same +sign, opposite tone.
+    const delta = (label: string) =>
+      Array.from(tiles).find((tile) => tile.textContent?.startsWith(label))
+        ?.querySelectorAll("p")[2]?.className ?? "";
+    expect(delta("Ingresos")).toContain("text-success");
+    expect(delta("Egresos")).toContain("text-danger");
+  });
+
+  it("omits the key figures instead of inventing them when the result has no KPI view", async () => {
+    await act(async () => root?.render(<ResultAnalysisView analysis={analysis} />));
+    expect(container.querySelector("[data-testid=analysis-kpis]")).toBeNull();
+    expect(container.textContent).not.toContain("Cifras clave");
+  });
+
+  it("gives one tab per non-empty section, with its count", async () => {
+    await act(async () => root?.render(<ResultAnalysisView analysis={longAnalysis} />));
+    expect(tablist()?.getAttribute("aria-label")).toBe("Secciones del análisis");
+    expect(tabs().map((tab) => tab.textContent)).toEqual([
+      "Observaciones6", "Cambios1", "Riesgos1",
+    ]);
+    expect(tabs()[0].getAttribute("aria-selected")).toBe("true");
+    expect(tabs()[1].getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("moves between sections with the arrow keys and keeps one tab in the tab order", async () => {
+    await act(async () => root?.render(<ResultAnalysisView analysis={longAnalysis} />));
+    const first = tabs()[0];
+    await act(async () => {
+      first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(tabs()[1].getAttribute("aria-selected")).toBe("true");
+    expect(tabs()[1].getAttribute("tabindex")).toBe("0");
+    expect(panel()?.getAttribute("data-section")).toBe("changes");
+    expect(panel()?.getAttribute("aria-labelledby")).toBe(tabs()[1].id);
+  });
+
+  it("shows the first four findings and reveals the rest on demand", async () => {
+    await act(async () => root?.render(<ResultAnalysisView analysis={longAnalysis} />));
+    const findings = () => container.querySelectorAll("[data-testid=analysis-finding]");
+    expect(findings().length).toBe(4);
+    const more = Array.from(container.querySelectorAll("button"))
+      .find((button) => button.textContent?.includes("Mostrar 2 más"));
+    expect(more?.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => more?.click());
+    expect(findings().length).toBe(6);
+    expect(container.textContent).toContain("Mostrar menos");
+  });
+
+  it("gives a two-sentence finding a title line and keeps its whole text", async () => {
+    const twoSentences = {
+      ...analysis,
+      observations: [{
+        text: "Los Ingresos crecieron 255,64 %. La Nómina explica el 60,83 % de los Egresos.",
+        evidence: ["Ingresos: +255,64 %"],
+      }],
+    };
+    await act(async () => root?.render(<ResultAnalysisView analysis={twoSentences} />));
+    const paragraphs = Array.from(
+      container.querySelector("[data-testid=analysis-finding]")?.querySelectorAll("p") ?? []);
+    expect(paragraphs[0].className).toContain("font-semibold");
+    expect(paragraphs[0].textContent).toBe("Los Ingresos crecieron 255,64 %.");
+    expect(paragraphs[1].textContent).toContain("La Nómina explica el 60,83 % de los Egresos.");
+  });
+
+  it("folds a long evidence list behind its own summary", async () => {
+    const many = {
+      ...analysis,
+      observations: [{
+        text: "Cinco cifras respaldan este hallazgo.",
+        evidence: ["uno", "dos", "tres", "cuatro", "cinco"],
+      }],
+    };
+    await act(async () => root?.render(<ResultAnalysisView analysis={many} />));
+    const evidence = container.querySelector("[data-testid=analysis-evidence]");
+    expect(evidence).toBeTruthy();
+    expect(evidence?.hasAttribute("open")).toBe(false);
+    expect(evidence?.textContent).toContain("Evidencia (5)");
+    expect(evidence?.textContent).toContain("cinco");
+  });
+
+  it("keeps limitations collapsed below the findings and the follow-up questions visible", async () => {
+    await act(async () => root?.render(<ResultAnalysisView analysis={analysis} />));
+    const limitations = container.querySelector("[data-testid=analysis-limitations]");
+    expect(limitations?.tagName).toBe("DETAILS");
+    expect(limitations?.hasAttribute("open")).toBe(false);
+    expect(limitations?.textContent).toContain("Sin comparación de año anterior.");
+    const followUp = container.querySelector("[data-testid=analysis-follow-up]");
+    expect(followUp?.textContent).toContain("Preguntas de seguimiento");
+    expect(followUp?.textContent).toContain("¿Qué producto creció más?");
+  });
+
+  it("numbers recommendations and keeps each evidence with its own finding", async () => {
+    const withRecommendations = {
+      ...analysis,
+      recommendations: [
+        { text: "Revisar la nómina.", evidence: ["Nómina: 15 334,70 USD"] },
+        { text: "Revisar el alquiler.", evidence: ["Alquiler: 3 545,10 USD"] },
+      ],
+    };
+    await act(async () => root?.render(
+      <ResultAnalysisView analysis={withRecommendations} />,
+    ));
+    const recommendationTab = tabs().find((tab) => tab.textContent?.startsWith("Recomendaciones"));
+    await act(async () => recommendationTab?.click());
+    const findings = Array.from(container.querySelectorAll("[data-testid=analysis-finding]"));
+    expect(findings[0].textContent).toContain("1");
+    expect(findings[0].textContent).toContain("Revisar la nómina.");
+    expect(findings[0].textContent).toContain("Nómina: 15 334,70 USD");
+    expect(findings[1].textContent).toContain("2");
+  });
+
+  it("stacks on phones and only splits the findings from the md breakpoint", async () => {
+    await act(async () => root?.render(
+      <ResultAnalysisView analysis={longAnalysis} result={kpiReport} />,
+    ));
+    expect(tablist()?.className).toContain("overflow-x-auto");
+    expect(panel()?.querySelector("ul")?.className).toContain("grid-cols-1");
+    expect(panel()?.querySelector("ul")?.className).toContain("md:grid-cols-2");
+    const strip = container.querySelector("[data-testid=analysis-kpis] ul");
+    expect(strip?.className).toContain("grid-cols-1");
+    expect(strip?.className).toContain("lg:grid-cols-4");
+  });
+
+  it("paints with theme tokens only, so both themes stay readable", async () => {
+    await act(async () => root?.render(
+      <ResultAnalysisView analysis={longAnalysis} result={kpiReport} />,
+    ));
+    const raw = /(?<![\w-])(?:[a-z-]+:)*(?:bg|text|border|ring|divide|fill|stroke)-(?:white|black|slate|gray|zinc|neutral|stone|rose|red|emerald|green|amber|yellow|orange|blue|sky|indigo|violet|purple|pink|teal|cyan|lime)(?:-\d{2,3})?(?:\/\d+)?(?![\w-])/;
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_ELEMENT);
+    const offenders: string[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const classes = (node as Element).getAttribute("class") ?? "";
+      if (raw.test(classes)) offenders.push(classes);
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
