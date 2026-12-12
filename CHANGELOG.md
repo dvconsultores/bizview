@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Result analysis with DeepSeek thinking.** `POST /api/analytics/analyze` now requests
+  `max_tokens = 8192` for the analysis call. DeepSeek enables thinking by default and counts its
+  reasoning tokens against `max_tokens`; with the previous 1024 default the model finished with
+  `finish_reason="length"` and empty `content`, so every analysis failed as `invalid_analysis`.
+  Verified end-to-end through OPP with `deepseek-flash`: OPP forwarded only placeholders, restored
+  all 15 R2BOX values in the reply, and the 8192-token analysis validated in ~18 s.
+
 - **Voice/audio surface removed.** Microphone capture, speech-to-text, text-to-speech, voice
   commands, voice grants/settings, the voice admin/profile cards and all audio API routes were
   removed from the backend and the web app. The dashboard capability map and text analytics

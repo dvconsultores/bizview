@@ -41,6 +41,13 @@ from app.models import AppUser
 
 log = logging.getLogger("app.analytics.service")
 
+# DeepSeek's thinking mode is enabled by default and its reasoning tokens count against
+# `max_tokens`. The provider default (1024) was exhausted while the model was still
+# reasoning, so it returned `finish_reason="length"` with empty `content` and the analysis
+# was rejected as `invalid_analysis`. A bounded analysis answer needs headroom for both the
+# reasoning and the JSON answer; 8192 completed in ~18 s with the real model.
+ANALYSIS_MAX_TOKENS = 8192
+
 
 class AnalyticsDenied(Exception):
     def __init__(self, status: int, code: str, message_key: str | None = None,
@@ -639,7 +646,9 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
                 with opp_privacy.scope(plan):
                     reply = provider.complete(
                         prompt,
-                        system=result_context.system_prompt(), effort="low")
+                        system=result_context.system_prompt(),
+                        max_tokens=ANALYSIS_MAX_TOKENS,
+                        effort="low")
             except AIError as exc:
                 raise schema.AnalyticsError(_ai_reason(exc), exc.code) from None
             try:

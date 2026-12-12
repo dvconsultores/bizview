@@ -35,9 +35,11 @@ class FakeProvider:
     def __init__(self, text):
         self.text = text
         self.prompts = []
+        self.calls = []
 
     def complete(self, prompt, **kwargs):
         self.prompts.append(prompt)
+        self.calls.append(kwargs)
         return AIReply(text=self.text, model="fake")
 
 
@@ -91,6 +93,8 @@ def test_analyze_uses_the_fetched_result_and_is_audited(applied, superuser, monk
     prompt = fake.prompts[0]
     # The context carries visible labels and values, and no credentials or hidden data.
     assert "Ventas netas" in prompt
+    # DeepSeek thinking tokens share the max_tokens budget; the analysis asks for enough of it.
+    assert fake.calls[0]["max_tokens"] == analytics_service.ANALYSIS_MAX_TOKENS
     for forbidden in ("password", "secret", "api_key", "root@example.com", "source_views"):
         assert forbidden not in prompt
 
