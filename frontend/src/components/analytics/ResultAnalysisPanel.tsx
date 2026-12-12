@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReportData } from "../../api/types";
 import { useT } from "../../i18n";
 import type { AnalyticsSelection, ResultAnalysis, ResultAnalysisItem } from "../../analytics/types";
-import { useAnalyze } from "../../analytics/useAnalyze";
+import { useAnalyze, type AnalyzeError } from "../../analytics/useAnalyze";
 import { Button } from "../Button";
 import { CopyButton } from "../CopyButton";
 import { Spinner } from "../Spinner";
@@ -109,7 +109,55 @@ export function ResultAnalysisView({ analysis }: { analysis: ResultAnalysis }) {
   );
 }
 
-/** The "Analyze this dashboard result" action, bound to the fetched result and its version. */
+function errorText(error: AnalyzeError, t: ReturnType<typeof useT>): string {
+  const errors = t.analytics.analysis.errors;
+  if (error.status === 403 || error.status === 404) return errors.accessDenied;
+  switch (error.code) {
+    case "ai_disabled":
+    case "not_configured":
+    case "model_unavailable":
+      return errors.aiDisabled;
+    case "opp_unavailable":
+    case "opp_not_configured":
+      return errors.oppUnavailable;
+    case "mapping_missing":
+    case "mapping_invalid":
+    case "mapping_error":
+      return errors.mapping;
+    case "question_out_of_scope":
+      return errors.outOfScope;
+    case "stale_result":
+      return errors.stale;
+    case "invalid_result":
+    case "context_missing":
+      return errors.context;
+    case "user_cap":
+    case "installation_cap":
+    case "limit_reached":
+      return errors.limit;
+    case "rate_limited":
+    case "busy":
+      return errors.rateLimited;
+    case "saving_disabled":
+      return errors.savingDisabled;
+    case "disabled":
+      return errors.disabled;
+    case "no_grant":
+    case "self_disabled":
+      return errors.accessDenied;
+    case "invalid_analysis":
+      return errors.invalid;
+    default:
+      return errors.provider;
+  }
+}
+
+function blockedText(reason: string | null, t: ReturnType<typeof useT>): string | null {
+  if (!reason) return null;
+  return errorText({ code: reason, message: "", status: null }, t);
+}
+
+/** The "Ask about this dashboard result" form (features 077/078). */
 export function ResultAnalysisPanel({ reportId, selection, resultVersion, result }:
   { reportId: string; selection: AnalyticsSelection; resultVersion: string | null;
     result: ReportData | null }) {
@@ -117,55 +165,107 @@ export function ResultAnalysisPanel({ reportId, selection, resultVersion, result
   const ask = useAnalyze(reportId, selection, resultVersion, result);
   const [question, setQuestion] = useState("");
 
-  if (!ask.visible) {
-    return <p role="alert" className="text-sm text-ink-muted">{t.analytics.unavailable}</p>;
+  if (!ask.contextReady) {
+    return (
+      <p role="alert" className="text-sm text-danger" data-testid="analysis-context-missing">
+        {t.analytics.analysis.errors.context}
+      </p>
+    );
   }
 
+  const blocked = blockedText(ask.blockedReason, t);
+  const submitting = ask.state === "submitting";
+  const canSubmit = Boolean(question.trim()) && !submitting && !blocked;
+
   return (
-    <div className="space-y-5">
-      <p className="text-sm text-ink-muted">{t.analytics.analysis.intro}</p>
-      {ask.state === "idle" ? (
-        <Button variant="primary" icon={<Sparkles className="h-5 w-5" aria-hidden />}
-          onClick={() => void ask.analyze()}>
-          {t.analytics.analyze}
-        </Button>
+    <div className="space-y-5" data-testid="analysis-panel">
+      <p className="text-sm text-ink-muted">{t.analytics.analysis.questionIntro}</p>
+      {blocked ? (
+        <p role="alert" className="text-sm text-danger" data-testid="analysis-blocked">
+          {blocked}
+        </p>
       ) : null}
-      {ask.state === "loading" ? (
-        <div role="status" className="flex items-center gap-2 text-sm text-ink-muted">
+      {ask.statusError ? (
+        <p className="text-xs text-ink-muted">{t.analytics.analysis.errors.status}</p>
+      ) : null}
+
+      <form className="space-y-2" data-testid="analysis-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!canSubmit) return;
+          void ask.analyze(question);
+        }}>
+        <label className="sr-only" htmlFor="analysis-question">
+          {t.analytics.analysis.questionPlaceholder}
+        </label>
+        <textarea
+          id="analysis-question"
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          placeholder={t.analytics.analysis.questionPlaceholder}
+          rows={3}
+          disabled={submitting || Boolean(blocked)}
+          className="w-full rounded-xl border border-line bg-surface px-3 py-2 text-base text-ink focus:ring-2 focus:ring-focus"
+        />
+        <Button type="submit" variant="primary" icon={<Sparkles className="h-5 w-5" aria-hidden />}
+          disabled={!canSubmit}>
+          {t.analytics.analysis.ask}
+        </Button>
+      </form>
+
+      {submitting ? (
+        <div role="status" className="flex items-center gap-2 text-sm text-ink-muted"
+          data-testid="analysis-loading">
           <Spinner className="h-5 w-5" />
-          {t.analytics.analysis.loading}
+          {t.analytics.analysis.searching}
         </div>
       ) : null}
-      {ask.state === "error" ? (
-        <div className="space-y-3">
-          <p role="alert" className="text-sm text-danger">{ask.error}</p>
-          <Button variant="secondary" onClick={() => void ask.analyze()}>
+
+      {ask.state === "error" && ask.error ? (
+        <div className="space-y-3" data-testid="analysis-error">
+          <p role="alert" className="text-sm text-danger">{errorText(ask.error, t)}</p>
+          <Button variant="secondary" disabled={Boolean(blocked)}
+            onClick={() => void ask.analyze(question)}>
             {t.analytics.retry}
           </Button>
         </div>
       ) : null}
-      {ask.state === "answered" && ask.analysis ? (
-        <>
+
+      {ask.state === "success" && ask.analysis ? (
+        <div className="space-y-3">
           <ResultAnalysisView analysis={ask.analysis} />
-          <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => {
-            event.preventDefault();
-            const text = question.trim();
-            if (!text) return;
-            setQuestion("");
-            void ask.askFollowUp(text);
-          }}>
-            <input
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-              placeholder={t.analytics.analysis.followUpPlaceholder}
-              aria-label={t.analytics.analysis.followUp}
-              className="min-h-tap flex-1 rounded-xl border border-line bg-surface px-3 text-base text-ink focus:ring-2 focus:ring-focus"
-            />
-            <Button type="submit" disabled={!question.trim()}>
-              {t.analytics.send}
-            </Button>
-          </form>
-        </>
+          {ask.storeQuestions ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="secondary" disabled={ask.saved || !question.trim()}
+                onClick={() => void ask.saveQuestion(question)}>
+                {ask.saved ? t.analytics.analysis.saved : t.analytics.analysis.save}
+              </Button>
+              <span className="text-xs text-ink-muted">
+                {ask.saved ? t.analytics.analysis.savedHint : t.analytics.analysis.saveHint}
+              </span>
+            </div>
+          ) : (
+            <p className="text-xs text-ink-muted">{t.analytics.analysis.notStored}</p>
+          )}
+        </div>
+      ) : null}
+
+      {ask.storeQuestions && ask.recent.length ? (
+        <section className="space-y-2" data-testid="analysis-recent">
+          <h3 className="text-sm font-semibold text-ink">{t.analytics.analysis.recent}</h3>
+          <ul className="space-y-1 text-sm text-ink-2">
+            {ask.recent.map((item) => (
+              <li key={item.id} className="break-words">
+                · {item.question}
+                {item.occurred_at ? (
+                  <span className="text-xs text-ink-muted">
+                    {" "}{new Date(item.occurred_at).toLocaleDateString()}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
     </div>
   );

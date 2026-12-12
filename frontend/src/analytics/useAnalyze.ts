@@ -1,64 +1,128 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReportData } from "../api/types";
-import { analyzeResultJson, fetchAnalyticsStatus } from "../api/analytics";
-import type { AnalyticsSelection, AnalyticsStatus, ResultAnalysis } from "./types";
+import { ApiError } from "../api/client";
+import {
+  analyzeResultJson,
+  fetchAnalyticsStatus,
+  fetchRecentQuestions,
+  saveAnalyticsQuestion,
+} from "../api/analytics";
+import type {
+  AnalyticsSelection,
+  AnalyticsStatus,
+  ResultAnalysis,
+  SavedQuestion,
+} from "./types";
 
-export type AnalyzeState = "idle" | "loading" | "answered" | "error";
+export type AnalyzeState = "idle" | "submitting" | "success" | "error";
+
+export interface AnalyzeError {
+  code: string;
+  message: string;
+  status: number | null;
+}
 
 /**
- * Feature 077: one "Analyze this dashboard result" flow, bound to the fetched result's version.
- * Follow-up questions reuse the same result payload and version, so a dashboard change cannot
- * silently widen the analysis scope.
+ * Feature 078: one report-scoped question flow, bound to the fetched result's version.
+ *
+ * The question and the analysis share the same payload and version, so a dashboard change cannot
+ * silently widen the scope. Saving is governed by the installation's existing setting.
  */
 export function useAnalyze(reportId: string, selection: AnalyticsSelection,
                            resultVersion: string | null, result: ReportData | null) {
   const [status, setStatus] = useState<AnalyticsStatus | null>(null);
+  const [statusError, setStatusError] = useState(false);
   const [state, setState] = useState<AnalyzeState>("idle");
   const [analysis, setAnalysis] = useState<ResultAnalysis | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AnalyzeError | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [recent, setRecent] = useState<SavedQuestion[]>([]);
   const busy = useRef(false);
 
-  const reload = useCallback(() => {
-    fetchAnalyticsStatus().then(setStatus).catch(() => undefined);
+  const reloadRecent = useCallback(() => {
+    fetchRecentQuestions()
+      .then((answer) => setRecent(answer.store_questions ? answer.items : []))
+      .catch(() => undefined);
   }, []);
+
+  const reload = useCallback(() => {
+    fetchAnalyticsStatus()
+      .then((answer) => {
+        setStatus(answer);
+        setStatusError(false);
+        if (answer.store_questions) reloadRecent();
+      })
+      .catch(() => {
+        setStatusError(true);
+        // A status endpoint that cannot be read must not hide the form: the analysis endpoint
+        // still refuses with a safe code if the surface is unavailable.
+        setStatus(null);
+      });
+  }, [reloadRecent]);
 
   useEffect(() => { reload(); }, [reload]);
 
-  const send = useCallback(async (fn: () => Promise<ResultAnalysis>) => {
-    if (busy.current) return;
+  const fail = useCallback((err: unknown) => {
+    if (err instanceof ApiError) {
+      setError({ code: err.code, message: err.message, status: err.status });
+    } else {
+      setError({ code: "provider_error",
+                 message: err instanceof Error ? err.message : "error", status: null });
+    }
+    setState("error");
+  }, []);
+
+  const analyze = useCallback(async (question?: string) => {
+    if (busy.current || !result || !resultVersion) return;
     busy.current = true;
-    setState("loading");
+    setState("submitting");
     setError(null);
+    setSaved(false);
     try {
-      const answer = await fn();
+      const answer = await analyzeResultJson(reportId, selection, resultVersion, result,
+                                             question?.trim() || undefined, analysis ?? undefined);
       setAnalysis(answer);
-      setState("answered");
+      setSaved(Boolean(answer.saved));
+      setState("success");
+      if (answer.store_questions ?? status?.store_questions) reloadRecent();
       reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "error");
-      setState("error");
+      fail(err);
     } finally {
       busy.current = false;
     }
-  }, [reload]);
+  }, [analysis, fail, reload, reloadRecent, reportId, result, resultVersion, selection, status]);
 
-  const analyze = useCallback(() => {
-    if (!result || !resultVersion) return;
-    void send(() => analyzeResultJson(reportId, selection, resultVersion, result));
-  }, [reportId, selection, resultVersion, result, send]);
-
-  const askFollowUp = useCallback((question: string) => {
-    if (!question.trim() || !result || !resultVersion) return;
-    void send(() => analyzeResultJson(reportId, selection, resultVersion, result, question,
-                                      analysis ?? undefined));
-  }, [reportId, selection, resultVersion, result, analysis, send]);
+  const saveQuestion = useCallback(async (question: string) => {
+    if (!question.trim() || busy.current) return;
+    busy.current = true;
+    setError(null);
+    try {
+      await saveAnalyticsQuestion(reportId, question.trim());
+      setSaved(true);
+      reloadRecent();
+    } catch (err) {
+      fail(err);
+    } finally {
+      busy.current = false;
+    }
+  }, [fail, reloadRecent, reportId]);
 
   const clear = useCallback(() => {
     setAnalysis(null);
     setError(null);
     setState("idle");
+    setSaved(false);
   }, []);
 
-  return { status, state, analysis, error, analyze, askFollowUp, clear, reload,
-           visible: !!status?.enabled && !!result && !!resultVersion };
+  const analysisUnavailable = status?.analysis ? !status.analysis.available : false;
+  const storeQuestions = Boolean(status?.store_questions ?? analysis?.store_questions);
+
+  return {
+    status, statusError, state, analysis, error, saved, recent, storeQuestions,
+    blockedReason: analysisUnavailable ? (status?.analysis?.reason ?? "unavailable") : null,
+    contextReady: Boolean(result && resultVersion),
+    analyze, saveQuestion, clear, reload, reloadRecent,
+    visible: Boolean(result && resultVersion) && !analysisUnavailable,
+  };
 }

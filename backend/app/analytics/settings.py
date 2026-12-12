@@ -158,6 +158,45 @@ def reason(db: Session, user: AppUser) -> str | None:
     return rate.reason if not rate.allowed else None
 
 
+def analysis_reason(db: Session, user: AppUser) -> str | None:
+    """Why result analysis cannot run right now, or None.
+
+    Feature 078: result analysis is a separate surface from the 076 question feature, so the
+    installation switch and the per-user grant of "Analytics questions" do not hide the analysis
+    button. Its cost is still governed by the same monthly caps and rate limit, and a user who
+    turned the AI questions off for their account keeps them off."""
+    if not user.is_active:
+        return "inactive"
+    cfg = config(db)
+    used = usage(db, user.id)
+    month = month_key()
+    verdict = limits.check_quota(
+        install_used=installation_questions(db, month),
+        install_limit=cfg["monthly_questions"],
+        user_used=used.questions if used else 0,
+        user_limit=user.analytics_questions_limit,
+    )
+    if not verdict.allowed:
+        return verdict.reason
+    rate = limits.check_rate(now=now(), recent_count=recent_count(db, user.id),
+                             cooldown_until=used.cooldown_until if used else None)
+    return rate.reason if not rate.allowed else None
+
+
+def analysis_status(db: Session, user: AppUser) -> dict:
+    """The availability of the result-analysis surface, for the report panel (feature 077)."""
+    provider = get_settings()
+    ai_enabled = bool(getattr(provider, "ai_enabled", False))
+    opp = bool(getattr(provider, "opp_base_url", None))
+    why = analysis_reason(db, user)
+    if why is None and not ai_enabled:
+        why = "ai_disabled"
+    if why is None and not opp:
+        why = "opp_not_configured"
+    return {"available": why is None, "reason": why, "opp_configured": opp,
+            "ai_enabled": ai_enabled}
+
+
 def status(db: Session, user: AppUser) -> dict:
     cfg = config(db)
     used = usage(db, user.id)
@@ -169,7 +208,9 @@ def status(db: Session, user: AppUser) -> dict:
         "self_disabled": bool(user.analytics_self_disabled),
         "enabled": why is None,
         "model_configured": provider.ai_enabled,
+        "model": getattr(provider, "ai_model_effective", None),
         "store_questions": bool(cfg["store_questions"]),
+        "analysis": analysis_status(db, user),
         "language": "auto",
         "questions": {"used": used.questions if used else 0,
                       "limit": user.analytics_questions_limit,

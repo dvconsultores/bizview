@@ -51,6 +51,16 @@ export interface AnalyticsStatus {
   self_disabled: boolean;
   enabled: boolean;
   reason: string | null;
+  store_questions?: boolean;
+  model_configured?: boolean;
+  model?: string | null;
+  /** Feature 078: the report analysis has its own availability. */
+  analysis?: {
+    available: boolean;
+    reason: string | null;
+    opp_configured?: boolean;
+    ai_enabled?: boolean;
+  };
   questions: { used: number; limit: number; left: number };
   limits: { max_seconds: number; max_bytes: number; max_ranking: number };
 }
@@ -95,4 +105,27 @@ export interface ResultAnalysis {
   result_version: string;
   duration_ms: number;
   remaining: { questions?: number; month?: string };
+  /** Feature 078: the project that owns the report and whether the question was stored. */
+  project?: { slug: string | null };
+  saved?: boolean;
+  store_questions?: boolean;
+}
+
+export interface SavedQuestion {
+  id: number;
+  question: string;
+  report_id: string | null;
+  occurred_at: string | null;
+  outcome: string;
+}
+
+export interface RecentQuestions {
+  store_questions: boolean;
+  items: SavedQuestion[];
+}
+
+export interface SaveQuestionResult {
+  saved: boolean;
+  already?: boolean;
+  id?: number;
 }

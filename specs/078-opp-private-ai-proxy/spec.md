@@ -236,3 +236,38 @@ request is made and the existing user-facing error and audit behavior is preserv
   name of the payload (it would corrupt the JSON the model reads), but a declared value that merely
   appears in the prose of the policy is replaced there too; the model still sees a consistent
   placeholder and the answer is restored. This is a quality edge, not a leak.
+
+## Amendment 2026-12-11 — project-scoped analytical questions
+
+The report page (`/r/<report>`, `frontend/src/App.tsx:92`) must show a usable question form under
+"Análisis del resultado". The original panel hid itself behind `analytics_status.enabled`, which is
+the feature-076 switch and grant (both default `false` in
+`backend/alembic/versions/0065_analytics_questions.py:36`/`:106`). The analysis surface now has its
+own availability (`settings.analysis_reason` / `analysis_status`): user active, monthly caps, rate
+limit, AI enabled and an internal proxy address. The 076 surface keeps its own switch.
+
+- **Question flow**: report result → bounded context (`result_context.build_context`) → project
+  policy (`projects/<slug>/privacy/mapping.json`, then the applied version tree, then a legacy
+  workspace root) → `analysis_plan` → OPP → provider → restored answer.
+- **Policy shapes**: the product skeleton (`surfaces.<surface>.slots`) and the generated mapping
+  (`analysis`/`structure`/`fields`/`dimensions`/`metrics`, as in the R2BOX file). Missing,
+  unreadable or incomplete policy fails closed (`mapping_missing` / `mapping_invalid`); `drop`
+  columns are removed before the prompt.
+- **Scope guard**: SQL, credentials, other-project, hidden-data, provider and bulk-export questions
+  are refused with `question_out_of_scope` before any provider call.
+- **Safe metadata**: the audit stores the question (when enabled), the selection and shape counts;
+  it never stores the restored answer, its summary or filter values.
+- **Saved/recent**: `POST /api/analytics/questions` and `GET /api/analytics/recent`; both obey
+  `store_questions` and the existing retention purge.
+- **Proxy address**: `AI_BASE_URL` doubles as the proxy address only when its host is loopback,
+  private, or a single-label service name (`opp`); a public base fails closed. The client posts
+  `/chat/completions` on a base ending in `/v1` (never `/v1/v1`), and the health probe tries
+  `/health` then `/healthz` at the proxy origin.
+
+- **Package rule**: FR-024 stands for every newly rendered package, which carries a parseable
+  `privacy/mapping.json`. A project imported before this feature (no policy) is refused for result
+  analysis with `mapping_missing`; the deterministic defaults remain only for the surfaces whose
+  plan does not require the project file.
+- **Question retention**: the typed question is not persisted by analyzing it. It is stored only
+  when the reader explicitly saves it ("Guardar pregunta"), and the audit trail stores the report,
+  dates and filter dimensions — never filter values, answer text or the restored figures.

@@ -37,6 +37,26 @@ def finish(db: Session, row: AnalyticsAttempt, *, outcome: str, engine: str = "n
     db.flush()
 
 
+def _audit_scope(scope: object) -> dict:
+    """The scope an audit event may carry: ids, dates and filter dimensions, never values.
+
+    `AnalyticsAttempt.scope` keeps the exact scope a 076 follow-up is validated against; the
+    audit trail is a different boundary, so a filter's values become a count here.
+    """
+    scope = scope if isinstance(scope, dict) else {}
+    report = scope.get("report")
+    filters = []
+    for item in scope.get("filters") or []:
+        if not isinstance(item, dict):
+            continue
+        values = item.get("values")
+        filters.append({"dimension": item.get("dimension"),
+                        "values": len(values) if isinstance(values, list)
+                        else values if isinstance(values, int) else 0})
+    return {"report": {"id": report.get("id")} if isinstance(report, dict) else None,
+            "selection": scope.get("selection"), "filters": filters}
+
+
 def record(db: Session, row: AnalyticsAttempt, *, ip: str | None = None) -> None:
     kind = (row.query or {}).get("kind") if isinstance(row.query, dict) else None
     detail = {
@@ -46,10 +66,7 @@ def record(db: Session, row: AnalyticsAttempt, *, ip: str | None = None) -> None
         "outcome": row.outcome,
         **({"kind": kind} if kind else {}),
         **({"error": row.error} if row.error else {}),
-        "scope": {
-            "report": (row.scope or {}).get("report"),
-            "selection": (row.scope or {}).get("selection"),
-        },
+        "scope": _audit_scope(row.scope),
     }
     audit.record(db, "analytics_question", actor_id=row.user_id, ip=ip, detail=detail)
 
@@ -82,6 +99,29 @@ def has_scope(db: Session, *, user_id: int, report_id: str, scope: dict | None) 
                             AnalyticsAttempt.report_id == report_id,
                             AnalyticsAttempt.scope == scope)
                      .limit(1)) is not None
+
+
+def find_question(db: Session, *, user_id: int, report_id: str,
+                  question: str) -> AnalyticsAttempt | None:
+    """The latest stored attempt holding this exact question, if there is one."""
+    return db.scalar(select(AnalyticsAttempt)
+                     .where(AnalyticsAttempt.user_id == user_id,
+                            AnalyticsAttempt.report_id == report_id,
+                            AnalyticsAttempt.question == question)
+                     .order_by(AnalyticsAttempt.occurred_at.desc())
+                     .limit(1))
+
+
+def recent_for(db: Session, user_id: int, limit: int = 20) -> list[dict]:
+    """The reader's own stored questions, safe metadata only (no answers, no figures)."""
+    rows = db.scalars(select(AnalyticsAttempt)
+                      .where(AnalyticsAttempt.user_id == user_id,
+                             AnalyticsAttempt.question.is_not(None))
+                      .order_by(AnalyticsAttempt.occurred_at.desc())
+                      .limit(max(1, min(limit, 100)))).all()
+    return [{"id": row.id, "question": row.question, "report_id": row.report_id,
+             "occurred_at": row.occurred_at.isoformat() if row.occurred_at else None,
+             "outcome": row.outcome} for row in rows]
 
 
 def recent(db: Session, limit: int = 100) -> list[AnalyticsAttempt]:

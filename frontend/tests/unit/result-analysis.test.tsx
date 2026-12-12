@@ -7,16 +7,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   fetchAnalyticsStatus: vi.fn(),
   analyzeResultJson: vi.fn(),
+  fetchRecentQuestions: vi.fn(),
+  saveAnalyticsQuestion: vi.fn(),
 }));
 
 vi.mock("../../src/api/analytics", () => ({
   fetchAnalyticsStatus: mocks.fetchAnalyticsStatus,
   analyzeResultJson: mocks.analyzeResultJson,
+  fetchRecentQuestions: mocks.fetchRecentQuestions,
+  saveAnalyticsQuestion: mocks.saveAnalyticsQuestion,
   askAnalyticsJson: vi.fn(),
   setMyAnalytics: vi.fn(),
   grantAnalytics: vi.fn(),
 }));
 
+import { ApiError } from "../../src/api/client";
 import type { ReportData } from "../../src/api/types";
 import type { AnalyticsSelection, ResultAnalysis } from "../../src/analytics/types";
 import {
@@ -48,6 +53,8 @@ const analysis: ResultAnalysis = {
   result_version: "v1-r1",
   duration_ms: 12,
   remaining: { questions: 99, month: "2026-12-01" },
+  saved: false,
+  store_questions: true,
 };
 
 const selection: AnalyticsSelection = {
@@ -60,10 +67,20 @@ const reportData = {
   views: [],
 } as unknown as ReportData;
 
+const status = {
+  installed: true, granted: true, self_disabled: false, enabled: false, reason: null,
+  store_questions: true,
+  analysis: { available: true, reason: null, opp_configured: true, ai_enabled: true },
+  questions: { used: 0, limit: 10, left: 10 },
+  limits: { max_seconds: 30, max_bytes: 1000, max_ranking: 10 },
+};
+
 let container: HTMLDivElement;
 let root: Root | null = null;
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.fetchAnalyticsStatus.mockResolvedValue(status);
+  mocks.fetchRecentQuestions.mockResolvedValue({ store_questions: true, items: [] });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -76,6 +93,24 @@ afterEach(async () => {
 
 async function flush() {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+}
+
+function textarea(): HTMLTextAreaElement {
+  return container.querySelector("textarea") as HTMLTextAreaElement;
+}
+
+function submitButton(): HTMLButtonElement {
+  return container.querySelector("form button[type=submit]") as HTMLButtonElement;
+}
+
+async function type(value: string) {
+  await act(async () => {
+    const field = textarea();
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype, "value")?.set;
+    setter?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 describe("result analysis view", () => {
@@ -102,152 +137,173 @@ describe("result analysis view", () => {
 });
 
 describe("result analysis panel", () => {
-  it("analyzes on demand and renders the answer", async () => {
-    mocks.fetchAnalyticsStatus.mockResolvedValue({
-      enabled: true, installed: true, granted: true, self_disabled: false, reason: null,
-      questions: { used: 0, limit: 10, left: 10 },
-      limits: { max_seconds: 30, max_bytes: 1000, max_ranking: 10 },
-    });
-    mocks.analyzeResultJson.mockResolvedValue(analysis);
-
+  async function open() {
     await act(async () => root?.render(
       <ResultAnalysisPanel reportId="ventas" selection={selection}
         resultVersion="v1-r1" result={reportData} />,
     ));
     await flush();
+  }
 
-    const button = Array.from(container.querySelectorAll("button"))
-      .find((node) => node.textContent?.includes("Analizar"));
-    expect(button).toBeTruthy();
-    await act(async () => { button?.click(); await flush(); });
+  it("shows the question form when the report context and AI configuration are valid", async () => {
+    await open();
+    expect(container.textContent).toContain("Haz una pregunta sobre este resultado.");
+    expect(textarea().placeholder).toContain("Escribe tu pregunta aquí");
+    expect(container.textContent).toContain("Preguntar");
+    expect(submitButton().disabled).toBe(true);
+    expect(container.textContent).not.toContain("Las preguntas analíticas no están disponibles");
+  });
 
+  it("does not need the analytics-question switch to render the form", async () => {
+    mocks.fetchAnalyticsStatus.mockResolvedValue({
+      ...status, enabled: false, installed: false, granted: false, reason: "disabled",
+    });
+    await open();
+    expect(container.querySelector("textarea")).toBeTruthy();
+  });
+
+  it("submits the question bound to the fetched result and renders the answer", async () => {
+    mocks.analyzeResultJson.mockResolvedValue(analysis);
+    await open();
+    await type("¿Cuál fue la categoría con mayores egresos?");
+    expect(submitButton().disabled).toBe(false);
+    await act(async () => { submitButton().click(); await flush(); });
     expect(mocks.analyzeResultJson).toHaveBeenCalledWith(
-      "ventas", selection, "v1-r1", reportData);
+      "ventas", selection, "v1-r1", reportData,
+      "¿Cuál fue la categoría con mayores egresos?", undefined);
     expect(container.textContent).toContain("Ventas netas de 165 502,98 USD");
   });
 
-  it("shows an error and a retry action on failure", async () => {
-    mocks.fetchAnalyticsStatus.mockResolvedValue({
-      enabled: true, installed: true, granted: true, self_disabled: false, reason: null,
-      questions: { used: 0, limit: 10, left: 10 },
-      limits: { max_seconds: 30, max_bytes: 1000, max_ranking: 10 },
-    });
-    mocks.analyzeResultJson.mockRejectedValue(new Error("falló"));
-
-    await act(async () => root?.render(
-      <ResultAnalysisPanel reportId="ventas" selection={selection}
-        resultVersion="v1-r1" result={reportData} />,
-    ));
-    await flush();
-
-    const analyze = Array.from(container.querySelectorAll("button"))
-      .find((node) => node.textContent?.includes("Analizar"));
-    await act(async () => { analyze?.click(); await flush(); });
-
-    expect(container.textContent).toContain("falló");
-    expect(container.textContent).toContain("Otra pregunta");
+  it("shows the loading state while the answer is on its way", async () => {
+    let resolve: (value: ResultAnalysis) => void = () => undefined;
+    mocks.analyzeResultJson.mockReturnValue(new Promise((done) => { resolve = done; }));
+    await open();
+    await type("¿El margen mejoró?");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("Buscando la respuesta");
+    await act(async () => { resolve(analysis); await flush(); });
+    expect(container.textContent).toContain("Ventas netas de 165 502,98 USD");
   });
 
-  it("shows the loading state while the analysis is in flight", async () => {
-    mocks.fetchAnalyticsStatus.mockResolvedValue({
-      enabled: true, installed: true, granted: true, self_disabled: false, reason: null,
-      questions: { used: 0, limit: 10, left: 10 },
-      limits: { max_seconds: 30, max_bytes: 1000, max_ranking: 10 },
-    });
-    mocks.analyzeResultJson.mockReturnValue(new Promise(() => undefined));
-
-    await act(async () => root?.render(
-      <ResultAnalysisPanel reportId="ventas" selection={selection}
-        resultVersion="v1-r1" result={reportData} />,
-    ));
-    await flush();
-    const analyze = Array.from(container.querySelectorAll("button"))
-      .find((node) => node.textContent?.includes("Analizar"));
-    await act(async () => { analyze?.click(); await flush(); });
-
-    expect(container.querySelector("[role=status]")?.textContent)
-      .toContain("Analizando el resultado");
-  });
-
-  it("shows the stale-result message without widening the scope", async () => {
-    mocks.fetchAnalyticsStatus.mockResolvedValue({
-      enabled: true, installed: true, granted: true, self_disabled: false, reason: null,
-      questions: { used: 0, limit: 10, left: 10 },
-      limits: { max_seconds: 30, max_bytes: 1000, max_ranking: 10 },
-    });
+  it("shows a provider error with a retry action", async () => {
     mocks.analyzeResultJson.mockRejectedValue(
-      new Error("El resultado del panel cambió. Recarga el panel e inténtalo de nuevo."));
-
-    await act(async () => root?.render(
-      <ResultAnalysisPanel reportId="ventas" selection={selection}
-        resultVersion="v1-r1" result={reportData} />,
-    ));
-    await flush();
-    const analyze = Array.from(container.querySelectorAll("button"))
-      .find((node) => node.textContent?.includes("Analizar"));
-    await act(async () => { analyze?.click(); await flush(); });
-
-    expect(container.textContent).toContain("cambió");
+      new ApiError(503, "provider_error", "El proveedor de IA no pudo responder."));
+    await open();
+    await type("¿Y la nómina?");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("El proveedor de IA no pudo responder");
+    expect(container.querySelector("[data-testid=analysis-error]")).toBeTruthy();
     expect(container.textContent).toContain("Otra pregunta");
   });
 
-  it("does not refetch the dashboard or change the URL when analyzing", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const before = window.location.href;
-    mocks.fetchAnalyticsStatus.mockResolvedValue({
-      enabled: true, installed: true, granted: true, self_disabled: false, reason: null,
-      questions: { used: 0, limit: 10, left: 10 },
-      limits: { max_seconds: 30, max_bytes: 1000, max_ranking: 10 },
-    });
-    mocks.analyzeResultJson.mockResolvedValue(analysis);
-
-    await act(async () => root?.render(
-      <ResultAnalysisPanel reportId="ventas" selection={selection}
-        resultVersion="v1-r1" result={reportData} />,
-    ));
-    await flush();
-    const analyze = Array.from(container.querySelectorAll("button"))
-      .find((node) => node.textContent?.includes("Analizar"));
-    await act(async () => { analyze?.click(); await flush(); });
-
-    expect(fetchSpy.mock.calls.every(([url]) => !String(url).includes("/api/reports/"))).toBe(true);
-    expect(window.location.href).toBe(before);
-    fetchSpy.mockRestore();
+  it("shows a distinct message when OPP is unavailable", async () => {
+    mocks.analyzeResultJson.mockRejectedValue(
+      new ApiError(503, "opp_unavailable", "El proxy no responde."));
+    await open();
+    await type("¿Y la nómina?");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("El proxy interno de privacidad no responde");
   });
 
-  it("submits a follow-up question bound to the same result", async () => {
-    mocks.fetchAnalyticsStatus.mockResolvedValue({
-      enabled: true, installed: true, granted: true, self_disabled: false, reason: null,
-      questions: { used: 0, limit: 10, left: 10 },
-      limits: { max_seconds: 30, max_bytes: 1000, max_ranking: 10 },
-    });
-    mocks.analyzeResultJson.mockResolvedValue(analysis);
+  it("shows a distinct message when the project mapping is invalid", async () => {
+    mocks.analyzeResultJson.mockRejectedValue(
+      new ApiError(422, "mapping_invalid", "La política no es válida."));
+    await open();
+    await type("¿Y la nómina?");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("La política de privacidad del proyecto");
+  });
 
+  it("shows a distinct message when the question leaves the report scope", async () => {
+    mocks.analyzeResultJson.mockRejectedValue(
+      new ApiError(422, "question_out_of_scope", "Fuera de alcance."));
+    await open();
+    await type("SELECT * FROM app_user");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("La pregunta pide datos que no están en este resultado");
+  });
+
+  it("shows the stale-result message", async () => {
+    mocks.analyzeResultJson.mockRejectedValue(
+      new ApiError(409, "stale_result", "Cambió."));
+    await open();
+    await type("¿El margen mejoró?");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("El resultado cambió");
+  });
+
+  it("shows access denied when the report is not readable", async () => {
+    mocks.analyzeResultJson.mockRejectedValue(
+      new ApiError(403, "report_unavailable", "Sin acceso."));
+    await open();
+    await type("¿El margen mejoró?");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("No tienes acceso a este reporte");
+  });
+
+  it("shows the limit message and disables the form when the month cap is reached", async () => {
+    mocks.fetchAnalyticsStatus.mockResolvedValue({
+      ...status, analysis: { ...status.analysis, available: false, reason: "user_cap" },
+    });
+    await open();
+    expect(container.textContent).toContain("Alcanzaste el límite de preguntas");
+    expect(textarea().disabled).toBe(true);
+  });
+
+  it("says the context is missing when there is no result version", async () => {
     await act(async () => root?.render(
       <ResultAnalysisPanel reportId="ventas" selection={selection}
-        resultVersion="v1-r1" result={reportData} />,
+        resultVersion={null} result={reportData} />,
     ));
     await flush();
+    expect(container.textContent).toContain("El resultado del panel no está disponible");
+    expect(container.querySelector("textarea")).toBeNull();
+  });
 
-    const analyze = Array.from(container.querySelectorAll("button"))
-      .find((node) => node.textContent?.includes("Analizar"));
-    await act(async () => { analyze?.click(); await flush(); });
-
-    const input = container.querySelector("input");
-    expect(input).toBeTruthy();
-    const valueSetter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype, "value")!.set!;
-    await act(async () => {
-      valueSetter.call(input, "¿Qué producto creció más?");
-      input?.dispatchEvent(new Event("input", { bubbles: true }));
-      await flush();
+  it("saves the question when the installation stores them", async () => {
+    mocks.analyzeResultJson.mockResolvedValue(analysis);
+    mocks.saveAnalyticsQuestion.mockResolvedValue({ saved: true, already: false });
+    mocks.fetchRecentQuestions.mockResolvedValue({
+      store_questions: true,
+      items: [{ id: 1, question: "¿Y la nómina?", report_id: "ventas",
+                occurred_at: "2026-12-11T12:00:00Z", outcome: "answered" }],
     });
-    const send = Array.from(container.querySelectorAll("button"))
-      .find((node) => node.textContent?.includes("Enviar"));
-    expect(send).toBeTruthy();
-    await act(async () => { send?.click(); await flush(); });
+    await open();
+    await type("¿Y la nómina?");
+    await act(async () => { submitButton().click(); await flush(); });
+    const save = Array.from(container.querySelectorAll("button"))
+      .find((node) => node.textContent?.includes("Guardar pregunta"));
+    expect(save).toBeTruthy();
+    await act(async () => { save?.click(); await flush(); });
+    expect(mocks.saveAnalyticsQuestion).toHaveBeenCalledWith("ventas", "¿Y la nómina?");
+    expect(container.textContent).toContain("Pregunta guardada");
+    expect(container.textContent).toContain("Preguntas recientes");
+    expect(container.textContent).toContain("¿Y la nómina?");
+  });
 
-    expect(mocks.analyzeResultJson).toHaveBeenLastCalledWith(
-      "ventas", selection, "v1-r1", reportData, "¿Qué producto creció más?", analysis);
+  it("does not offer saving when the installation does not store questions", async () => {
+    mocks.fetchAnalyticsStatus.mockResolvedValue({ ...status, store_questions: false });
+    mocks.analyzeResultJson.mockResolvedValue({ ...analysis, store_questions: false });
+    await open();
+    await type("¿Y la nómina?");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("Esta instalación no guarda preguntas");
+    expect(container.textContent).not.toContain("Guardar pregunta");
+  });
+});
+
+describe("analysis translations", () => {
+  it("has the question form in Spanish and English", async () => {
+    const { es } = await import("../../src/i18n/es");
+    const { en } = await import("../../src/i18n/en");
+    expect(es.analytics.analysis.ask).toBe("Preguntar");
+    expect(en.analytics.analysis.ask).toBe("Ask");
+    expect(es.analytics.analysis.questionIntro).toContain("Haz una pregunta");
+    expect(en.analytics.analysis.questionIntro).toContain("Ask a question");
+    for (const key of ["aiDisabled", "oppUnavailable", "mapping", "context", "limit",
+                        "accessDenied", "stale", "outOfScope", "provider"] as const) {
+      expect(es.analytics.analysis.errors[key]).toBeTruthy();
+      expect(en.analytics.analysis.errors[key]).toBeTruthy();
+    }
   });
 });

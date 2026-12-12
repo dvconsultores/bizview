@@ -220,7 +220,7 @@ def version(tree: str | None = None) -> SimpleNamespace:
 
 
 def test_the_analysis_plan_declares_keys_cells_filters_and_the_title():
-    plan = analysis_privacy.analysis_plan(version(), "ventas", CONTEXT)
+    plan = analysis_privacy.analysis_plan(privacy.parse_policy(""), "ventas", CONTEXT)
     values = {e.value for e in plan.entities}
     assert values == {"Ventas ACME", "ACME", "Globex"}
     kinds = {e.value: e.type for e in plan.entities}
@@ -232,13 +232,13 @@ def test_the_analysis_plan_declares_keys_cells_filters_and_the_title():
 def test_a_project_skeleton_can_keep_the_title():
     tree = json.dumps({"version": 1, "surfaces": {"analysis": {"slots": {
         "report_title": {"action": "keep"}}}}})
-    plan = analysis_privacy.analysis_plan(version(tree), "ventas", CONTEXT)
+    plan = analysis_privacy.analysis_plan(privacy.parse_policy(tree), "ventas", CONTEXT)
     assert all(e.value != "Ventas ACME" for e in plan.entities)
 
 
 def test_a_broken_skeleton_refuses_the_analysis():
     with pytest.raises(AIError):
-        analysis_privacy.analysis_plan(version("{"), "ventas", CONTEXT)
+        analysis_privacy.policy_for(version("{"), "ventas")
 
 
 def test_the_query_plan_masks_only_the_title():

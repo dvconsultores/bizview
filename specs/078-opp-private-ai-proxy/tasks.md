@@ -77,3 +77,27 @@
 - [x] T042 Frontend: `tsc --noEmit`, `npm run build`, `npm run check:compat`, `vitest run tests/unit/result-analysis.test.tsx` green; full `vitest run` has **2 pre-existing failures** from uncommitted 077 work (`app-shell-phone`, `guide-drift`), 999/1001 passing, no frontend file changed by 078
 - [x] T043 Caddy: `sh deploy/tests/test_caddy_widget.sh` is blocked by this host's Docker (a bind-mounted file becomes a directory, so Caddy cannot import `tls.snippet`; the script is bash-only). The same Caddyfile was verified with a container populated via `docker cp`: `/health`, `/healthz`, `/v1/chat/completions`, `/chat/completions`, `/opp/x` → 404 "Not found"; `/dashboard` → 200 SPA. The proxy-path checks stay in the script for a host where the mount works.
 - [x] T044 `sh scripts/gates/all.sh` → all gates passed; `speckit-analyze` → no CRITICAL finding; `speckit-converge` → converged (no unbuilt code, verification blockers reported)
+
+## Phase 9 — Amendment 2026-12-11 (project-scoped analytical questions)
+
+- [x] T045 Render the question form whenever the report context exists and the analysis surface is available; remove the 076-switch dependency (`frontend/src/components/analytics/ResultAnalysisPanel.tsx`, `frontend/src/analytics/useAnalyze.ts`)
+- [x] T046 Add the analysis availability to `GET /api/analytics/status` (`backend/app/analytics/settings.py`) without changing the 076 `reason()`/`enabled`
+- [x] T047 Read the project policy from `projects/<slug>/privacy/mapping.json`, the version tree and a legacy workspace, and fail closed when missing/incomplete (`backend/app/analytics/privacy.py`)
+- [x] T048 Accept the generated mapping shape (`analysis`/`structure`/`fields`/`dimensions`/`metrics`) and apply per-column mask/keep/drop before the prompt (`backend/app/ai/privacy.py`, `backend/app/analytics/privacy.py`)
+- [x] T049 Refuse out-of-scope questions deterministically before the provider (`backend/app/analytics/question_scope.py`)
+- [x] T050 Distinguish AI disabled, OPP unavailable, mapping error, provider error and stale/context errors; store safe audit metadata (`backend/app/analytics/service.py`)
+- [x] T051 Add `POST /api/analytics/questions` and `GET /api/analytics/recent` (`backend/app/api/analytics.py`, `backend/app/analytics/audit.py`)
+- [x] T052 Reject a public AI base and normalize the proxy path; probe `/health` then `/healthz` (`backend/app/config.py`, `backend/app/ai/opp.py`)
+- [x] T053 Spanish and English strings plus the error-state messages (`frontend/src/i18n/{es,en}.ts`)
+- [x] T054 Backend tests for the valid flow, missing/invalid mapping, out-of-scope questions, project mismatch, AI disabled, OPP unavailable, provider error, saving on/off and locales (`backend/tests/test_analytics_questions.py`, `backend/tests/test_analytics_questions_api.py`)
+- [x] T055 Frontend tests for the form, empty submit, loading, success, each error state, saving/recent and translations (`frontend/tests/unit/result-analysis.test.tsx`, `frontend/tests/unit/analytics-api.test.ts`)
+- [x] T056 Live OPP proof: `dvconsultores/opp:0.1.0` + a mock upstream received only placeholders for R2BOX values and the answer was restored; `deepseek-flash` preserved.
+
+## Phase 10: Convergence
+
+- [x] T057 Add privacy-safe persistence for report-analysis questions, with bounded redaction or explicit opt-in handling, and test that typed sensitive values are not retained per Constitution VIII and FR-017 (partial) — analysis never persists the typed question; only the explicit save does
+- [x] T058 Create and record a terminal audit attempt for every report-analysis preflight refusal, including disabled AI/proxy, inactive access, quota/rate-limit and concurrency failures, per FR-016 and US5/AC1 (partial) — `_deny` records the refused attempt; tests cover disabled AI and the monthly cap
+- [x] T059 Redact selection/filter values from analytics audit events as well as `AnalyticsAttempt` rows, and add regression tests proving sensitive values do not appear in audit records or logs per FR-017 (partial) — `analytics_audit._audit_scope` keeps dimensions and counts only
+- [x] T060 Add a service/UI regression test proving authorized readers receive restored report-analysis values while provider captures and audit records contain only placeholders or safe metadata per FR-016 and US1/AC2 (partial) — the declaring-provider test proves declaration, display and audit absence
+- [x] T061 Reconcile newly rendered package requirements with legacy deterministic-default behavior: require `privacy/mapping.json` for new authoring packages while preserving the documented legacy-import fallback, per FR-024 and US3/AC2 (partial) — rendered packages parse as policies; a legacy project without one is refused
+- [x] T062 Update the implementation plan to document the approved report-analysis question UI and supersede the original “browser UI unchanged” decision, per plan: scope decision (unrequested) — plan.md amendment records the approved UI

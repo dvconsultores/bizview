@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
@@ -18,8 +19,20 @@ from app.ai import AIError, AIReply, privacy
 from app.ai.openai_compatible import parse_reply, retry_after_seconds
 from app.config import Settings
 
-CHAT_PATH = "/chat/completions"
-HEALTH_PATH = "/health"
+#: The proxy exposes the OpenAI-compatible endpoint under `/v1`. A base that already carries it
+#: (`AI_BASE_URL=http://opp:8080/v1`) gets only the tail, so no `/v1/v1/...` is ever requested.
+CHAT_TAIL = "/chat/completions"
+HEALTH_PATHS = ("/health", "/healthz")
+
+
+def chat_path(base: str) -> str:
+    path = urlsplit(base).path.rstrip("/")
+    return CHAT_TAIL if path.endswith("/v1") else "/v1" + CHAT_TAIL
+
+
+def origin_of(base: str) -> str:
+    parts = urlsplit(base)
+    return urlunsplit((parts.scheme, parts.netloc, "", "", "")).rstrip("/")
 
 #: OPP error codes that mean "the caller's mapping was wrong". They are refused before the network
 #: call, so meeting one here means the two contracts drifted; it is still a provider error.
@@ -42,6 +55,7 @@ class OPPClient:
         self._key = key
         self._sleep = sleep
         self._max_body_bytes = settings.opp_max_body_bytes
+        self._path = chat_path(base)
         self._client = httpx.Client(base_url=base, timeout=settings.ai_timeout_seconds,
                                     transport=transport)
 
@@ -93,7 +107,7 @@ class OPPClient:
         attempt = 1
         while True:
             try:
-                response = self._client.post(CHAT_PATH, json=payload, headers=self._headers())
+                response = self._client.post(self._path, json=payload, headers=self._headers())
             except httpx.TimeoutException as e:
                 raise AIError("provider_down", self._safe(e)) from None
             except httpx.TransportError as e:
@@ -118,7 +132,7 @@ class OPPClient:
         x_opp = privacy.build_map(plan, body, max_body_bytes=self._max_body_bytes)
         payload = {**body, "stream": True, "x-opp": x_opp}
         try:
-            with self._client.stream("POST", CHAT_PATH, json=payload,
+            with self._client.stream("POST", self._path, json=payload,
                                      headers=self._headers()) as response:
                 if response.status_code >= 400:
                     response.read()
@@ -132,20 +146,33 @@ class OPPClient:
 
 def probe(settings: Settings, *, timeout: float = 2.0,
           transport: httpx.BaseTransport | None = None) -> bool:
-    """Whether the installation's OPP answers `/healthz` (informational: it never gates a call,
-    which fails closed on its own)."""
+    """Whether the installation's OPP answers its health endpoint (informational: it never gates
+    a call, which fails closed on its own).
+
+    The deployment's OPP answers `/health`; the upstream project documents `/healthz`. Both are
+    tried at the origin, because `AI_BASE_URL` may carry `/v1`."""
     base = (settings.opp_base_url or "").rstrip("/")
     if not base:
         return False
+    origin = origin_of(base)
     try:
         with httpx.Client(timeout=timeout, transport=transport) as client:
-            response = client.get(base + HEALTH_PATH)
-        if response.status_code != 200:
-            return False
-        body = response.json()
+            for path in HEALTH_PATHS:
+                try:
+                    response = client.get(origin + path)
+                except httpx.HTTPError:
+                    continue
+                if response.status_code != 200:
+                    continue
+                try:
+                    document = response.json()
+                except ValueError:
+                    continue
+                if isinstance(document, dict) and document.get("status") == "ok":
+                    return True
     except Exception:
         return False
-    return isinstance(body, dict) and body.get("status") == "ok"
+    return False
 
 
 class OPPProvider:

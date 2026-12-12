@@ -5,7 +5,9 @@ import type {
   AnalyticsResult,
   AnalyticsSelection,
   AnalyticsStatus,
+  RecentQuestions,
   ResultAnalysis,
+  SaveQuestionResult,
 } from "../analytics/types";
 
 const CACHE = { cache: "no-store" as RequestCache };
@@ -71,6 +73,28 @@ export async function analyzeResultJson(
   });
   if (!response.ok) throw await errorOf(response);
   return response.json() as Promise<ResultAnalysis>;
+}
+
+export async function fetchRecentQuestions(): Promise<RecentQuestions> {
+  const response = await fetch("/api/analytics/recent", {
+    credentials: "same-origin", ...CACHE,
+    headers: { Accept: "application/json", "Accept-Language": currentLocale() },
+  });
+  if (!response.ok) throw await errorOf(response);
+  return response.json() as Promise<RecentQuestions>;
+}
+
+export async function saveAnalyticsQuestion(
+  reportId: string, question: string,
+): Promise<SaveQuestionResult> {
+  const response = await fetch("/api/analytics/questions", {
+    method: "POST", credentials: "same-origin", ...CACHE,
+    headers: { Accept: "application/json", "Accept-Language": currentLocale(),
+      "Content-Type": "application/json", "X-Requested-With": "fetch" },
+    body: JSON.stringify({ report_id: reportId, question }),
+  });
+  if (!response.ok) throw await errorOf(response);
+  return response.json() as Promise<SaveQuestionResult>;
 }
 
 export async function grantAnalytics(

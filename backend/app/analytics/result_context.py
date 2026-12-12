@@ -355,7 +355,8 @@ def empty_analysis(result_version: str, locale: str) -> ResultAnalysis:
         summary = "There is insufficient visible data in this dashboard result to analyze."
         limitations = ["The fetched result contains no visible values to interpret."]
     else:
-        summary = "No hay suficientes datos visibles en este resultado para analizarlo."
+        summary = ("La información visible de este resultado es insuficiente "
+                   "para analizarla.")
         limitations = ["El resultado consultado no contiene valores visibles para interpretar."]
     return ResultAnalysis(summary=summary, limitations=limitations, result_version=result_version)
 

@@ -80,7 +80,8 @@ def test_the_installer_generates_the_same_boundary():
     assert "ports:" not in block
     assert "networks: [ai_private]" in block
     assert "user: \"65532:65532\"" in block and "read_only: true" in block
-    assert text.count("AI_BASE_URL: http://opp:8080/v1") == 2 or "AI_BASE_URL: ${AI_BASE_URL:-http://opp:8080/v1}" in text
+    assert (text.count("AI_BASE_URL: http://opp:8080/v1") == 2
+            or "AI_BASE_URL: ${AI_BASE_URL:-http://opp:8080/v1}" in text)
     assert "OPP_UPSTREAM_BASE_URL=https://api.deepseek.com" in text
 
 

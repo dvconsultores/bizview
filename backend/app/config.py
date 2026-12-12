@@ -6,6 +6,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -85,7 +86,28 @@ class Settings(BaseSettings):
     # remains installation-controlled by OPP_UPSTREAM_BASE_URL in Compose.
     @property
     def opp_base_url(self) -> str | None:
-        return self.ai_base_url if self.ai_provider == "openai_compatible" else None
+        """The proxy address, refused when it is not an internal host.
+
+        `AI_BASE_URL` doubles as the proxy address (a deployment points it at
+        `http://opp:8080/v1`), so an external URL here would send a masked request straight to a
+        public provider that does not unmask anything. Only loopback, private addresses and
+        single-label service names are accepted; anything else fails closed."""
+        if self.ai_provider != "openai_compatible" or not self.ai_base_url:
+            return None
+        host = (urlsplit(self.ai_base_url).hostname or "").strip("[]").lower()
+        if not host:
+            return None
+        if host in ("localhost", "127.0.0.1", "::1"):
+            return self.ai_base_url
+        if "." not in host:
+            return self.ai_base_url            # compose service name, e.g. `opp`
+        if host.endswith(".internal") or host.endswith(".local") or host.endswith(".svc"):
+            return self.ai_base_url
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return None
+        return self.ai_base_url if address.is_private else None
 
     # The same ceiling the deployment passes to OPP: the request is measured here first, so an
     # oversized body is refused before it reaches the proxy.

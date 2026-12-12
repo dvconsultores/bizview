@@ -254,9 +254,21 @@ class AnalyzeResultIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     report_id: str = Field(min_length=1, max_length=120)
+    # 078: the caller may pin the project the report belongs to; the server validates it against
+    # the applied version and refuses a mismatch instead of analyzing another project's report.
+    project_slug: str | None = Field(default=None, max_length=80)
+    project_id: int | None = Field(default=None, ge=1)
     selection: AnalyticsSelection = Field(default_factory=AnalyticsSelection)
     result_version: str = Field(default="", max_length=200)
     result: dict | None = Field(default=None)
     question: str | None = Field(default=None, max_length=2000)
     previous_analysis: dict | None = None
     locale: Literal["es", "en"] = "es"
+
+
+class SavedQuestionIn(BaseModel):
+    """One question the reader asks to keep (feature 078), scoped to their report."""
+    model_config = ConfigDict(extra="forbid")
+
+    report_id: str = Field(min_length=1, max_length=120)
+    question: str = Field(min_length=1, max_length=2000)

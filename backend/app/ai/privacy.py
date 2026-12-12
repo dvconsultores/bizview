@@ -154,56 +154,144 @@ def type_for(field: str, context: str | None = None) -> str:
 
 # --- the skeleton (`privacy/mapping.json`) -------------------------------------------------
 
-def parse_mapping(text: str) -> dict[str, dict[str, FieldRule]]:
-    """The slots a project's `privacy/mapping.json` declares, merged over the defaults.
+@dataclass(frozen=True)
+class Policy:
+    """A project's `privacy/mapping.json`, whatever shape it was written in.
 
-    The file is data, versioned with the project: `{"version": 1, "surfaces": {"analysis":
-    {"slots": {"ranking_keys": {"action": "mask", "type": "VALUE"}}}}}`. Anything the file does
-    not mention keeps its deterministic default. A malformed file refuses the request: a policy
-    that cannot be read is not a policy.
+    `slots` is the per-surface vocabulary; `fields` / `dimensions` / `metrics` are the per-column
+    declarations an analyst's mapping may carry. A value is masked when any of them says so."""
+    slots: dict[str, dict[str, FieldRule]] = field(default_factory=dict)
+    fields: dict[str, FieldRule] = field(default_factory=dict)
+    dimensions: dict[str, FieldRule] = field(default_factory=dict)
+    metrics: dict[str, FieldRule] = field(default_factory=dict)
+    always_drop: tuple[str, ...] = ()
+
+    def column(self, name: str) -> FieldRule | None:
+        """The declaration for a report column/dimension/metric id, if the file has one."""
+        for table in (self.fields, self.dimensions, self.metrics):
+            rule = table.get(name)
+            if rule is None:
+                rule = table.get(str(name).lower())
+            if rule is not None:
+                return rule
+        return None
+
+
+def _rule(rule: Any, *, slot: bool, allow_slot_drop: bool = False) -> FieldRule:
+    if not isinstance(rule, dict):
+        raise MappingRefused("skeleton_rule")
+    action = rule.get("action")
+    if action not in ACTIONS:
+        raise MappingRefused("skeleton_action")
+    label = rule.get("type")
+    if label is not None and not ENTITY_TYPE_RE.match(str(label)):
+        raise MappingRefused("skeleton_type")
+    if action != "mask" and label is not None:
+        raise MappingRefused("skeleton_type_without_mask")
+    if slot and action == "drop":
+        if not allow_slot_drop:
+            # In the product skeleton a slot is a field of a request the product already composed;
+            # it cannot be removed, and silently masking would hide a policy mistake.
+            raise MappingRefused("skeleton_action")
+        # The generated mapping files of the first deployments use `drop` for table names;
+        # masking is the safe equivalent (the value still never reaches the provider).
+        action = "mask"
+        label = label or "VALUE"
+    return FieldRule(action=action, type=label)
+
+
+def _slots(document: dict, surface: str) -> dict[str, FieldRule]:
+    entry = document.get(surface)
+    if not isinstance(entry, dict):
+        raise MappingRefused("skeleton_surface")
+    parsed: dict[str, FieldRule] = {}
+    for slot, rule in entry.items():
+        if slot not in SLOTS[surface]:
+            # Generated mapping files may carry a future slot name. Ignoring it cannot hide a
+            # value the product already masks by default, and refusing would break an otherwise
+            # valid policy.
+            continue
+        parsed[slot] = _rule(rule, slot=True, allow_slot_drop=True)
+    return parsed
+
+
+def _column_map(document: dict, key: str) -> dict[str, FieldRule]:
+    entry = document.get(key)
+    if entry is None:
+        return {}
+    if not isinstance(entry, dict):
+        raise MappingRefused(f"skeleton_{key}")
+    parsed: dict[str, FieldRule] = {}
+    for name, rule in entry.items():
+        if not isinstance(name, str) or not name.strip():
+            raise MappingRefused(f"skeleton_{key}")
+        parsed[name.strip().lower()] = _rule(rule, slot=False)
+    return parsed
+
+
+def parse_policy(text: str) -> Policy:
+    """Read a project's privacy mapping, in either the product skeleton or a generated file.
+
+    Two shapes are accepted:
+
+    * the product skeleton (`surfaces.<surface>.slots`), rendered by BizView into every package;
+    * a generated mapping (`analysis` / `structure` / `query` at the top level plus `fields`,
+      `dimensions` and `metrics`), like the R2BOX document.
+
+    Anything malformed or incomplete raises `MappingRefused`: a policy that cannot be read is not
+    a policy, and the caller must fail closed instead of sending values.
     """
     if not text.strip():
-        return {}
+        return Policy()
     try:
         document = json.loads(text)
     except ValueError:
         raise MappingRefused("skeleton_not_json") from None
     if not isinstance(document, dict):
         raise MappingRefused("skeleton_not_object")
-    if document.get("version") != 1:
+    if document.get("version", 1) != 1:
         raise MappingRefused("skeleton_version")
-    surfaces = document.get("surfaces", {})
-    if not isinstance(surfaces, dict):
-        raise MappingRefused("skeleton_surfaces")
-    out: dict[str, dict[str, FieldRule]] = {}
-    for surface, entry in surfaces.items():
-        if surface not in SLOTS:
-            raise MappingRefused("skeleton_unknown_surface")
-        if not isinstance(entry, dict):
-            raise MappingRefused("skeleton_surface")
-        slots = entry.get("slots", {})
-        if not isinstance(slots, dict):
-            raise MappingRefused("skeleton_slots")
-        parsed: dict[str, FieldRule] = {}
-        for slot, rule in slots.items():
-            if slot not in SLOTS[surface]:
-                raise MappingRefused("skeleton_unknown_slot")
-            if not isinstance(rule, dict):
-                raise MappingRefused("skeleton_rule")
-            action = rule.get("action")
-            # A slot is a field of the request the product already composed, so "drop" has no
-            # meaning here: it is only a data-block action. Refusing it keeps a typo from changing
-            # the request silently.
-            if action not in ("mask", "keep"):
-                raise MappingRefused("skeleton_action")
-            label = rule.get("type")
-            if label is not None and not ENTITY_TYPE_RE.match(str(label)):
-                raise MappingRefused("skeleton_type")
-            if action != "mask" and label is not None:
-                raise MappingRefused("skeleton_type_without_mask")
-            parsed[slot] = FieldRule(action=action, type=label)
-        out[surface] = parsed
-    return out
+
+    if "surfaces" in document:
+        surfaces = document.get("surfaces")
+        if not isinstance(surfaces, dict):
+            raise MappingRefused("skeleton_surfaces")
+        slots: dict[str, dict[str, FieldRule]] = {}
+        for surface, entry in surfaces.items():
+            if surface not in SLOTS:
+                raise MappingRefused("skeleton_unknown_surface")
+            if not isinstance(entry, dict):
+                raise MappingRefused("skeleton_surface")
+            declared = entry.get("slots", {})
+            if not isinstance(declared, dict):
+                raise MappingRefused("skeleton_slots")
+            parsed: dict[str, FieldRule] = {}
+            for slot, rule in declared.items():
+                if slot not in SLOTS[surface]:
+                    raise MappingRefused("skeleton_unknown_slot")
+                parsed[slot] = _rule(rule, slot=True)
+            slots[surface] = parsed
+        return Policy(slots=slots)
+
+    slots = {}
+    for surface in SLOTS:
+        if surface in document:
+            slots[surface] = _slots(document, surface)
+    fields = _column_map(document, "fields")
+    dimensions = _column_map(document, "dimensions")
+    metrics = _column_map(document, "metrics")
+    if not slots and not fields and not dimensions and not metrics:
+        raise MappingRefused("skeleton_shape")
+    always_drop = document.get("always_drop") or []
+    if not isinstance(always_drop, list) or any(not isinstance(item, str) for item in always_drop):
+        raise MappingRefused("skeleton_shape")
+    return Policy(slots=slots, fields=fields, dimensions=dimensions, metrics=metrics,
+                  always_drop=tuple(always_drop))
+
+
+def parse_mapping(text: str) -> dict[str, dict[str, FieldRule]]:
+    """The slots a project's `privacy/mapping.json` declares (kept for older callers)."""
+    return parse_policy(text).slots
 
 
 def rules_for(mapping: dict[str, dict[str, FieldRule]], surface: str) -> dict[str, FieldRule]:

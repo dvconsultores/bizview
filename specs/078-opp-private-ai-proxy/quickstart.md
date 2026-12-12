@@ -85,3 +85,18 @@ curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/opp/x        # 4
 
 If OPP is stopped (`docker compose stop opp`), any AI action returns the existing controlled error
 (`provider_down` / analytics `model_unavailable`) and no direct provider request is attempted.
+
+## 6. Ask a question about a report result
+
+Open a report (for example `/r/r2box-finanzas`), select a period and filters, then **Analizar
+resultado**. The panel shows "Haz una pregunta sobre este resultado." with a textarea and
+**Preguntar**. The request is `POST /api/analytics/analyze` with `report_id`, `selection`,
+`result_version`, `result`, `question` and `locale`; the server loads
+`projects/<project>/privacy/mapping.json`, bounds the context, drops what the policy drops, declares
+the rest to OPP and calls `deepseek-flash` through the proxy.
+
+If the project has no mapping, the answer is `422 mapping_missing`; an invalid one is
+`422 mapping_invalid`; a question about SQL, credentials, another project or hidden rows is
+`422 question_out_of_scope`; an unreachable proxy is `503 opp_unavailable`. With questions enabled
+in the installation, the question is stored and appears under **Preguntas recientes**, and
+**Guardar pregunta** confirms it.

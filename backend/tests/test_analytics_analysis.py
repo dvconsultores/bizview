@@ -185,16 +185,19 @@ def test_analyze_follow_up_is_bound_to_the_same_version(applied, superuser, monk
     assert "¿Por qué subió?" in prompt
 
 
-def test_analyze_reuses_the_entitlement_gate(applied, superuser, monkeypatch):
-    # Analytics is off on this installation by default: the analysis is refused like a question.
+def test_analysis_does_not_need_the_question_feature_switch(applied, superuser, monkeypatch):
+    """078: the report analysis is its own surface. The 076 "Analytics questions" switch does not
+    hide it; the same monthly caps and rate limit still govern it."""
+    fake_ai(monkeypatch)
+    monkeypatch.setattr(analytics_service, "get_provider",
+                        lambda settings: FakeProvider(json.dumps(ANALYSIS_JSON)))
     payload = fetch_result(applied)
     r = applied.post("/api/analytics/analyze", json={
         "report_id": "ventas", "selection": SELECTION,
         "result_version": payload["freshness"]["data_version"],
         "result": payload, "locale": "es",
     })
-    assert r.status_code == 403, r.text
-    assert r.json()["error"]["code"] == "disabled"
+    assert r.status_code == 200, r.text
     with get_sessionmaker()() as db:
         assert db.query(AnalyticsAttempt).count() == 1
 
@@ -220,12 +223,12 @@ def test_analyze_provider_unavailable_is_an_error(applied, superuser, monkeypatc
         "result": payload, "locale": "es",
     })
     assert r.status_code == 503, r.text
-    assert r.json()["error"]["code"] == "model_unavailable"
+    assert r.json()["error"]["code"] == "opp_unavailable"
     # T047: one provider call (no automatic retry) and exactly one refused audit attempt.
     assert provider.calls == 1
     with get_sessionmaker()() as db:
         attempt = db.query(AnalyticsAttempt).one()
-        assert attempt.outcome == "refused" and attempt.error == "model_unavailable"
+        assert attempt.outcome == "refused" and attempt.error == "opp_unavailable"
         assert db.query(AuditEvent).filter(AuditEvent.kind == "analytics_question").count() == 1
 
 
@@ -242,7 +245,7 @@ def test_analyze_surfaces_limitations_for_an_unsupported_question(applied, super
         "report_id": "ventas", "selection": SELECTION,
         "result_version": payload["freshness"]["data_version"],
         "result": payload, "locale": "es",
-        "question": "¿Cuál es la contraseña del cliente?",
+        "question": "¿Qué producto creció más?",
     })
     assert r.status_code == 200, r.text
     body = r.json()

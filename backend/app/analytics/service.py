@@ -21,6 +21,7 @@ from app.analytics import (
     limits,
     matcher,
     parser,
+    question_scope,
     result_context,
     schema,
     settings,
@@ -443,6 +444,57 @@ def ask(db: Session, user: AppUser, *, question: str, report_id: str,
         raise
 
 
+#: The message each analysis failure shows. Anything not listed is a provider error.
+_REASON_MESSAGES = {
+    "model_unavailable": "analytics.error.model_unavailable",
+    "invalid_analysis": "analytics.error.invalid_analysis",
+    "ai_disabled": "analytics.error.ai_disabled",
+    "opp_unavailable": "analytics.error.opp_unavailable",
+    "mapping_invalid": "analytics.error.mapping_invalid",
+    "provider_error": "analytics.error.provider_error",
+    "question_out_of_scope": "analytics.error.question_out_of_scope",
+}
+#: Reasons that are the request's fault, not the provider's: 422 instead of 503.
+_REFUSED_REASONS = frozenset({"mapping_invalid", "question_out_of_scope"})
+
+
+def _ai_reason(exc: AIError) -> str:
+    """The safe analysis reason for a provider failure, from the code and redacted detail."""
+    detail = (exc.detail or "").lower()
+    if exc.code == "not_configured":
+        return "ai_disabled"
+    if "unsupported_provider" in detail:
+        return "ai_disabled"
+    if "mapping" in detail:
+        return "mapping_invalid"
+    if exc.code == "provider_down":
+        # Every call goes through the proxy, so a transport failure is the proxy being
+        # unreachable unless the proxy itself names an upstream failure.
+        return "provider_error" if "upstream" in detail else "opp_unavailable"
+    return "provider_error"
+
+
+def _safe_scope(scope: dict) -> dict:
+    """The report scope without the values: ids, selection and filter dimensions only."""
+    report = scope.get("report") or {}
+    filters = [{"dimension": item.get("dimension"),
+                "values": len(item.get("values") or [])}
+               for item in scope.get("filters") or [] if isinstance(item, dict)]
+    return {"report": {"id": report.get("id")}, "selection": scope.get("selection"),
+            "filters": filters}
+
+
+def _safe_answer(document: dict) -> dict:
+    """What the audit keeps of an answer: shape and counts, never restored values."""
+    return {"status": document.get("status"), "engine": document.get("engine"),
+            "result_version": document.get("result_version"),
+            "duration_ms": document.get("duration_ms"),
+            "sections": {key: len(document.get(key) or [])
+                         for key in ("observations", "changes", "risks", "opportunities",
+                                     "recommendations")},
+            "limitations": len(document.get("limitations") or [])}
+
+
 def _has_visible_values(payload: dict | None) -> bool:
     """True when the fetched result carries at least one non-null visible value to interpret."""
     if not isinstance(payload, dict):
@@ -480,15 +532,18 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
     audit and usage policies as `ask` apply.
     """
     started = time.monotonic()
-    why = settings.reason(db, user)
+    # 078: the result-analysis surface has its own availability (AI + proxy + limits); it is not
+    # hidden by the 076 "analytics questions" switch, which governs a different feature.
+    why = settings.analysis_reason(db, user)
     if why is not None:
         _deny(db, user, why, status_code=429 if why == "rate_limited" else 403, ip=ip,
               retry_after=limits.COOLDOWN_SECONDS if why == "rate_limited" else None)
     if not limits.check_concurrency(settings.live_count(db)).allowed:
         _deny(db, user, "busy", status_code=429, ip=ip)
 
-    stored = (body.question if settings.config(db)["store_questions"] and body.question else None)
-    row = analytics_audit.start(db, user_id=user.id, report_id=body.report_id, question=stored)
+    # 078 (T057): a typed question can carry values nobody declared to OPP. The attempt keeps no
+    # question text; the reader keeps it only by explicitly saving it with "Guardar pregunta".
+    row = analytics_audit.start(db, user_id=user.id, report_id=body.report_id, question=None)
     try:
         ctx = reports_api.report_context(db, user, body.report_id)
         try:
@@ -510,6 +565,29 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
             _deny_result(db, user, row, "invalid_result", status_code=422, ip=ip, started=started)
         if len(json.dumps(payload, default=str)) > limits.MAX_BYTES:
             _deny_result(db, user, row, "invalid_result", status_code=422, ip=ip, started=started)
+        # The question must stay inside this report's visible result; an unrelated request is
+        # refused before any mapping is built or any provider is called.
+        if question_scope.violation(body.question or ""):
+            _deny_result(db, user, row, "question_out_of_scope", status_code=422, ip=ip,
+                         started=started)
+        # The project policy is mandatory for analysis: missing, unreadable or incomplete fails
+        # closed instead of sending the context with product defaults.
+        try:
+            policy = analysis_privacy.policy_for(ctx.version, body.report_id)
+        except opp_privacy.MappingRefused as exc:
+            code = ("mapping_missing" if "mapping_missing" in (exc.detail or "")
+                    else "mapping_invalid")
+            _deny_result(db, user, row, code, status_code=422, ip=ip, started=started)
+        slug = analysis_privacy.project_slug(ctx.version, body.report_id)
+        if body.project_slug and body.project_slug != slug:
+            _deny_result(db, user, row, "context_changed", status_code=409, ip=ip,
+                         started=started)
+        if body.project_id is not None:
+            projects = getattr(ctx.version, "projects", None) or {}
+            if not any((meta or {}).get("project_id") == body.project_id
+                       for meta in projects.values()):
+                _deny_result(db, user, row, "context_changed", status_code=409, ip=ip,
+                             started=started)
 
         scope = result_context.scope_document(ctx, sel, filters, body.locale)
         tokens_in = tokens_out = 0
@@ -520,11 +598,12 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
         else:
             context = result_context.build_context(ctx, payload, sel, filters, result_version,
                                                    body.locale)
+            context = analysis_privacy.apply_drops(context, policy)
             caveats = context.get("caveats") or []
             try:
                 provider = get_provider(get_settings())
                 plan = analysis_privacy.analysis_plan(
-                    ctx.version, body.report_id, context, question=body.question,
+                    policy, body.report_id, context, question=body.question,
                     previous_analysis=body.previous_analysis)
                 with opp_privacy.scope(plan):
                     reply = provider.complete(
@@ -532,7 +611,7 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
                                                    body.previous_analysis, body.locale),
                         system=result_context.system_prompt(), max_tokens=1600, effort="low")
             except AIError as exc:
-                raise schema.AnalyticsError("model_unavailable", exc.code) from None
+                raise schema.AnalyticsError(_ai_reason(exc), exc.code) from None
             try:
                 analysis = result_context.parse_model_output(
                     reply.text, result_version=result_version)
@@ -563,9 +642,17 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
             "result_version": analysis.result_version,
             "duration_ms": int((time.monotonic() - started) * 1000),
             "remaining": _remaining(db, user),
+            "project": {"slug": slug},
+            # `saved` reports whether this attempt already persisted the question. Analysis never
+            # persists it implicitly; the explicit save endpoint does (T057).
+            "saved": False,
+            "store_questions": bool(settings.config(db)["store_questions"]),
         }
-        analytics_audit.finish(db, row, outcome="answered", engine=engine_used, scope=scope,
-                               query={"kind": "analysis"}, answer=document,
+        # The audit keeps only metadata: the answer was restored with the project's real values,
+        # and those must not be stored again (078 amendment).
+        analytics_audit.finish(db, row, outcome="answered", engine=engine_used,
+                               scope=_safe_scope(scope), query={"kind": "analysis"},
+                               answer=_safe_answer(document),
                                duration_ms=document["duration_ms"])
         analytics_audit.record(db, row, ip=ip)
         db.commit()
@@ -579,19 +666,45 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
         db.commit()
         raise
     except schema.AnalyticsError as exc:
-        message_key = ("analytics.error.model_unavailable" if exc.reason == "model_unavailable"
-                       else "analytics.error.invalid_analysis")
-        analytics_audit.finish(db, row, outcome="error", error=exc.reason,
+        message_key = _REASON_MESSAGES.get(exc.reason, "analytics.error.provider_error")
+        status = 422 if exc.reason in _REFUSED_REASONS else 503
+        outcome = "refused" if status == 422 or exc.reason not in ("invalid_analysis",) else "error"
+        analytics_audit.finish(db, row, outcome=outcome, error=exc.reason,
                                duration_ms=int((time.monotonic() - started) * 1000))
         analytics_audit.record(db, row, ip=ip)
         db.commit()
-        raise AnalyticsDenied(503, exc.reason, message_key) from None
+        raise AnalyticsDenied(status, exc.reason, message_key) from None
     except Exception:
         analytics_audit.finish(db, row, outcome="error", error="internal",
                                duration_ms=int((time.monotonic() - started) * 1000))
         analytics_audit.record(db, row, ip=ip)
         db.commit()
         raise
+
+
+def save_question(db: Session, user: AppUser, *, report_id: str, question: str,
+                  ip: str | None = None) -> dict:
+    """Store the reader's question when the installation keeps questions (feature 076/077)."""
+    if not settings.config(db)["store_questions"]:
+        raise AnalyticsDenied(409, "saving_disabled")
+    reports_api.report_context(db, user, report_id)   # access checked, no data read
+    existing = analytics_audit.find_question(db, user_id=user.id, report_id=report_id,
+                                             question=question)
+    if existing is not None:
+        return {"saved": True, "id": existing.id, "already": True}
+    row = analytics_audit.start(db, user_id=user.id, report_id=report_id, question=question)
+    analytics_audit.finish(db, row, outcome="answered", engine="none",
+                           query={"kind": "saved"})
+    analytics_audit.record(db, row, ip=ip)
+    db.commit()
+    return {"saved": True, "id": row.id, "already": False}
+
+
+def recent_questions(db: Session, user: AppUser, *, limit: int = 20) -> dict:
+    """The reader's stored questions, or an empty list when the installation does not keep them."""
+    store = bool(settings.config(db)["store_questions"])
+    return {"store_questions": store,
+            "items": analytics_audit.recent_for(db, user.id, limit) if store else []}
 
 
 def _deny_result(db: Session, user: AppUser, row, code: str, *, status_code: int,

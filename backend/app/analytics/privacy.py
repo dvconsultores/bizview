@@ -1,89 +1,162 @@
-"""Feature 078: the mapping of the two analytics AI surfaces.
+"""Feature 078: the mapping of the analytics AI surfaces, with the project policy.
 
 The result analysis of 077 sends the bounded context of one fetched result; the query fallback of
-076 sends a names-only catalogue. Both are built by product code, so the sensitive values are the
-ones the product already knows: ranking keys, dimension cells of a table, filter values and the
-report title. Each is declared to OPP with a type; the answer comes back with the values restored
-before `parse_model_output` runs.
+076 sends a names-only catalogue. The project's `privacy/mapping.json` decides what is masked,
+kept or dropped; a project with no readable policy refuses the analysis (fail closed).
 
-The project's `privacy/mapping.json` (applied with the workspace version) may change a slot from
-`mask` to `keep`, never the other way around: the deterministic default is already the safe one.
+Feature 078 amendment: the analysis is project-scoped. The policy is read from the applied
+workspace version **and** from `projects/<slug>/privacy/mapping.json` (the deployed project's own
+file), in the product skeleton shape or in a generated mapping shape.
 """
 from __future__ import annotations
 
+import copy
 import json
-from typing import Any
 
 from app.ai import privacy
 
-#: The skeleton travels inside the project (feature 078), so it is part of the applied version.
+#: The file the product renders into every package and the deployed project may carry.
 MAPPING_PATH = "privacy/mapping.json"
 
 
-def mapping_for(version, report_id: str) -> dict[str, dict[str, privacy.FieldRule]]:
-    """The project skeleton that owns this report, read from the applied version.
-
-    A version applied before 078 has no file: the deterministic defaults apply, so an existing
-    installation keeps working without a migration or a re-apply.
-    """
+def project_slug(version, report_id: str) -> str | None:
+    """The project that owns this report in the applied version, if the version knows it."""
     artifacts = getattr(version, "artifacts", None) or {}
     entry = (artifacts.get("reports") or {}).get(report_id) or {}
-    slug = entry.get("project") or "principal"
+    slug = entry.get("project")
+    return slug if isinstance(slug, str) and slug else None
+
+
+def _version_text(version, slug: str | None) -> str | None:
+    if not slug:
+        return None
     projects = getattr(version, "projects", None) or {}
     tree = (projects.get(slug) or {}).get("tree") or {}
     text = tree.get(MAPPING_PATH)
-    if not isinstance(text, str) or not text.strip():
-        return {}
-    return privacy.parse_mapping(text)
+    return text if isinstance(text, str) and text.strip() else None
 
 
-def _rules(version, report_id: str, surface: str) -> dict[str, privacy.FieldRule]:
-    return privacy.rules_for(mapping_for(version, report_id), surface)
+def _disk_text(slug: str | None) -> str | None:
+    """`projects/<slug>/privacy/mapping.json` on disk: the file the deployment ships."""
+    if not slug or slug == "principal":
+        return None
+    from app.projects import fs
+
+    try:
+        text = fs.read_text(slug, MAPPING_PATH)
+    except (FileNotFoundError, OSError, ValueError):
+        return None
+    except fs.ProjectPathError:
+        return None
+    return text if text.strip() else None
 
 
-def analysis_plan(version, report_id: str, context: dict, *, question: str | None = None,
+def _workspace_text() -> str | None:
+    """A legacy (v1) workspace keeps its project files at the workspace root."""
+    from pathlib import Path
+
+    from app.config import get_settings
+
+    root = Path(get_settings().workspace_path)
+    try:
+        text = (root / MAPPING_PATH).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return text if text.strip() else None
+
+
+def mapping_text(version, report_id: str) -> str | None:
+    """The policy text of this report's project.
+
+    Order: the deployed `projects/<slug>/privacy/mapping.json`, then the applied version's copy,
+    then (legacy v1 workspaces) `<workspace>/privacy/mapping.json`."""
+    slug = project_slug(version, report_id)
+    return _disk_text(slug) or _version_text(version, slug) or _workspace_text()
+
+
+def policy_for(version, report_id: str) -> privacy.Policy:
+    """The validated project policy. Missing, unreadable or incomplete fails closed."""
+    text = mapping_text(version, report_id)
+    if text is None:
+        raise privacy.MappingRefused("mapping_missing")
+    policy = privacy.parse_policy(text)
+    if not (policy.slots.get("analysis") or policy.fields or policy.dimensions
+            or policy.metrics):
+        raise privacy.MappingRefused("mapping_incomplete")
+    return policy
+
+
+def _column_rule(policy: privacy.Policy, name: str,
+                 fallback: privacy.FieldRule) -> privacy.FieldRule:
+    return policy.column(name) or fallback
+
+
+def analysis_plan(policy: privacy.Policy, scope: str, context: dict, *,
+                  question: str | None = None,
                   previous_analysis: dict | None = None) -> privacy.Plan:
-    """Every value of the analysis context OPP has to mask, typed."""
-    rules = _rules(version, report_id, "analysis")
-    plan = privacy.Plan("analysis", report_id)
+    """Every value of the analysis context OPP has to mask, typed, per the project policy."""
+    rules = privacy.rules_for(policy.slots, "analysis")
+    plan = privacy.Plan("analysis", scope)
 
     title = rules["report_title"]
     if title.action == "mask":
         plan.add((context.get("report") or {}).get("title"), title.type or "REPORT")
 
+    labels = rules["view_labels"]
+    if labels.action == "mask":
+        for view in context.get("views") or []:
+            if isinstance(view, dict):
+                plan.add(view.get("label"), labels.type or "VIEW")
+                plan.add(view.get("title"), labels.type or "VIEW")
+
     views = context.get("views") or []
     ranking = rules["ranking_keys"]
-    if ranking.action == "mask":
-        for view in views:
-            if not isinstance(view, dict) or view.get("type") != "ranking":
-                continue
-            label_type = ranking.type or privacy.type_for(
-                str(view.get("dimension") or view.get("dimension_label") or ""))
-            for item in view.get("items") or []:
-                if isinstance(item, dict):
-                    plan.add(item.get("key"), label_type)
+    for view in views:
+        if not isinstance(view, dict) or view.get("type") != "ranking":
+            continue
+        dimension = str(view.get("dimension") or view.get("dimension_label") or "")
+        rule = _column_rule(policy, dimension, ranking)
+        if rule.action != "mask":
+            continue
+        label_type = rule.type or privacy.type_for(dimension)
+        for item in view.get("items") or []:
+            if isinstance(item, dict):
+                plan.add(item.get("key"), label_type)
 
     cells = rules["table_dimension_cells"]
-    if cells.action == "mask":
-        for view in views:
-            if not isinstance(view, dict) or view.get("type") != "table":
+    for view in views:
+        if not isinstance(view, dict) or view.get("type") != "table":
+            continue
+        for column in view.get("columns") or []:
+            if not isinstance(column, dict) or column.get("kind") == "metric":
                 continue
-            dimensions = {str(col.get("id")) for col in view.get("columns") or []
-                          if isinstance(col, dict) and col.get("kind") != "metric"}
+            name = str(column.get("id") or "")
+            rule = _column_rule(policy, name, cells)
+            if rule.action != "mask":
+                continue
             for row in view.get("rows") or []:
-                if not isinstance(row, dict):
-                    continue
-                for column, value in row.items():
-                    if str(column) in dimensions:
-                        plan.add(value, cells.type or privacy.type_for(str(column)))
+                if isinstance(row, dict) and name in row:
+                    plan.add(row.get(name), rule.type or privacy.type_for(name))
 
     filters = rules["filter_values"]
-    if filters.action == "mask":
-        for item in context.get("filters") or []:
-            if not isinstance(item, dict):
+    for item in context.get("filters") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("dimension") or "")
+        rule = _column_rule(policy, name, filters)
+        if rule.action != "mask":
+            continue
+        for value in item.get("values") or []:
+            plan.add(value, rule.type or privacy.type_for(name))
+
+    metrics = rules["metric_labels"]
+    if metrics.action == "mask":
+        for view in views:
+            if not isinstance(view, dict) or view.get("type") != "kpis":
                 continue
-            for value in item.get("values") or []:
-                plan.add(value, filters.type or privacy.type_for(str(item.get("dimension") or "")))
+            for item in view.get("items") or []:
+                if isinstance(item, dict):
+                    plan.add(item.get("label"), metrics.type or "METRIC")
 
     applied = rules["question"]
     if applied.action == "mask":
@@ -96,7 +169,47 @@ def analysis_plan(version, report_id: str, context: dict, *, question: str | Non
     return plan
 
 
-def query_plan(catalog: dict[str, Any]) -> privacy.Plan:
+def apply_drops(context: dict, policy: privacy.Policy) -> dict:
+    """A copy of the context with every column/dimension/metric the policy drops removed.
+
+    Dropping happens before the prompt is built: the value is not sent, not merely masked."""
+    document = copy.deepcopy(context)
+
+    def dropped(name: str) -> bool:
+        rule = policy.column(name)
+        return rule is not None and rule.action == "drop"
+
+    views = []
+    for view in document.get("views") or []:
+        if not isinstance(view, dict):
+            continue
+        kind = view.get("type")
+        if kind in ("kpis", "trend", "ranking") and dropped(str(view.get("metric") or "")):
+            continue
+        if kind == "ranking" and dropped(str(view.get("dimension") or "")):
+            continue
+        if kind == "kpis":
+            view["items"] = [item for item in view.get("items") or []
+                             if not (isinstance(item, dict)
+                                     and dropped(str(item.get("metric") or "")))]
+        if kind == "table":
+            keep = [col for col in view.get("columns") or []
+                    if isinstance(col, dict) and not dropped(str(col.get("id") or ""))]
+            if not keep:
+                continue
+            view["columns"] = keep
+            ids = {str(col.get("id")) for col in keep}
+            view["rows"] = [{key: value for key, value in row.items() if key in ids}
+                            for row in view.get("rows") or [] if isinstance(row, dict)]
+        views.append(view)
+    document["views"] = views
+    document["filters"] = [item for item in document.get("filters") or []
+                           if not (isinstance(item, dict)
+                                   and dropped(str(item.get("dimension") or "")))]
+    return document
+
+
+def query_plan(catalog: dict) -> privacy.Plan:
     """The mapping of the 076 fallback: its catalogue is names only, so the title is the one value
     the product knows could identify the customer."""
     rules = privacy.rules_for({}, "query")

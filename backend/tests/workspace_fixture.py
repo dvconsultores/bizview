@@ -1,5 +1,6 @@
 """A small vibe-reporting workspace over the `origin_sales` fixture table, shared by the API
 tests and the browser tests (`python -m tests.e2e_schema seed`). No conftest import here."""
+import json
 import textwrap
 from pathlib import Path
 
@@ -294,8 +295,34 @@ def build(root: Path, origin: str, *, source: str = "Origen prueba", title: str 
     write(root, "reports/ventas/report.yaml", REPORT.format(title=title))
     spec(root, "report", "002-ventas-layout")
     write(root, "reports/ventas-layout/report.yaml", LAYOUT_REPORT.format(title=title))
+    write(root, "privacy/mapping.json", PRIVACY_MAPPING)
     assets(root)
     return root
+
+
+#: Feature 078: every project must carry a privacy policy for the AI analysis to run.
+PRIVACY_MAPPING = json.dumps({
+    "version": 1,
+    "surfaces": {
+        "analysis": {"slots": {
+            "report_title": {"action": "mask", "type": "REPORT"},
+            "ranking_keys": {"action": "mask", "type": "VALUE"},
+            "table_dimension_cells": {"action": "mask", "type": "VALUE"},
+            "filter_values": {"action": "mask", "type": "VALUE"},
+            "metric_labels": {"action": "keep"},
+            "view_labels": {"action": "keep"},
+            "question": {"action": "keep"},
+            "previous_analysis": {"action": "keep"},
+        }},
+        "structure": {"slots": {
+            "source_name": {"action": "mask", "type": "SOURCE"},
+            "notes": {"action": "keep"},
+            "enum_values": {"action": "mask", "type": "VALUE"},
+            "table_names": {"action": "keep"},
+            "field_names": {"action": "keep"},
+        }},
+    },
+}, indent=2)
 
 
 #: The products the origin fixture carries, so every row of the seeded table has its picture.

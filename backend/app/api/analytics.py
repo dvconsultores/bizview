@@ -16,6 +16,7 @@ from app.analytics.schema import (
     AnalyticsAskIn,
     AnalyticsSettingsIn,
     AnalyzeResultIn,
+    SavedQuestionIn,
 )
 from app.api.schemas import RoleGrantIn
 from app.auth.deps import client_ip, current_user, require_admin, require_superuser
@@ -65,6 +66,25 @@ def analytics_analyze(body: AnalyzeResultIn, request: Request,
                       user: AppUser = Depends(current_user), db: Session = DB):
     try:
         return analytics_service.analyze(db, user, body=body, ip=client_ip(request))
+    except analytics_service.AnalyticsDenied as exc:
+        raise ApiError(exc.status, exc.code, t(exc.message_key)) from None
+
+
+@router.get("/recent")
+def analytics_recent(limit: int = Query(default=20, ge=1, le=100),
+                     user: AppUser = Depends(current_user), db: Session = DB):
+    """The reader's own stored questions; empty when the installation does not keep them."""
+    return analytics_service.recent_questions(db, user, limit=limit)
+
+
+@router.post("/questions")
+def analytics_save_question(body: SavedQuestionIn, request: Request,
+                            user: AppUser = Depends(current_user), db: Session = DB):
+    """Keep one question about the report the reader is looking at (feature 078)."""
+    try:
+        return analytics_service.save_question(
+            db, user, report_id=body.report_id, question=body.question,
+            ip=client_ip(request))
     except analytics_service.AnalyticsDenied as exc:
         raise ApiError(exc.status, exc.code, t(exc.message_key)) from None
 

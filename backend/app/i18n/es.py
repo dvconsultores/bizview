@@ -862,5 +862,13 @@ MESSAGES: dict[str, str] = {
     "analytics.error.stale_result": "El resultado del panel cambió. Recarga el panel e inténtalo de nuevo.",
     "analytics.error.invalid_result": "No pude leer el resultado del panel. Recarga e inténtalo de nuevo.",
     "analytics.error.invalid_analysis": "El modelo devolvió una respuesta que no se pudo validar.",
+    "analytics.error.ai_disabled": "La IA no está configurada; revísala en Administración → IA.",
+    "analytics.error.opp_unavailable": "El proxy interno de privacidad no responde; la pregunta no se envió.",
+    "analytics.error.mapping_missing": "Falta la política de privacidad del proyecto; un administrador debe revisarla.",
+    "analytics.error.mapping_invalid": "La política de privacidad del proyecto no es válida; la pregunta no se envió.",
+    "analytics.error.provider_error": "El proveedor de IA no pudo responder. Inténtalo de nuevo.",
+    "analytics.error.question_out_of_scope": "La pregunta pide datos que no están en este resultado. Pregunta por las cifras, categorías o períodos visibles.",
+    "analytics.error.context_changed": "El proyecto del reporte cambió. Recarga el panel e inténtalo de nuevo.",
+    "analytics.error.saving_disabled": "Esta instalación no guarda preguntas.",
 
 }

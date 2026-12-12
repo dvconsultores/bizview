@@ -44,7 +44,8 @@ for the installer, `docker compose config`, Caddy widget test.
 upstream reply ceiling 8 MiB; upstream timeout 120 s; stream hold-back 128 bytes.
 
 **Scale/Scope**: four AI surfaces; one new client; one new mapping module per surface family; one
-compose service; no UI change.
+compose service. The original scope said "no UI change"; the 2026-12-11 amendment below adds the
+report-analysis question interface, so that phrase is superseded.
 
 ## Constitution Check
 
@@ -114,3 +115,21 @@ backend/tests/test_opp_*.py        # mapping, client, streaming, security
 
 No constitution violation to justify. The contextvar is the only unusual construct; it is the
 smallest way to keep the provider signature stable while making an unscoped call impossible.
+
+## Amendment 2026-12-11 — project-scoped analytical questions (supersedes "no UI change")
+
+The owner asked for a working question interface inside the report result ("Analizar resultado")
+that asks through OPP with the project policy. The amendment, recorded in `spec.md` and
+`tasks.md` (Phase 9), adds:
+
+- `frontend/src/components/analytics/ResultAnalysisPanel.tsx` and `useAnalyze.ts`: a question form,
+  loading, answer, save/recent and distinct error states, in Spanish and English.
+- `backend/app/analytics/settings.py`: an analysis availability independent of the 076 switch.
+- `backend/app/analytics/privacy.py`, `app/ai/privacy.py`: the deployed project policy
+  (`projects/<slug>/privacy/mapping.json`) and the generated mapping shape, with fail-closed
+  behavior when the policy is missing or incomplete.
+- `backend/app/analytics/question_scope.py`: deterministic refusal of out-of-scope questions.
+- `POST /api/analytics/questions` and `GET /api/analytics/recent`.
+
+The four surface boundaries, the OPP-only transport and the deployment topology of the plan are
+unchanged.

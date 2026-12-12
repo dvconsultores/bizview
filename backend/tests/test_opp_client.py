@@ -19,8 +19,7 @@ URL = "http://opp:8080/v1/chat/completions"
 def settings(**kw) -> Settings:
     base = {"database_url_bi": "postgresql://x@localhost/x",
             "ai_provider": "openai_compatible", "ai_model": "deepseek-chat",
-            "ai_api_key": SecretStr(KEY), "ai_base_url": "https://api.deepseek.com",
-            "ai_base_url": "http://opp:8080/v1"}
+            "ai_api_key": SecretStr(KEY), "ai_base_url": "http://opp:8080/v1"}
     return Settings(**{**base, **kw})
 
 
@@ -219,7 +218,18 @@ def test_probe_reads_opps_health_endpoint():
         return httpx.Response(200, json={"status": "ok"})
 
     assert probe(settings(), transport=httpx.MockTransport(handler)) is True
-    assert seen == ["http://opp:8080/v1/health"]
+    assert seen == ["http://opp:8080/health"]
+
+    # The upstream project documents /healthz; the deployment answers /health. Both work.
+    def second(request):
+        seen.append(str(request.url))
+        if request.url.path == "/health":
+            return httpx.Response(404)
+        return httpx.Response(200, json={"status": "ok"})
+
+    seen.clear()
+    assert probe(settings(), transport=httpx.MockTransport(second)) is True
+    assert seen == ["http://opp:8080/health", "http://opp:8080/healthz"]
 
     assert probe(settings(), transport=httpx.MockTransport(
         lambda r: httpx.Response(200, json={"status": "no"}))) is False

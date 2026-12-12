@@ -868,5 +868,13 @@ MESSAGES: dict[str, str] = {
     "analytics.error.stale_result": "The dashboard result changed. Reload the dashboard and try again.",
     "analytics.error.invalid_result": "I could not read the dashboard result. Reload and try again.",
     "analytics.error.invalid_analysis": "The model returned a response that could not be validated.",
+    "analytics.error.ai_disabled": "AI is not configured; review it in Administration → AI.",
+    "analytics.error.opp_unavailable": "The internal privacy proxy is not responding; the question was not sent.",
+    "analytics.error.mapping_missing": "The project's privacy policy is missing; an administrator must review it.",
+    "analytics.error.mapping_invalid": "The project's privacy policy is not valid; the question was not sent.",
+    "analytics.error.provider_error": "The AI provider could not answer. Try again.",
+    "analytics.error.question_out_of_scope": "The question asks for data that is not in this result. Ask about the visible figures, categories or periods.",
+    "analytics.error.context_changed": "The report's project changed. Reload the panel and try again.",
+    "analytics.error.saving_disabled": "This installation does not store questions.",
 
 }
