@@ -6,6 +6,7 @@ and uses the report engine for every number.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from datetime import date, timedelta
@@ -37,6 +38,8 @@ from app.engine import report as engine
 from app.errors import ApiError
 from app.i18n import t
 from app.models import AppUser
+
+log = logging.getLogger("app.analytics.service")
 
 
 class AnalyticsDenied(Exception):
@@ -458,6 +461,19 @@ _REASON_MESSAGES = {
 _REFUSED_REASONS = frozenset({"mapping_invalid", "question_out_of_scope"})
 
 
+
+
+def _safe_validation_reason(detail: str) -> str:
+    """Return validation diagnostics without echoing provider content or sensitive paths."""
+    text = re.sub(r"\s+", " ", str(detail or "")).strip()
+    text = re.sub(r"input_value=.*?(?=, |\])", "input_value=<redacted>", text)
+    text = re.sub(r"input_type=\w+", "input_type=<redacted>", text)
+    text = re.sub(r"(?:question|prompt|summary|text|evidence|value|key)=.*?(?=, |\])",
+                  r"\1=<redacted>", text, flags=re.IGNORECASE)
+    text = re.sub(r"[\"'](?:[^\"']{1,120})[\"']", "<redacted>", text)
+    return text[:240] or "response_validation"
+
+
 def _ai_reason(exc: AIError) -> str:
     """The safe analysis reason for a provider failure, from the code and redacted detail."""
     detail = (exc.detail or "").lower()
@@ -616,10 +632,14 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
                 analysis = result_context.parse_model_output(
                     reply.text, result_version=result_version)
             except Exception as exc:
-                # Keep the public error deliberately generic. The provider response is never
-                # logged or returned, but the concrete validation cause helps operators diagnose
-                # malformed JSON/schema responses without exposing model output.
-                raise schema.AnalyticsError("invalid_analysis", type(exc).__name__) from None
+                # Keep the public error deliberately generic. Log only a compact, redacted reason:
+                # never the model response, prompt, question, entities or restored values.
+                detail = type(exc).__name__
+                if isinstance(exc, schema.AnalyticsError):
+                    detail = exc.detail or detail
+                log.warning("result analysis response rejected report=%s reason=%s",
+                            body.report_id, _safe_validation_reason(detail))
+                raise schema.AnalyticsError("invalid_analysis", "response_validation") from None
             engine_used = "model"
             tokens_in = getattr(reply, "tokens_in", 0) or 0
             tokens_out = getattr(reply, "tokens_out", 0) or 0
