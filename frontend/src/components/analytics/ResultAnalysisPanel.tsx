@@ -114,11 +114,20 @@ function Finding({ item, index, numbered }: { item: ResultAnalysisItem; index: n
   );
 }
 
+/** The four figures an executive reads first, in the order they read them. Selection is by stable
+ * metric id, never by array position: a report that reorders its KPI view must not reorder the
+ * summary. A metric the payload does not carry is omitted, never defaulted. */
+const PRIMARY_METRICS = ["ingresos", "egresos", "resultado", "margen"] as const;
+
 /** The result's own KPI view, when the panel still has the payload: the same figures the user is
  * looking at above, never a number the model produced. */
 function resultKpis(result: ReportData | null | undefined): KpiItem[] {
   const view = (result?.views ?? []).find((entry) => entry.type === "kpis");
-  return view && view.type === "kpis" ? view.items.slice(0, 4) : [];
+  if (!view || view.type !== "kpis") return [];
+  const byMetric = new Map(view.items.map((item) => [item.metric, item]));
+  return PRIMARY_METRICS
+    .map((metric) => byMetric.get(metric))
+    .filter((item): item is KpiItem => item !== undefined);
 }
 
 function KpiTile({ item, currency }: { item: KpiItem; currency: string }) {

@@ -393,6 +393,47 @@ describe("result analysis presentation (feature 079)", () => {
     expect(container.textContent).not.toContain("Cifras clave");
   });
 
+  it("picks the key figures by metric id, not by the order the view happens to carry", async () => {
+    const [ingresos, egresos, resultado, margen] =
+      (kpiReport.views[0] as { items: unknown[] }).items;
+    // Reversed, and a metric that is not a primary one in front of them all.
+    const shuffled = {
+      ...kpiReport,
+      views: [{
+        type: "kpis",
+        items: [{ metric: "sin_tasa", label: "Movimientos en Bs sin tasa", format: "integer",
+          better: "lower", value: 0, previous: 0, change: { pct: null, new: false } },
+        margen, resultado, egresos, ingresos],
+      }],
+    } as unknown as ReportData;
+    await act(async () => root?.render(
+      <ResultAnalysisView analysis={analysis} result={shuffled} />,
+    ));
+    const labels = Array.from(
+      container.querySelector("[data-testid=analysis-kpis]")?.querySelectorAll("li p:first-child") ?? [],
+    ).map((node) => node.textContent);
+    expect(labels).toEqual(["Ingresos", "Egresos", "Resultado", "Margen"]);
+  });
+
+  it("omits a primary key figure the payload does not carry", async () => {
+    const withoutMargin = {
+      ...kpiReport,
+      views: [{
+        type: "kpis",
+        items: (kpiReport.views[0] as { items: { metric: string }[] }).items
+          .filter((item) => item.metric !== "margen"),
+      }],
+    } as unknown as ReportData;
+    await act(async () => root?.render(
+      <ResultAnalysisView analysis={analysis} result={withoutMargin} />,
+    ));
+    const labels = Array.from(
+      container.querySelector("[data-testid=analysis-kpis]")?.querySelectorAll("li p:first-child") ?? [],
+    ).map((node) => node.textContent);
+    expect(labels).toEqual(["Ingresos", "Egresos", "Resultado"]);
+    expect(labels).not.toContain("Margen");
+  });
+
   it("gives one tab per non-empty section, with its count", async () => {
     await act(async () => root?.render(<ResultAnalysisView analysis={longAnalysis} />));
     expect(tablist()?.getAttribute("aria-label")).toBe("Secciones del análisis");
@@ -516,4 +557,3 @@ describe("result analysis presentation (feature 079)", () => {
     expect(offenders).toEqual([]);
   });
 });
-
