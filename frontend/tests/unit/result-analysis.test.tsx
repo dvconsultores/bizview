@@ -118,7 +118,11 @@ describe("result analysis view", () => {
     await act(async () => root?.render(<ResultAnalysisView analysis={analysis} />));
     expect(container.textContent).toContain("Ventas netas de 165 502,98 USD");
     expect(container.textContent).toContain("Observaciones");
-    expect(container.textContent).toContain("Ventas netas: 165 502,98 USD");
+    // Evidence renders label and value as separate cells: the label is bound to its figure without
+    // the two running together into one unreadable line.
+    const evidenceCells = Array.from(container.querySelectorAll("[data-testid=analysis-finding] dd"))
+      .map((cell) => cell.textContent ?? "");
+    expect(evidenceCells.join(" | ")).toContain("165 502,98 USD");
     expect(container.textContent).toContain("Riesgos");
     expect(container.textContent).toContain("Limitaciones");
     expect(container.textContent).toContain("Preguntas de seguimiento");
@@ -529,7 +533,10 @@ describe("result analysis presentation (feature 079)", () => {
     const findings = Array.from(container.querySelectorAll("[data-testid=analysis-finding]"));
     expect(findings[0].textContent).toContain("1");
     expect(findings[0].textContent).toContain("Revisar la nómina.");
-    expect(findings[0].textContent).toContain("Nómina: 15 334,70 USD");
+    const cells = Array.from(findings[0].querySelectorAll("dt"))
+      .map((cell) => cell.textContent ?? "");
+    expect(cells).toContain("Nómina:");
+    expect(findings[0].querySelector("dd")?.textContent).toBe("15 334,70 USD");
     expect(findings[1].textContent).toContain("2");
   });
 
@@ -571,6 +578,87 @@ describe("result analysis presentation (feature 079)", () => {
       .toContain("text-sm");
     expect(container.querySelector("[data-testid=analysis-follow-up] li")?.className)
       .toContain("text-sm");
+  });
+
+  it("renders every evidence fact as its own labelled row", async () => {
+    const messy = {
+      ...analysis,
+      observations: [{
+        text: "Las ventas netas caen -6.05524689286487 % y el ticket sube.",
+        evidence: [
+          "Ventas netas: 1313337.85 USD",
+          "Marca: *BIOLOGICOS FORTE — Ventas netas: 207210.72 — Unidades: 1046",
+        ],
+      }],
+    };
+    await act(async () => root?.render(<ResultAnalysisView analysis={messy} />));
+
+    const rows = Array.from(container.querySelectorAll("[data-testid=analysis-finding] ul > li"));
+    expect(rows.length).toBe(2);
+    for (const row of rows) expect(row.querySelector("dl")).not.toBeNull();
+
+    // The chained entry became three rows, each label bound to its figure.
+    const labels = Array.from(rows[1].querySelectorAll("dt")).map((node) => node.textContent);
+    expect(labels).toEqual(["Marca:", "Ventas netas:", "Unidades:"]);
+    const values = Array.from(rows[1].querySelectorAll("dd")).map((node) => node.textContent);
+    expect(values).toEqual(["*BIOLOGICOS FORTE", "207.210,72", "1.046"]);
+
+    // Spanish separators everywhere, in the claim as well as the evidence.
+    expect(container.textContent).toContain("1.313.337,85 USD");
+    expect(container.textContent).toContain("-6,06 %");
+    expect(container.textContent).not.toContain("1313337.85");
+    expect(container.textContent).not.toContain("-6.05524689286487");
+  });
+
+  it("wraps long catalogue names instead of truncating them", async () => {
+    const long = {
+      ...analysis,
+      observations: [{
+        text: "Un producto concentra el valor.",
+        evidence: ["Producto: PROVIDEAN CLOSTRIDIAL 10P 120 ML X 60 DOSIS — Ventas netas: 31697.71"],
+      }],
+    };
+    await act(async () => root?.render(<ResultAnalysisView analysis={long} />));
+    const cells = Array.from(container.querySelectorAll("[data-testid=analysis-finding] dd"));
+    expect(cells[0].className).toContain("break-words");
+    expect(cells[0].textContent).toBe("PROVIDEAN CLOSTRIDIAL 10P 120 ML X 60 DOSIS");
+    expect(cells[1].textContent).toBe("31.697,71");
+  });
+
+  it("shows a readable label instead of the provider's internal key", async () => {
+    const leaked = {
+      ...analysis,
+      observations: [{
+        text: "El valor visible no coincide con el texto del KPI.",
+        evidence: ["Ventas netas — value_text: 1.3 USD", "period_label: este mes"],
+      }],
+    };
+    await act(async () => root?.render(<ResultAnalysisView analysis={leaked} />));
+    const labels = Array.from(container.querySelectorAll("[data-testid=analysis-finding] dt"))
+      .map((node) => node.textContent);
+    expect(labels).toContain("Texto del valor:");
+    expect(labels).toContain("Período:");
+    expect(container.textContent).not.toContain("value_text");
+    expect(container.textContent).not.toContain("period_label");
+  });
+
+  it("copies the analysis with the same Spanish figures a person reads", async () => {
+    const messy = {
+      ...analysis,
+      observations: [{
+        text: "Las ventas netas caen -6.05524689286487 %.",
+        evidence: ["Ventas netas: 1313337.85 USD"],
+      }],
+    };
+    await act(async () => root?.render(<ResultAnalysisView analysis={messy} />));
+    const copy = container.querySelector("[data-testid=result-analysis] button:not([role=tab])");
+    const write = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
+    Object.assign(navigator, { clipboard: { writeText: write } });
+    await act(async () => copy?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    const copied = write.mock.calls.at(-1)?.[0] ?? "";
+    expect(copied).toContain("1.313.337,85 USD");
+    expect(copied).toContain("-6,06 %");
   });
 
   it("paints with theme tokens only, so both themes stay readable", async () => {

@@ -6,6 +6,7 @@ import type { KpiItem, ReportData } from "../../api/types";
 import { useT } from "../../i18n";
 import type { AnalyticsSelection, ResultAnalysis, ResultAnalysisItem } from "../../analytics/types";
 import { useAnalyze, type AnalyzeError } from "../../analytics/useAnalyze";
+import { evidenceLabel, formatEvidenceText, splitEvidence } from "../../lib/evidence";
 import { changeTone, formatChange, formatIsoDate, formatValueCompact } from "../../lib/numbers";
 import { Badge } from "../Badge";
 import { Button } from "../Button";
@@ -39,22 +40,48 @@ function readableText(analysis: ResultAnalysis, titles: Record<SectionKey, strin
     `${scope?.report.title ?? ""} — ${period}`,
     filters ? `Filtros: ${filters}` : "",
     "",
-    analysis.summary,
+    formatEvidenceText(analysis.summary),
   ];
   for (const { key } of SECTIONS) {
     const items = analysis[key];
     if (!items.length) continue;
     lines.push("", titles[key] ?? key);
     for (const item of items) {
-      lines.push(`- ${item.text}`);
-      for (const evidence of item.evidence) lines.push(`  · ${evidence}`);
+      lines.push(`- ${formatEvidenceText(item.text)}`);
+      for (const evidence of item.evidence) {
+        lines.push(`  · ${splitEvidence(evidence)
+          .map((part) => [part.label, formatEvidenceText(part.value, part.label)]
+            .filter(Boolean).join(": ")).join(" — ")}`);
+      }
     }
   }
   if (analysis.limitations.length) {
     lines.push("", limitationsTitle);
-    for (const limitation of analysis.limitations) lines.push(`- ${limitation}`);
+    for (const limitation of analysis.limitations) {
+      lines.push(`- ${formatEvidenceText(limitation)}`);
+    }
   }
   return lines.filter(Boolean).join("\n");
+}
+
+/** One evidence entry: the facts it chains become rows, so `Marca: X — Ventas netas: 12,3 —
+ * Unidades: 40` reads as three lines instead of one run-on sentence. Long names wrap; nothing is
+ * truncated and nothing is dropped. */
+function EvidenceEntry({ entry }: { entry: string }) {
+  const labels = useT().analytics.analysis.evidenceLabels;
+  return (
+    <dl className="space-y-0.5">
+      {splitEvidence(entry).map((part, index) => (
+        <div key={`${part.label}-${index}`}
+          className="flex flex-col gap-x-2 sm:flex-row sm:items-baseline">
+          {part.label ? (
+            <dt className="shrink-0 font-medium text-ink-3">{evidenceLabel(part.label, labels)}:</dt>
+          ) : null}
+          <dd className="min-w-0 break-words">{formatEvidenceText(part.value, part.label)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /** Evidence sits under its finding, visually subordinate. A long list folds behind a summary so a
@@ -64,9 +91,9 @@ function Evidence({ evidence }: { evidence: string[] }) {
   if (!evidence.length) return null;
   if (evidence.length <= 3) {
     return (
-      <ul className="mt-2 space-y-1 border-t border-line-soft pt-2 text-sm text-ink-muted">
+      <ul className="mt-2 space-y-1.5 border-t border-line-soft pt-2 text-sm text-ink-muted">
         {evidence.map((entry) => (
-          <li key={entry} className="break-words">{entry}</li>
+          <li key={entry} className="min-w-0"><EvidenceEntry entry={entry} /></li>
         ))}
       </ul>
     );
@@ -76,9 +103,9 @@ function Evidence({ evidence }: { evidence: string[] }) {
       <summary className="cursor-pointer text-sm font-semibold text-ink-3">
         {t.analytics.analysis.evidenceLabel} ({evidence.length})
       </summary>
-      <ul className="mt-1 space-y-1 text-sm text-ink-muted">
+      <ul className="mt-1 space-y-1.5 text-sm text-ink-muted">
         {evidence.map((entry) => (
-          <li key={entry} className="break-words">{entry}</li>
+          <li key={entry} className="min-w-0"><EvidenceEntry entry={entry} /></li>
         ))}
       </ul>
     </details>
@@ -104,9 +131,11 @@ function Finding({ item, index, numbered }: { item: ResultAnalysisItem; index: n
         </span>
       ) : null}
       <div className="min-w-0">
-        {title ? <p className="break-words text-base font-semibold text-ink">{title}</p> : null}
+        {title ? (
+          <p className="break-words text-base font-semibold text-ink">{formatEvidenceText(title)}</p>
+        ) : null}
         <p className={`break-words text-base leading-relaxed ${title ? "mt-1 text-ink-2" : "text-ink"}`}>
-          {body}
+          {formatEvidenceText(body)}
         </p>
         <Evidence evidence={item.evidence} />
       </div>
@@ -165,7 +194,7 @@ function Summary({ analysis, result }: { analysis: ResultAnalysis; result: Repor
         {partial ? <Badge tone="amber">{T.partialPeriod}</Badge> : null}
       </div>
       <p className="max-w-prose text-base leading-relaxed break-words text-ink sm:text-lg">
-        {analysis.summary}
+        {formatEvidenceText(analysis.summary)}
       </p>
       {period || comparison || filters.length || analysis.result_version ? (
         <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-ink-muted">
@@ -321,7 +350,9 @@ export function ResultAnalysisView({ analysis, result }:
           </summary>
           <ul className="mt-2 space-y-1 text-sm text-ink-muted">
             {analysis.limitations.map((limitation) => (
-              <li key={limitation} className="break-words">{limitation}</li>
+              <li key={limitation} className="break-words">
+                {formatEvidenceText(limitation)}
+              </li>
             ))}
           </ul>
         </details>
@@ -337,7 +368,7 @@ export function ResultAnalysisView({ analysis, result }:
             {analysis.follow_up_questions.map((question) => (
               <li key={question}
                 className="rounded-lg bg-subtle px-3 py-2 text-sm break-words text-ink-2">
-                {question}
+                {formatEvidenceText(question)}
               </li>
             ))}
           </ul>

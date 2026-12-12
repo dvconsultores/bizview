@@ -14,6 +14,16 @@ All notable changes to this project are documented here. The format follows
   recommendations are numbered. Only presentation changed: the schema, the prompt, OPP and the
   stored answer are untouched.
 
+- **Evidence as rows, and Spanish figures throughout the result analysis.** Each evidence entry is
+  split into the facts it chains together (`Marca: … — Ventas netas: … — Unidades: …` became three
+  label/value rows) instead of one run-on line, and long catalogue names wrap rather than truncate.
+  Every figure a person reads — in the summary, the findings, the evidence, the limitations and the
+  copied text — now goes through one presentation formatter: `1313337.85` reads `1.313.337,85`,
+  `1046 unidades` reads `1.046 unidades`, and `-6.05524689286487` reads `-6,06`. Dates (`2026-12-01`),
+  result versions (`v12-r2627`), SKUs and model numbers inside product names are left untouched, and
+  ambiguous `1.046`-style text is never reinterpreted. Internal keys the provider sometimes leaks
+  (`value_text`, `period_label`) are shown under a translated label, never raw.
+
 - **OPP readiness in Administración → IA.** The AI status card now shows the internal privacy
   proxy as **Listo / No responde / No configurado**, with its internal address and the exact
   `AI_BASE_URL` hint when it is missing or unreachable. The backend already returned
