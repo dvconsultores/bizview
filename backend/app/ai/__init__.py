@@ -60,7 +60,7 @@ class Provider(Protocol):
     name: str
     model: str
 
-    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 1024,
+    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int | None = 1024,
                  effort: str | None = None) -> AIReply: ...
 
 

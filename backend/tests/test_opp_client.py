@@ -75,6 +75,14 @@ def test_x_opp_is_root_level_and_never_part_of_the_messages():
     assert body["max_tokens"] == 1024 and body["model"] == "deepseek-chat"
 
 
+def test_omitting_max_tokens_leaves_it_out_of_the_opp_body():
+    recorder = Recorder(httpx.Response(200, json=ok_body()))
+    with privacy.scope(privacy.Plan("analysis", "r")):
+        provider(recorder).complete("hola", max_tokens=None)
+    assert "max_tokens" not in recorder.body
+    assert "x-opp" in recorder.body
+
+
 def test_system_and_user_messages_keep_their_shape():
     recorder = Recorder(httpx.Response(200, json=ok_body()))
     with privacy.scope(privacy.Plan("analysis", "r")):

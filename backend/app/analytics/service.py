@@ -625,7 +625,7 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
                     reply = provider.complete(
                         result_context.user_prompt(context, body.question,
                                                    body.previous_analysis, body.locale),
-                        system=result_context.system_prompt(), max_tokens=1600, effort="low")
+                        system=result_context.system_prompt(), effort="low")
             except AIError as exc:
                 raise schema.AnalyticsError(_ai_reason(exc), exc.code) from None
             try:

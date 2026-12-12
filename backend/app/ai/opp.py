@@ -187,13 +187,15 @@ class OPPProvider:
         self.model = model
         self._client = OPPClient(settings, transport=transport, sleep=sleep)
 
-    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 1024,
+    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int | None = 1024,
                  effort: str | None = None) -> AIReply:
         plan = privacy.require()
         messages = ([{"role": "system", "content": system}] if system else []) + \
             [{"role": "user", "content": prompt}]
-        data = self._client.chat({"model": self.model, "messages": messages,
-                                  "max_tokens": max_tokens}, plan)
+        body = {"model": self.model, "messages": messages}
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+        data = self._client.chat(body, plan)
         return parse_reply(data, self.model)
 
     def list_models(self) -> None:

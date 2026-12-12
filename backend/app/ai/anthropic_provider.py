@@ -38,11 +38,11 @@ class AnthropicProvider:
                 transport=transport, timeout=settings.ai_timeout_seconds)
         self._client = anthropic.Anthropic(**client_kwargs)
 
-    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 1024,
+    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int | None = 1024,
                  effort: str | None = None) -> AIReply:
         params: dict = {
             "model": self.model,
-            "max_tokens": max_tokens,
+            **({"max_tokens": max_tokens} if max_tokens is not None else {}),
             "messages": [{"role": "user", "content": prompt}],
         }
         if system:

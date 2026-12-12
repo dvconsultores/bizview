@@ -68,11 +68,14 @@ class OpenAICompatibleProvider:
         self._client = httpx.Client(base_url=settings.ai_base_url, headers=headers,
                                     timeout=settings.ai_timeout_seconds, transport=transport)
 
-    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int = 1024,
+    def complete(self, prompt: str, *, system: str | None = None, max_tokens: int | None = 1024,
                  effort: str | None = None) -> AIReply:
         messages = ([{"role": "system", "content": system}] if system else []) + \
             [{"role": "user", "content": prompt}]
-        data = self._post({"model": self.model, "messages": messages, "max_tokens": max_tokens})
+        body = {"model": self.model, "messages": messages}
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+        data = self._post(body)
         return parse_reply(data, self.model)
 
 
