@@ -468,7 +468,7 @@ def _safe_validation_reason(detail: str) -> str:
     text = re.sub(r"\s+", " ", str(detail or "")).strip()
     text = re.sub(r"input_value=.*?(?=, |\])", "input_value=<redacted>", text)
     text = re.sub(r"input_type=\w+", "input_type=<redacted>", text)
-    text = re.sub(r"(?:question|prompt|summary|text|evidence|value|key)=.*?(?=, |\])",
+    text = re.sub(r"(question|prompt|summary|text|evidence|value|key)=.*?(?=, |\])",
                   r"\1=<redacted>", text, flags=re.IGNORECASE)
     text = re.sub(r"[\"'](?:[^\"']{1,120})[\"']", "<redacted>", text)
     return text[:240] or "response_validation"
