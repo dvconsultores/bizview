@@ -868,6 +868,7 @@ MESSAGES: dict[str, str] = {
     "analytics.error.mapping_invalid": "La política de privacidad del proyecto no es válida; la pregunta no se envió.",
     "analytics.error.provider_error": "El proveedor de IA no pudo responder. Inténtalo de nuevo.",
     "analytics.error.question_out_of_scope": "La pregunta pide datos que no están en este resultado. Pregunta por las cifras, categorías o períodos visibles.",
+    "analytics.error.off_topic": "Solo puedo responder preguntas sobre este tablero y sus cifras. Pregunta por las ventas, los márgenes, las categorías o los períodos que ves en pantalla.",
     "analytics.error.context_changed": "El proyecto del reporte cambió. Recarga el panel e inténtalo de nuevo.",
     "analytics.error.saving_disabled": "Esta instalación no guarda preguntas.",
 

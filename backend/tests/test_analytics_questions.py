@@ -159,6 +159,34 @@ def test_out_of_scope_questions_are_refused(question, reason):
     assert question_scope.violation(question) == reason
 
 
+@pytest.mark.parametrize("question", [
+    "Dame una receta para hacer un pastel de chocolate",
+    "Give me a recipe to make a cake",
+    "¿Cómo se hace un bizcocho con ingredientes?",
+    "Escríbeme un poema sobre el mar",
+    "Cuéntame un chiste",
+    "¿Qué clima hará mañana en Bogotá?",
+    "Traduce esta frase al inglés",
+    "¿Quién es el presidente de Francia?",
+    "Ayúdame con mi tarea escolar de matemáticas",
+    "Escríbeme una función en Python que sume dos números",
+    "write me a function that sorts a list",
+])
+def test_unrelated_requests_are_refused_as_off_topic(question):
+    assert question_scope.violation(question) == "off_topic"
+
+
+@pytest.mark.parametrize("question", [
+    # A bakery's own report names its products: kitchen vocabulary alone is not off-topic.
+    "¿Cuánto vendimos de pastel de chocolate?",
+    "¿Cuál es la torta más vendida del período?",
+    "¿Subió el costo de los ingredientes respecto al mes anterior?",
+    "¿Qué categoría concentra las ventas de cocina?",
+])
+def test_kitchen_vocabulary_inside_a_report_stays_in_scope(question):
+    assert question_scope.violation(question) is None
+
+
 def test_the_opp_path_never_doubles_v1():
     assert chat_path("http://opp:8080/v1") == "/chat/completions"
     assert chat_path("http://opp:8080/v1/") == "/chat/completions"

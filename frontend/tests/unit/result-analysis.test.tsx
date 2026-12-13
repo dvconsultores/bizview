@@ -227,6 +227,15 @@ describe("result analysis panel", () => {
     expect(container.textContent).toContain("La pregunta pide datos que no están en este resultado");
   });
 
+  it("says the assistant only answers dashboard questions when the request is off topic", async () => {
+    mocks.analyzeResultJson.mockRejectedValue(
+      new ApiError(422, "off_topic", "Solo puedo responder sobre este tablero."));
+    await open();
+    await type("Dame una receta para hacer un pastel");
+    await act(async () => { submitButton().click(); await flush(); });
+    expect(container.textContent).toContain("Solo puedo responder preguntas sobre este tablero");
+  });
+
   it("shows the stale-result message", async () => {
     mocks.analyzeResultJson.mockRejectedValue(
       new ApiError(409, "stale_result", "Cambió."));

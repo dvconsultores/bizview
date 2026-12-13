@@ -143,6 +143,27 @@ def test_questions_outside_the_report_are_refused_before_the_provider(
     assert provider.prompts == []
 
 
+@pytest.mark.parametrize("question", [
+    "Dame una receta para hacer un pastel de chocolate",
+    "Give me a recipe to make a cake",
+    "Escríbeme un poema sobre el mar",
+    "¿Qué clima hará mañana en Bogotá?",
+])
+def test_unrelated_requests_are_refused_as_off_topic(
+        applied, superuser, monkeypatch, question):
+    analysis_settings()
+    fake_ai(monkeypatch)
+    provider = FakeProvider(json.dumps(ANALYSIS_JSON))
+    monkeypatch.setattr(analytics_service, "get_provider", lambda settings: provider)
+    payload = fetch_result(applied)
+    r = ask(applied, payload, question=question)
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "off_topic"
+    # The refusal is localized and never reaches the provider.
+    assert "tablero" in r.json()["error"]["message"]
+    assert provider.prompts == []
+
+
 def test_a_different_project_identity_is_refused(applied, superuser, monkeypatch):
     analysis_settings()
     fake_ai(monkeypatch)

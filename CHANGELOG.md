@@ -14,6 +14,13 @@ All notable changes to this project are documented here. The format follows
   recommendations are numbered. Only presentation changed: the schema, the prompt, OPP and the
   stored answer are untouched.
 
+- **The result analysis answers only dashboard questions.** A deterministic subject guard now
+  refuses a question that is not about the report on screen — a cake recipe, a poem, the weather —
+  with `422 off_topic` and a localized message saying the assistant answers only questions about
+  this dashboard. The refusal happens before any mapping is built, so it never spends a provider
+  call. Kitchen vocabulary alone is deliberately *not* off-topic: a bakery's own report names
+  pastries, so "¿cuánto vendimos de pastel de chocolate?" stays in scope.
+
 - **Evidence as rows, and Spanish figures throughout the result analysis.** Each evidence entry is
   split into the facts it chains together (`Marca: … — Ventas netas: … — Unidades: …` became three
   label/value rows) instead of one run-on line, and long catalogue names wrap rather than truncate.

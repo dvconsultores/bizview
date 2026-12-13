@@ -165,3 +165,10 @@ echo
 echo "Note: Watchtower recreates a container with ITS OWN saved configuration, so it applies a new"
 echo "IMAGE but never a change to bizview.yml (a new volume, a new variable, a new service). After an"
 echo "update that touched the compose file, run the two commands above once on the server."
+
+# ── Cleanup: keep the disk from filling up ───────────────────────────────────
+echo "🧹 cleaning old images and build cache"
+docker image prune -f >/dev/null 2>&1 || true
+docker builder prune -f --filter "until=168h" >/dev/null 2>&1 || true
+echo "💾 docker disk usage now:"
+docker system df

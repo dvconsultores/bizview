@@ -2223,6 +2223,7 @@ export const es = {
         accessDenied: "No tienes acceso a este reporte.",
         stale: "El resultado cambió. Recarga el panel e inténtalo de nuevo.",
         outOfScope: "La pregunta pide datos que no están en este resultado. Pregunta por las cifras, categorías o períodos visibles.",
+        offTopic: "Solo puedo responder preguntas sobre este tablero y sus cifras. Pregunta por las ventas, los márgenes, las categorías o los períodos que ves en pantalla.",
         provider: "El proveedor de IA no pudo responder. Inténtalo de nuevo.",
         invalid: "La respuesta del modelo no se pudo validar. Inténtalo de nuevo.",
         rateLimited: "Demasiadas preguntas seguidas. Espera unos minutos.",

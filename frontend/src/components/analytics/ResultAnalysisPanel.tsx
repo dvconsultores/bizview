@@ -400,6 +400,8 @@ function errorText(error: AnalyzeError, t: ReturnType<typeof useT>): string {
       return errors.mapping;
     case "question_out_of_scope":
       return errors.outOfScope;
+    case "off_topic":
+      return errors.offTopic;
     case "stale_result":
       return errors.stale;
     case "invalid_result":

@@ -874,6 +874,7 @@ MESSAGES: dict[str, str] = {
     "analytics.error.mapping_invalid": "The project's privacy policy is not valid; the question was not sent.",
     "analytics.error.provider_error": "The AI provider could not answer. Try again.",
     "analytics.error.question_out_of_scope": "The question asks for data that is not in this result. Ask about the visible figures, categories or periods.",
+    "analytics.error.off_topic": "I can only answer questions about this dashboard and its figures. Ask about the sales, margins, categories or periods you see on screen.",
     "analytics.error.context_changed": "The report's project changed. Reload the panel and try again.",
     "analytics.error.saving_disabled": "This installation does not store questions.",
 

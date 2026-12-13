@@ -97,6 +97,8 @@ the rest to OPP and calls `deepseek-flash` through the proxy.
 
 If the project has no mapping, the answer is `422 mapping_missing`; an invalid one is
 `422 mapping_invalid`; a question about SQL, credentials, another project or hidden rows is
-`422 question_out_of_scope`; an unreachable proxy is `503 opp_unavailable`. With questions enabled
+`422 question_out_of_scope`; a question about something else entirely (a recipe, a poem, the
+weather) is `422 off_topic` and the reader is told the assistant answers only questions about this
+dashboard; an unreachable proxy is `503 opp_unavailable`. With questions enabled
 in the installation, the question is stored and appears under **Preguntas recientes**, and
 **Guardar pregunta** confirms it.

@@ -101,3 +101,7 @@
 - [x] T060 Add a service/UI regression test proving authorized readers receive restored report-analysis values while provider captures and audit records contain only placeholders or safe metadata per FR-016 and US1/AC2 (partial) — the declaring-provider test proves declaration, display and audit absence
 - [x] T061 Reconcile newly rendered package requirements with legacy deterministic-default behavior: require `privacy/mapping.json` for new authoring packages while preserving the documented legacy-import fallback, per FR-024 and US3/AC2 (partial) — rendered packages parse as policies; a legacy project without one is refused
 - [x] T062 Update the implementation plan to document the approved report-analysis question UI and supersede the original “browser UI unchanged” decision, per plan: scope decision (unrequested) — plan.md amendment records the approved UI
+
+## Phase 11: Convergence
+
+- [x] T063 Add a deterministic dashboard-topic guard for report-analysis questions and return a localized refusal stating that the assistant can answer only questions about the current dashboard, with regression tests for unrelated requests such as a cake recipe, per FR-016 / US1/AC3 (partial) — `question_scope.OFF_TOPIC`/`KITCHEN`+`INSTRUCTION`, code `off_topic`, catalogue entry in both languages; kitchen vocabulary alone stays in scope so a bakery report keeps working

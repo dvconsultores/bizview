@@ -463,9 +463,10 @@ _REASON_MESSAGES = {
     "mapping_invalid": "analytics.error.mapping_invalid",
     "provider_error": "analytics.error.provider_error",
     "question_out_of_scope": "analytics.error.question_out_of_scope",
+    "off_topic": "analytics.error.off_topic",
 }
 #: Reasons that are the request's fault, not the provider's: 422 instead of 503.
-_REFUSED_REASONS = frozenset({"mapping_invalid", "question_out_of_scope"})
+_REFUSED_REASONS = frozenset({"mapping_invalid", "question_out_of_scope", "off_topic"})
 
 
 
@@ -588,11 +589,12 @@ def analyze(db: Session, user: AppUser, *, body: schema.AnalyzeResultIn,
             _deny_result(db, user, row, "invalid_result", status_code=422, ip=ip, started=started)
         if len(json.dumps(payload, default=str)) > limits.MAX_BYTES:
             _deny_result(db, user, row, "invalid_result", status_code=422, ip=ip, started=started)
-        # The question must stay inside this report's visible result; an unrelated request is
-        # refused before any mapping is built or any provider is called.
-        if question_scope.violation(body.question or ""):
-            _deny_result(db, user, row, "question_out_of_scope", status_code=422, ip=ip,
-                         started=started)
+        # The question must stay inside this report's visible result, and must be about the
+        # dashboard at all; either refusal happens before any mapping is built or any provider is
+        # called, so an unrelated request never costs a provider round trip.
+        refusal = question_scope.violation(body.question or "")
+        if refusal:
+            _deny_result(db, user, row, refusal, status_code=422, ip=ip, started=started)
         # The project policy is mandatory for analysis: missing, unreadable or incomplete fails
         # closed instead of sending the context with product defaults.
         try:

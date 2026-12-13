@@ -2231,6 +2231,7 @@ export const en: Catalogue = {
         accessDenied: "You do not have access to this report.",
         stale: "The result changed. Reload the panel and try again.",
         outOfScope: "The question asks for data that is not in this result. Ask about the visible figures, categories or periods.",
+        offTopic: "I can only answer questions about this dashboard and its figures. Ask about the sales, margins, categories or periods you see on screen.",
         provider: "The AI provider could not answer. Try again.",
         invalid: "The model's answer could not be validated. Try again.",
         rateLimited: "Too many questions in a row. Wait a few minutes.",
