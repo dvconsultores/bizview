@@ -8,6 +8,27 @@ __pycache__/
 .ruff_cache/
 test-results/
 playwright-report/
+# Browser/E2E test artifacts (Playwright, Cypress, and ad-hoc QA runs).
+qa/test-results/
+qa/playwright-report/
+qa/screenshots/
+qa/videos/
+qa/traces/
+qa/artifacts/
+qa/coverage/
+cypress/screenshots/
+cypress/videos/
+cypress/results/
+frontend/test-results/
+frontend/playwright-report/
+frontend/screenshots/
+frontend/videos/
+frontend/traces/
+**/test-results/
+**/playwright-report/
+**/cypress/screenshots/
+**/cypress/videos/
+**/cypress/results/
 .specify/integrations/.cache/
 /workspace/
 /projects/
