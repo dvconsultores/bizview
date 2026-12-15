@@ -305,7 +305,7 @@ def test_a_provisioned_account_cannot_use_the_password_form(superuser, google_on
 
 def test_an_admin_creates_an_account_for_google_only(superuser, google_on, monkeypatch):
     """Convergence 054b: no password, no temporary flag, Google works and the form is refused."""
-    c = signed_in("root@example.com")
+    c = reauth(signed_in("root@example.com"))
     made = c.post("/api/admin/users", json={
         "email": "google.only@example.org", "full_name": "Solo Google", "role": "user"})
     assert made.status_code == 201, made.text
@@ -344,7 +344,7 @@ def test_an_admin_creates_an_account_for_google_only(superuser, google_on, monke
 
 def test_an_admin_removes_a_temporary_password_for_google_only(superuser, google_on, monkeypatch):
     """Convergence 054b follow-up: an existing «Clave temporal» account becomes Google-only."""
-    c = signed_in("root@example.com")
+    c = reauth(signed_in("root@example.com"))
     made = c.post("/api/admin/users", json={
         "email": "quitar.clave@example.org", "full_name": "Sin Clave", "role": "user",
         "temporary_password": "Temporal-pass-91"})

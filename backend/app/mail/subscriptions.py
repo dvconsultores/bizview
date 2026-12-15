@@ -634,6 +634,10 @@ def tick(db, now: datetime | None = None, *, limit: int = TICK_LIMIT) -> int:
         seen: set[str] = set()
         for entry in sub.recipients:
             if "list" in entry:
+                # The list must still be one the creator may use (it may have been made personal
+                # by its owner since the subscription was saved).
+                if not mail_lists.visible_ids(db, creator.id, [entry["list"]]):
+                    continue
                 # 058: members resolve now, so the delivery reaches whoever is in the list today —
                 # paused members and the creator's own address excluded, as in a manual send.
                 for member in mail_lists.resolve(db, [entry["list"]], exclude=creator.email):

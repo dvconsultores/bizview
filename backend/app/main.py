@@ -33,10 +33,12 @@ from app.api import (
     widgets,
     workspace,
 )
+from app.auth.passwords import HashingBusy
 from app.config import get_settings
 from app.i18n import M
 from app.i18n import middleware as i18n_middleware
 from app.security import profile
+from app.security.bodylimit import BodyLimitMiddleware
 from app.security.crypto import CryptoError
 from app.security.middleware import admin_networks
 
@@ -81,7 +83,14 @@ def create_app() -> FastAPI:
             "encryption_unavailable",
             M("security.encryption_unavailable")), status_code=503)
 
+    @app.exception_handler(HashingBusy)
+    async def _hashing_busy(_: Request, __: HashingBusy):
+        logging.getLogger("app.security").warning("password hashing saturated; request refused")
+        return JSONResponse(errors.error_body("busy", M("network.rate_limited")),
+                            status_code=503, headers={"Retry-After": "5"})
+
     app.add_middleware(i18n_middleware.LocaleMiddleware)
+    app.add_middleware(BodyLimitMiddleware)
     app.middleware("http")(admin_networks)
 
     @app.middleware("http")

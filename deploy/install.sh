@@ -408,6 +408,7 @@ services:
       CADDY_TLS_CERT: ${CADDY_TLS_CERT:-/certs/origin.pem}
       CADDY_TLS_KEY: ${CADDY_TLS_KEY:-/certs/origin-key.pem}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
+      ORIGIN_AUTH_SECRET: ${ORIGIN_AUTH_SECRET:-}
     ports:
       # LEFT of the colon is the host port (the only side that can collide with another stack);
       # RIGHT is inside the container, where Caddy always listens on 80 and 443.

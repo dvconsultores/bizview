@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db import DB
 from app.errors import ApiError, forbidden
 from app.i18n import M
-from app.security import crypto, mfa, profile
+from app.security import crypto, mfa, profile, throttle
 from app.services import audit, users
 
 router = APIRouter(prefix="/api/me")
@@ -48,12 +48,14 @@ def accept_attachments_notice(auth: Auth = Depends(auth_allow_temporary),
 def change_password(body: ChangePasswordIn, request: Request,
                     auth: Auth = Depends(self_service_auth), db: Session = DB):
     user, ip = auth.user, client_ip(request)
+    throttle.check(db, ip, get_settings())
     if users.is_locked(user):
         raise users.locked_error(user)
     if not passwords.verify_password(user.password_hash, body.current_password):
         lock = users.register_failure(db, user, ip)
         if lock:
             sessions.delete_all(db, user.id)
+        throttle.register_failure(db, ip, get_settings())
         db.commit()
         raise lock or ApiError(401, "invalid_credentials", M("password.current_incorrect"),
                                fields={"current_password": "invalid"})
@@ -140,7 +142,19 @@ def mfa_disable(body: CodeIn, request: Request, auth: Auth = Depends(recent_reau
         raise ApiError(409, "conflict", M("mfa.not_active"))
     if profile.mfa_required_for(user.role, get_settings()):
         raise forbidden(M("mfa.required_for_admin"))
+    ip = client_ip(request)
+    throttle.check(db, ip, get_settings())
+    if users.is_locked(user):
+        raise users.locked_error(user)
     if not mfa.verify_code(user, body.code, crypto.get_keyring()):
-        raise ApiError(422, "invalid_code", M("mfa.invalid_code"), fields={"code": "invalid"})
+        # Wrong codes count like sign-in failures: otherwise a hijacked session could guess the
+        # 6-digit code at request speed and strip the second factor from the account.
+        lock = users.register_failure(db, user, ip)
+        if lock:
+            sessions.delete_all(db, user.id)
+        throttle.register_failure(db, ip, get_settings())
+        db.commit()
+        raise lock or ApiError(422, "invalid_code", M("mfa.invalid_code"),
+                               fields={"code": "invalid"})
     mfa.disable(db, user)
     audit.record(db, "mfa_disabled", actor_id=user.id, target_id=user.id, ip=client_ip(request))

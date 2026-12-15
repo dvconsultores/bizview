@@ -30,7 +30,7 @@ def test_audit_log_is_super_user_only(superuser, admin):
 
 
 def test_admin_creates_user_with_temporary_password(admin):
-    c = signed_in(admin.email)
+    c = reauth(signed_in(admin.email))
     r = c.post("/api/admin/users", json={"email": " New@Example.com ", "full_name": " Nora ",
                                          "role": "user", "temporary_password": TEMP})
     assert r.status_code == 201, r.text
@@ -44,14 +44,14 @@ def test_admin_creates_user_with_temporary_password(admin):
 
 
 def test_duplicate_email_any_case_conflicts(admin, user):
-    r = signed_in(admin.email).post("/api/admin/users", json={
+    r = reauth(signed_in(admin.email)).post("/api/admin/users", json={
         "email": "USER@example.com", "full_name": "X", "role": "user",
         "temporary_password": TEMP})
     assert r.status_code == 409
 
 
 def test_creating_without_a_password_needs_a_provider(admin):
-    r = signed_in(admin.email).post("/api/admin/users", json={
+    r = reauth(signed_in(admin.email)).post("/api/admin/users", json={
         "email": "solo@example.com", "full_name": "Solo", "role": "user"})
     assert r.status_code == 422
     assert r.json()["error"]["fields"] == {"temporary_password": "required"}
@@ -59,7 +59,7 @@ def test_creating_without_a_password_needs_a_provider(admin):
 
 
 def test_removing_a_password_needs_a_provider(admin, user):
-    r = signed_in(admin.email).delete(f"/api/admin/users/{user.id}/password")
+    r = reauth(signed_in(admin.email)).delete(f"/api/admin/users/{user.id}/password")
     assert r.status_code == 422
     assert sql("SELECT password_hash IS NOT NULL FROM app_user WHERE id = :u",
                u=user.id)[0][0] is True
@@ -74,7 +74,7 @@ def test_removing_a_password_needs_a_provider(admin, user):
 def test_create_validation(admin, payload, field):
     body = {"email": "v@example.com", "full_name": "V", "role": "user",
             "temporary_password": TEMP, **payload}
-    r = signed_in(admin.email).post("/api/admin/users", json=body)
+    r = reauth(signed_in(admin.email)).post("/api/admin/users", json=body)
     assert r.status_code == 422
     assert field in r.json()["error"]["fields"]
 
@@ -82,8 +82,8 @@ def test_create_validation(admin, payload, field):
 def test_only_super_user_creates_admins(superuser, admin):
     body = {"email": "a2@example.com", "full_name": "A2", "role": "admin",
             "temporary_password": TEMP}
-    assert signed_in(admin.email).post("/api/admin/users", json=body).status_code == 403
-    assert signed_in(superuser.email).post("/api/admin/users", json=body).status_code == 201
+    assert reauth(signed_in(admin.email)).post("/api/admin/users", json=body).status_code == 403
+    assert reauth(signed_in(superuser.email)).post("/api/admin/users", json=body).status_code == 201
 
 
 # (actor, target, action) → allowed?   Targets: user, admin (another), super, self
@@ -151,7 +151,7 @@ def test_reset_password_ends_sessions_clears_lock_and_sets_temporary(admin, user
     session = signed_in(user.email)
     sql("UPDATE app_user SET locked_until = now() + interval '10 minutes', "
         "failed_attempts = 3 WHERE id = :i", i=user.id)
-    r = signed_in(admin.email).post(f"/api/admin/users/{user.id}/password",
+    r = reauth(signed_in(admin.email)).post(f"/api/admin/users/{user.id}/password",
                                     json={"temporary_password": TEMP})
     assert r.status_code == 204
     assert session.get("/api/me").status_code == 401

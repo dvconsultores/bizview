@@ -21,6 +21,7 @@ from app.db import get_sessionmaker
 from app.errors import ApiError, not_found
 from app.i18n import current as current_locale
 from app.models import AppUser, GoogleLink
+from app.security import throttle
 from app.services import audit, google_policy, users
 
 router = APIRouter()
@@ -30,6 +31,10 @@ COOKIE_PATH = "/api/auth/google"
 COOKIE_MAX_AGE = 600                     # the whole round trip to Google, generously
 SIGN_IN = "/ingresar"
 SIGN_IN_MFA = "/ingresar?mfa=1"   # the code prompt: a second factor is still due
+CALLBACK_LIMIT_PER_MINUTE = 30
+# Refusals any anonymous caller can trigger for free (feature off, no state cookie): answering them
+# must not write to the audit log, or a loop of bare GETs would flood it.
+UNAUDITED_REFUSALS = frozenset({"disabled", "state"})
 
 
 def _set_state_cookie(response: RedirectResponse, state: str, verifier: str) -> None:
@@ -73,6 +78,8 @@ def google_callback(request: Request, code: str | None = None, state: str | None
                     error: str | None = None):
     settings = get_settings()
     ip = client_ip(request)
+    # Unauthenticated GET: bound it per address before any database write or call to Google.
+    throttle.public_check(ip, limit=CALLBACK_LIMIT_PER_MINUTE)
     db = get_sessionmaker()()
     response = RedirectResponse("/", status_code=302)
     try:
@@ -84,9 +91,13 @@ def google_callback(request: Request, code: str | None = None, state: str | None
             db.commit()
         except google.GoogleError as refusal:
             db.rollback()
-            # The reason code only: never the token, the code, the secret or Google's text.
-            audit.record(db, "google_sign_in_refused", ip=ip, detail={"reason": refusal.code})
-            db.commit()
+            if refusal.code not in UNAUDITED_REFUSALS:
+                # The reason code only: never the token, the code, the secret or Google's text.
+                audit.record(db, "google_sign_in_refused", ip=ip,
+                             detail={"reason": refusal.code})
+                if refusal.code not in ("denied",):
+                    throttle.register_failure(db, ip, settings)
+                db.commit()
             return _refused(refusal.code)
         except Exception:
             db.rollback()
@@ -131,7 +142,14 @@ def _sign_in(db: Session, settings: Settings, request: Request, ip: str | None, 
         _refuse_inactive(db, user, ip)
         link.email = identity.email               # last known address, for display only
         link.last_login_at = users.now()
-        return user, {"how": "linked", **_ruled(db, user, identity.email, installed)}
+        ruled = (_ruled(db, user, identity.email, installed)
+                 if google.authoritative(identity) else {})
+        return user, {"how": "linked", **ruled}
+
+    if not google.authoritative(identity):
+        # A Google account that is not authoritative for its address may only sign in once it is
+        # linked (above); it is never matched to an account, provisioned, or ruled by e-mail.
+        raise google.GoogleError("not_authoritative")
 
     user = users.by_email(db, identity.email)
     if user is not None:

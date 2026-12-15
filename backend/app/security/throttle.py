@@ -8,6 +8,7 @@ spaces on window_start: sign-in windows are whole-minute aligned, share-link win
 same alignment shifted by one second (SHARE_KEY_OFFSET), so they never collide while purge()
 still cleans both.
 """
+import ipaddress
 import threading
 from datetime import UTC, datetime, timedelta
 
@@ -25,6 +26,22 @@ SHARE_GUESS_WINDOW_MINUTES = 10
 SHARE_KEY_OFFSET = timedelta(seconds=1)
 
 
+def bucket(ip: str | None) -> str | None:
+    """Throttle key for an address. One IPv6 client normally controls a whole /64, so counting
+    each address separately would give it 2^64 fresh budgets: IPv6 is keyed by its /64."""
+    if not ip:
+        return None
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if isinstance(addr, ipaddress.IPv6Address):
+        if addr.ipv4_mapped is not None:
+            return str(addr.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
+
+
 def _window_start(minutes: int, now: datetime) -> datetime:
     epoch_min = int(now.timestamp() // 60)
     return datetime.fromtimestamp((epoch_min - epoch_min % minutes) * 60, UTC)
@@ -36,6 +53,7 @@ def _window(settings: Settings, now: datetime) -> datetime:
 
 def check(db: Session, ip: str | None, settings: Settings) -> None:
     """Raise 429 when the address is over the limit for the current window."""
+    ip = bucket(ip)
     if not ip:
         return
     now = datetime.now(UTC)
@@ -56,6 +74,7 @@ def check(db: Session, ip: str | None, settings: Settings) -> None:
 
 
 def register_failure(db: Session, ip: str | None, settings: Settings) -> None:
+    ip = bucket(ip)
     if not ip:
         return
     db.execute(text(
@@ -70,6 +89,7 @@ def _share_window(now: datetime) -> datetime:
 
 def share_check(db: Session, ip: str | None) -> None:
     """Raise 429 when the address has too many unknown share-link attempts."""
+    ip = bucket(ip)
     if not ip:
         return
     now = datetime.now(UTC)
@@ -96,6 +116,7 @@ def share_check(db: Session, ip: str | None) -> None:
 
 
 def share_register_failure(db: Session, ip: str | None) -> None:
+    ip = bucket(ip)
     if not ip:
         return
     db.execute(text(
@@ -118,6 +139,7 @@ _public_lock = threading.Lock()
 
 def public_check(ip: str | None, limit: int | None = None) -> None:
     """Per-process cap on public share-link requests per address and minute."""
+    ip = bucket(ip)
     if not ip:
         return
     now = datetime.now(UTC)

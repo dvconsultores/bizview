@@ -50,5 +50,8 @@ if ! out=$(alembic upgrade head 2>&1); then
   exit 1
 fi
 python -m app.cli bootstrap
+# Caddy sends a single, already-resolved X-Forwarded-For ({client_ip}); only it is meant to reach
+# this port. FORWARDED_ALLOW_IPS narrows which peers may set the header (e.g. the edge network's
+# CIDR) so no other container on the network can forge a client address.
 exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers "${WEB_CONCURRENCY:-2}" \
-  --proxy-headers --forwarded-allow-ips='*' --no-server-header
+  --proxy-headers --forwarded-allow-ips="${FORWARDED_ALLOW_IPS:-*}" --no-server-header

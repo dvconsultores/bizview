@@ -97,7 +97,8 @@ def shared_data(
     shared: links.Shared = Depends(shared_link),
     db: Session = DB,
 ):
-    payload = reports._data(db, shared.ctx, request.query_params.multi_items())
+    payload = reports._data(db, shared.ctx,
+                           reports.public_pairs(shared.ctx, request.query_params.multi_items()))
     etag = payload.pop("etag")
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
@@ -131,7 +132,8 @@ def shared_pdf(
     definition = engine.definition_json(ctx)
     if not definition["pdf"]:
         raise not_found(M("report.pdf_not_allowed"))
-    payload = reports._data(db, ctx, request.query_params.multi_items())
+    payload = reports._data(
+        db, ctx, reports.public_pairs(ctx, request.query_params.multi_items()))
     settings = get_settings()
     content = pdf.render(
         definition,

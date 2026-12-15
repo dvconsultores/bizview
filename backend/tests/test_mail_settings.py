@@ -14,6 +14,12 @@ from app.security import profile
 from tests.conftest import MAIL_ENV, reauth, set_mail, signed_in, sql
 from tests.fake_smtp import SmtpRecorder
 
+
+@pytest.fixture(autouse=True)
+def _no_test_hooks(monkeypatch):
+    """The suite runs with BIZVIEW_TEST_HOOKS=1, which the internet profile refuses on purpose."""
+    monkeypatch.setattr(profile, "test_hooks_enabled", lambda: False)
+
 PASSWORD_MARKER = "Mk-Smtp-Pass-4e7"
 ENV = {
     **MAIL_ENV,

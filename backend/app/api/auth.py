@@ -35,9 +35,12 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = DB)
         _fail(db, ip)
         raise INVALID
     if users.is_locked(user):
+        # Only someone who knows the password learns about the lock: otherwise a locked
+        # account would answer differently from an unknown e-mail (account enumeration).
+        ok = passwords.verify_password(user.password_hash, body.password)
         audit.record(db, "login_failed", target_id=user.id, ip=ip, detail={"locked": True})
         _fail(db, ip)
-        raise users.locked_error(user)
+        raise users.locked_error(user) if ok else INVALID
     if user.password_hash is None:
         # Feature 054: an account provisioned from Google has no password until an admin sets one.
         # The refusal is the wrong-password one — same message, same throttle, same timing shape.
@@ -53,9 +56,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = DB)
             audit.record(db, "login_failed", target_id=user.id, ip=ip, detail={"inactive": True})
             _fail(db, ip)
             raise INVALID
-        lock = users.register_failure(db, user, ip)
+        users.register_failure(db, user, ip)
         _fail(db, ip)
-        raise lock or INVALID
+        # The lock is not announced here: a 423 after five guesses would tell an attacker the
+        # e-mail exists. The owner sees the lock on the next attempt with the right password.
+        raise INVALID
 
     if passwords.needs_rehash(user.password_hash):
         user.password_hash = passwords.hash_password(body.password)
@@ -120,6 +125,9 @@ def second_factor(body: MfaIn, request: Request, response: Response,
                   auth: Auth = Depends(pending_mfa_auth), db: Session = DB):
     ip, user = client_ip(request), auth.user
     throttle.check(db, ip, get_settings())
+    # Serialise second-factor attempts per account: the TOTP replay guard (totp_last_step) and
+    # the failure counter are read-modify-write, so parallel requests must not interleave.
+    db.refresh(user, with_for_update=True)
     if users.is_locked(user):
         raise users.locked_error(user)
     if body.recovery_code:

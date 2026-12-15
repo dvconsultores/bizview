@@ -16,3 +16,4 @@ backend/tests
 cli/tests
 docs
 deploy/tests
+backend/app/api/testhooks.py

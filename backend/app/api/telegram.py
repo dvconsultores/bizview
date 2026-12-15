@@ -85,6 +85,7 @@ MESSAGES = {
     "wrong_code": "Elegiste un código distinto al de la pantalla. Intenta de nuevo.",
     "cancelled": "Cancelaste la solicitud en Telegram.",
 }
+START_LIMIT_PER_MINUTE = 10
 TG_COOKIE = "bv_tg"
 TG_PATH = "/api/auth/telegram"
 
@@ -103,6 +104,8 @@ def _clear_tg_cookie(response: Response) -> None:
 def telegram_start(request: Request, response: Response, db: Session = DB):
     ip = client_ip(request)
     throttle.check(db, ip, get_settings())
+    # Each start writes a row and renders a QR code for an anonymous caller: cap it per address.
+    throttle.public_check(ip, limit=START_LIMIT_PER_MINUTE)
     row = service.settings_row(db)
     if not service.is_available(row):
         raise not_found()

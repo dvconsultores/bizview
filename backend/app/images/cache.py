@@ -8,6 +8,7 @@ rewritten to `<sha256>.<ext>`, so a viewer asks Bizview for the picture and neve
 
 import hashlib
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -28,6 +29,7 @@ log = logging.getLogger("app.images")
 
 MAX_KB = 300
 TIMEOUT_S = 10.0
+TOTAL_TIMEOUT_S = 20.0
 RETRY_AFTER = timedelta(hours=24)
 MAX_PER_RUN = 500
 #: SVG is refused from a URL: it would need sanitising on every fetch, and the PDF cannot embed it.
@@ -89,20 +91,34 @@ def download(url: str) -> tuple[bytes, str, str]:
     """Fetch one image under the sources' address guard: (bytes, kind, content type)."""
     settings = get_settings()
     policy = netguard.policy_from_settings(settings)
+    limit = MAX_KB * 1024
+    deadline = time.monotonic() + TOTAL_TIMEOUT_S
     try:
-        with netguard.guarded_client(policy=policy, timeout=TIMEOUT_S) as client:
-            response = client.get(url, headers={"Accept": "image/*"})
+        with netguard.guarded_client(policy=policy, timeout=TIMEOUT_S) as client, \
+                client.stream("GET", url, headers={"Accept": "image/*"}) as response:
+            if response.status_code != 200:
+                raise ImageRefused(M("images.fetch_failed",
+                                     detail=f"HTTP {response.status_code}"))
+            length = response.headers.get("content-length")
+            if length and length.isdigit() and int(length) > limit:
+                raise ImageRefused("too_large")
+            # Streamed with a byte cap and a whole-request deadline: the URL comes from report
+            # data, so a hostile server must not be able to fill memory or hold the worker
+            # with a slow, endless body (the per-phase timeout alone resets on every chunk).
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                body.extend(chunk)
+                if len(body) > limit:
+                    raise ImageRefused("too_large")
+                if time.monotonic() > deadline:
+                    raise ImageRefused(M("images.fetch_failed", detail="Timeout"))
     except netguard.BlockedAddress as e:
         raise ImageRefused(e.reason) from e
     except httpx.HTTPError as e:
         raise ImageRefused(M("images.fetch_failed", detail=type(e).__name__)) from e
-    if response.status_code != 200:
-        raise ImageRefused(M("images.fetch_failed", detail=f"HTTP {response.status_code}"))
-    length = response.headers.get("content-length")
-    if length and length.isdigit() and int(length) > MAX_KB * 1024:
-        raise ImageRefused("too_large")
-    kind, content_type = _accept(response.content, url)
-    return response.content, kind, content_type
+    data = bytes(body)
+    kind, content_type = _accept(data, url)
+    return data, kind, content_type
 
 
 def store(db: Session, url: str) -> ImageCache:

@@ -10,6 +10,10 @@
 		# loopback, so clients cannot forge their address. Behind a load balancer set
 		# TRUSTED_PROXIES to its network, e.g. "10.0.0.0/8".
 		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+		# Read X-Forwarded-For right to left. Cloudflare, load balancers and NPM append the address
+		# they saw to whatever the client sent, so only the right-most untrusted entry is real; the
+		# default (left to right) would take a value the client typed.
+		trusted_proxies_strict
 	}
 }
 
@@ -68,6 +72,18 @@
 		respond "Unknown host" 421
 	}
 
+	# Origin lock: with ORIGIN_AUTH_SECRET set, only requests carrying it in X-Origin-Auth are
+	# served. The CDN in front (a Cloudflare Request Header Transform rule) adds the header, so a
+	# visitor who finds the server's IP cannot reach the app around the CDN's rate limits and WAF.
+	# Unset or empty disables the rule. The header is removed before the request reaches the
+	# backend (header_up below), so the secret never lands in application logs.
+	@origin_not_authenticated {
+		expression `{env.ORIGIN_AUTH_SECRET} != "" && {http.request.header.X-Origin-Auth} != {env.ORIGIN_AUTH_SECRET}`
+	}
+	handle @origin_not_authenticated {
+		respond "Forbidden" 403
+	}
+
 	# 078: the privacy proxy is never public. These are the paths of OPP itself and of the internal
 	# hop; they answer 404 at the edge even if a future route, a misconfigured upstream or an
 	# operator's test asks for them. There is no reverse_proxy to `opp` anywhere in this file, and
@@ -81,6 +97,13 @@
 		reverse_proxy backend:8000 {
 			health_uri /api/health
 			health_interval 15s
+			# Send the backend exactly one address: the client as resolved through
+			# trusted_proxies. Without this, behind a load balancer (TRUSTED_PROXIES set) Caddy
+			# would append to a client-supplied X-Forwarded-For chain, and Uvicorn reads its
+			# left-most entry — a forged address would then pass the admin network allow-list
+			# and dodge every per-address limit.
+			header_up X-Forwarded-For {client_ip}
+			header_up -X-Origin-Auth
 		}
 	}
 
@@ -106,6 +129,8 @@
 			# the policy.
 			forward_auth backend:8000 {
 				uri /api/widgets/frame{uri}
+				header_up X-Forwarded-For {client_ip}
+				header_up -X-Origin-Auth
 				copy_headers {
 					Content-Security-Policy
 					X-Robots-Tag

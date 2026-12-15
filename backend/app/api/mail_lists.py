@@ -103,7 +103,10 @@ def post_list(body: ListIn, request: Request, user: AppUser = Depends(current_us
 
 @router.get("/{list_id}")
 def get_list(list_id: int, user: AppUser = Depends(current_user), db: Session = DB):
-    return _json(db, user, mail_lists.get(db, user, list_id), with_members=True)
+    row = mail_lists.get(db, user, list_id)
+    # A shared list is usable by everyone, but its addresses are only for those who may edit it
+    # (the same rule as the CSV export): the others see its name and how many it reaches.
+    return _json(db, user, row, with_members=mail_lists.editable(user, row))
 
 
 @router.patch("/{list_id}")

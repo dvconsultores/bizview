@@ -4,11 +4,13 @@ import logging
 import time
 
 from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.errors import error_body
 from app.i18n import M
+from app.security import throttle
 
 log = logging.getLogger("app.security")
 
@@ -55,18 +57,31 @@ async def admin_networks(request: Request, call_next):
     if networks and is_protected(request.url.path, request.method):
         ip = _client(request)
         if ip is None or not any(ip in net for net in networks if net.version == ip.version):
-            _audit_once(str(ip), request.url.path)
+            # The audit write is blocking database work: keep it off the event loop.
+            await run_in_threadpool(_audit_once, str(ip), request.url.path)
             return JSONResponse(error_body("address_not_allowed",
                                            M("security.admin_network_blocked")),
                                 status_code=403)
     return await call_next(request)
 
 
+_AUDIT_KEYS_MAX = 4096
+
+
 def _audit_once(ip: str, path: str) -> None:
+    # One audit row per client network and hour. IPv6 is keyed by its /64 (as the throttles are),
+    # and the memory is bounded, so rotating addresses can neither flood the audit log nor grow
+    # this dict without limit.
+    key = throttle.bucket(ip) or ip
     now = time.monotonic()
-    if now - _last_audit.get(ip, -3600) < 3600:
+    if now - _last_audit.get(key, -3600) < 3600:
         return
-    _last_audit[ip] = now
+    if len(_last_audit) >= _AUDIT_KEYS_MAX:
+        for stale in [k for k, t in _last_audit.items() if now - t >= 3600]:
+            del _last_audit[stale]
+        if len(_last_audit) >= _AUDIT_KEYS_MAX:
+            return  # saturated: the refusal still happens, only its audit row is skipped
+    _last_audit[key] = now
     from app.db import get_sessionmaker
     from app.services import audit
     try:

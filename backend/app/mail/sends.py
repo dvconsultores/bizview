@@ -119,13 +119,17 @@ def resolve_recipients(
         # typed address. Installation users are always allowed — they are inside.
         errors["emails"] = "role_not_allowed"
 
-    list_members = mail_lists.resolve(db, list(list_ids or []), exclude=sender_email)
+    found: set[int] = set()
     if list_ids:
-        found = set(db.scalars(
-            select(mail_lists.MailList.id).where(mail_lists.MailList.id.in_(set(list_ids)),
-                                                  mail_lists.MailList.deleted_at.is_(None))))
+        # Only the sender's own lists and the shared ones: an id of somebody else's personal list
+        # is refused exactly like an unknown one (no member is resolved, nothing is revealed).
+        sender_id = (db.scalar(select(AppUser.id).where(AppUser.email == sender_email))
+                     if sender_email else None)
+        found = mail_lists.visible_ids(db, sender_id, list_ids)
         if len(found) != len(set(list_ids)):
             errors["lists"] = "not_found"
+    list_members = mail_lists.resolve(db, [i for i in (list_ids or []) if i in found],
+                                      exclude=sender_email)
 
     if allowed_domains and not errors:
         # The filter is the installation's: it limits what a sender may reach *outside*, which is

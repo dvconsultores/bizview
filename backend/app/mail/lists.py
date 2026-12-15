@@ -317,6 +317,21 @@ def role_addresses(db: Session, role: str, *, exclude: str | None = None) -> lis
     return [(u.email, u.full_name) for u in rows if u.email != exclude]
 
 
+def visible_ids(db: Session, owner_id: int | None, list_ids) -> set[int]:
+    """The ids among `list_ids` the user may send to: their own lists and the shared ones.
+
+    Another user's personal list does not exist for this sender; resolving it would mail its
+    members and show their full addresses in the sender's history."""
+    wanted = {int(i) for i in list_ids or []}
+    if not wanted:
+        return set()
+    visible = MailList.visibility == "compartida"
+    if owner_id is not None:
+        visible = visible | (MailList.owner_id == owner_id)
+    return set(db.scalars(select(MailList.id).where(
+        MailList.id.in_(wanted), MailList.deleted_at.is_(None), visible)))
+
+
 def resolve(db: Session, list_ids: list[int], *, exclude: str | None = None) -> list[dict]:
     """Addresses of these lists, as `{address, name, list_id, user}`.
 

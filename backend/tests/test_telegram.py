@@ -466,7 +466,7 @@ def test_temporary_password_user(superuser, fake):
 def test_an_admin_creates_an_account_for_telegram_only(superuser, fake):
     """Convergence 054b: with only Telegram available the password-less account is its user."""
     setup_bot(superuser, fake)
-    r = signed_in(superuser.email).post("/api/admin/users", json={
+    r = reauth(signed_in(superuser.email)).post("/api/admin/users", json={
         "email": "solo.tg@example.com", "full_name": "Solo Telegram", "role": "user"})
     assert r.status_code == 201, r.text
     body = r.json()

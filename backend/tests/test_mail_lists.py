@@ -246,8 +246,9 @@ def test_non_admins_cannot_send_free_addresses_when_the_installation_says_so(app
     r = send(c, users=[uid], emails=["ana@cliente.com"])
     assert r.status_code == 422
     assert r.json()["error"]["fields"]["emails"] == "role_not_allowed"
-    # A list is not a typed address: it still works for a regular sender.
-    row = create_list(signed_in("root@example.com"), "Comerciales").json()
+    # A list is not a typed address: a shared list still works for a regular sender.
+    row = create_list(signed_in("root@example.com"), "Comerciales",
+                      visibility="compartida").json()
     signed_in("root@example.com").put(f"/api/mail/lists/{row['id']}/members",
                                       json={"members": members("ana@cliente.com")})
     r = send(c, users=[uid], lists=[row["id"]])

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pyotp
 import segno
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import passwords
@@ -96,8 +96,13 @@ def use_recovery_code(db: Session, user: AppUser, code: str) -> bool:
     for row in db.scalars(select(RecoveryCode).where(RecoveryCode.user_id == user.id,
                                                      RecoveryCode.used_at.is_(None))):
         if passwords.verify_password(row.code_hash, raw):
-            row.used_at = datetime.now(UTC)
-            return True
+            # Conditional UPDATE: two concurrent requests with the same code cannot both
+            # consume it (single use holds even under a race).
+            used = db.execute(update(RecoveryCode)
+                              .where(RecoveryCode.id == row.id, RecoveryCode.used_at.is_(None))
+                              .values(used_at=datetime.now(UTC))
+                              .execution_options(synchronize_session=False))
+            return used.rowcount == 1
     return False
 
 

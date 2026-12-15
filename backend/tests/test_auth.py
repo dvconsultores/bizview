@@ -37,11 +37,15 @@ def test_lockout_after_five_failures(user):
     c = client()
     for _ in range(4):
         assert login(c, user.email, "wrong-password-x").status_code == 401
+    # The locking attempt and later wrong guesses answer exactly like an unknown e-mail: the lock
+    # must not reveal that the account exists (enumeration).
+    unknown = login(client(), "nobody@example.com", "wrong-password-x")
     r = login(c, user.email, "wrong-password-x")
+    assert r.status_code == 401 and r.text == unknown.text
+    assert login(c, user.email, "wrong-password-x").text == unknown.text
+    r = login(c, user.email, PASSWORD)  # right password while locked: only now the lock shows
     assert r.status_code == 423
     assert 890 <= r.json()["error"]["retry_after_seconds"] <= 900
-    r = login(c, user.email, PASSWORD)  # right password while locked
-    assert r.status_code == 423
     kinds = [k for (k,) in sql("SELECT kind FROM audit_event ORDER BY id")]
     assert kinds.count("login_locked") == 1
     sql("UPDATE app_user SET locked_until = now() - interval '1 second'")

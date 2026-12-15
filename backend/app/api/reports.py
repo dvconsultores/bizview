@@ -139,6 +139,44 @@ def _table_data(db: Session, ctx: engine.Context, pairs: list[tuple[str, str]],
             "table": table, "etag": f'"{version}-table-{view.get("id") or "view"}"'}
 
 
+def _offered_dimensions(node, out: set[str]) -> None:
+    """Every dimension a view (or layout card) of the definition shows: the ones a reader can
+    click to cross-filter."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "dimension" and isinstance(value, str):
+                out.add(value)
+            elif key == "dimensions" and isinstance(value, list):
+                out.update(v for v in value if isinstance(v, str))
+            else:
+                _offered_dimensions(value, out)
+    elif isinstance(node, list):
+        for item in node:
+            _offered_dimensions(item, out)
+
+
+def public_pairs(ctx: engine.Context, params: Iterable[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Anonymous doors (share links, widgets) serve only what the author published.
+
+    The interface hides the data table when `interactions.data_table` is false and only offers the
+    declared filters and the dimensions shown on cards; without this gate the address alone could
+    still page the complete table (`table=1`), drop the views' cut (`full=1`) or slice the figures
+    by a dimension the report never shows (`filter.<any dimension>`)."""
+    definition = ctx.definition or {}
+    interactions = definition.get("interactions") or {}
+    pairs = list(params)
+    if interactions.get("data_table") is False:
+        if any(key == "table" and value in ("1", "true") for key, value in pairs):
+            raise not_found()
+        pairs = [(key, value) for key, value in pairs if key != "full"]
+    allowed = {d for d in (definition.get("filters") or []) if isinstance(d, str)}
+    if interactions.get("cross_filter") is not False:
+        _offered_dimensions(definition.get("views") or [], allowed)
+        _offered_dimensions(definition.get("layout") or [], allowed)
+    return [(key, value) for key, value in pairs
+            if not key.startswith("filter.") or key[len("filter."):] in allowed]
+
+
 def _data(db: Session, ctx: engine.Context, params: Iterable[tuple[str, str]]) -> dict:
     tz = get_settings().timezone
     pairs = list(params)

@@ -138,7 +138,8 @@ def widget_data(
     found: widgets.Access = Depends(widget_access),
     db: Session = DB,
 ):
-    pairs = widgets.query_pairs(found.widget, request.query_params.multi_items())
+    pairs = reports.public_pairs(
+        found.ctx, widgets.query_pairs(found.widget, request.query_params.multi_items()))
     payload = reports._data(db, found.ctx, pairs)
     etag = payload.pop("etag")
     if request.headers.get("if-none-match") == etag:
@@ -175,7 +176,8 @@ def widget_pdf(
     # FR-024: a control switched off is refused when requested directly, not just hidden.
     if not definition["pdf"] or not found.widget.pdf_enabled:
         raise not_found(M("report.pdf_not_allowed"))
-    pairs = widgets.query_pairs(found.widget, request.query_params.multi_items())
+    pairs = reports.public_pairs(
+        ctx, widgets.query_pairs(found.widget, request.query_params.multi_items()))
     payload = reports._data(db, ctx, pairs)
     settings = get_settings()
     content = pdf.render(

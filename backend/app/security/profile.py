@@ -1,5 +1,6 @@
 """Security option (feature 004, FR-016/FR-017): `private` allows HTTP; `internet` requires HTTPS
 for the product and every source connection, and two-step sign-in for administrators."""
+import os
 from urllib.parse import urlsplit
 
 from app.config import Settings
@@ -12,6 +13,10 @@ class ProfileError(Exception):
     pass
 
 
+def test_hooks_enabled() -> bool:
+    return os.environ.get("BIZVIEW_TEST_HOOKS") == "1"
+
+
 def enforce_at_start(settings: Settings) -> None:
     if settings.profile != "internet":
         return
@@ -22,6 +27,13 @@ def enforce_at_start(settings: Settings) -> None:
         raise ProfileError("SECURITY_PROFILE=internet requires COOKIE_SECURE=true")
     if settings.smtp_security_effective == "none":
         raise ProfileError("SECURITY_PROFILE=internet requires SMTP_SECURITY=starttls or ssl")
+    if test_hooks_enabled():
+        # The test hooks mount unauthenticated state-changing routes (forged Google identities,
+        # settings resets): an internet installation must never start with them.
+        raise ProfileError("SECURITY_PROFILE=internet does not allow BIZVIEW_TEST_HOOKS=1")
+    if settings.docs_enabled:
+        raise ProfileError("SECURITY_PROFILE=internet does not allow DOCS_ENABLED=true "
+                           "(the API schema would be public)")
     if settings.direct_reports_bi and not settings.direct_bi_role:
         raise ProfileError("SECURITY_PROFILE=internet with DIRECT_REPORTS_BI=true requires "
                            "DIRECT_BI_ROLE (a read-only database role, see docs/INSTALL.md) — "

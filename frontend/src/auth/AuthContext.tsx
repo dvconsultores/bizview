@@ -115,6 +115,15 @@ export function useOptionalUser(): AuthState["user"] | null {
 /** Only same-origin relative paths are accepted as redirect targets (no open redirect). */
 export function safeNext(next: string | null): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/";
+  // Browsers strip tabs and newlines from URLs, so "/\t/evil.com" would become "//evil.com".
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\\]/.test(next)) return "/";
+  // The resolved target must stay on this origin, whatever the parser makes of the string.
+  try {
+    if (new URL(next, window.location.origin).origin !== window.location.origin) return "/";
+  } catch {
+    return "/";
+  }
   return next;
 }
 

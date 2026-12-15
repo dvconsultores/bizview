@@ -3,7 +3,9 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, or_, select
+from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.auth import passwords, sessions
 from app.config import get_settings
@@ -51,8 +53,17 @@ def locked_error(user: AppUser) -> ApiError:
 
 
 def register_failure(db: Session, user: AppUser, ip: str | None) -> ApiError | None:
-    """Count a wrong password; lock the account on the 5th. Returns the lock error if locked."""
-    user.failed_attempts += 1
+    """Count a wrong password; lock the account on the 5th. Returns the lock error if locked.
+
+    The increment is a single UPDATE ... RETURNING, so concurrent guesses cannot read the same
+    count and overwrite each other's increments (a burst would otherwise get far more than
+    MAX_FAILED tries per lock window)."""
+    attempts = db.execute(
+        sql_update(AppUser).where(AppUser.id == user.id)
+        .values(failed_attempts=AppUser.failed_attempts + 1)
+        .returning(AppUser.failed_attempts)
+        .execution_options(synchronize_session=False)).scalar_one()
+    set_committed_value(user, "failed_attempts", attempts)
     if user.failed_attempts >= MAX_FAILED:
         user.failed_attempts = 0
         user.locked_until = now() + LOCK_FOR

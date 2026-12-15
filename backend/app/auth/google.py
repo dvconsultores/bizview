@@ -115,6 +115,23 @@ def exchange(settings: Settings, code: str, verifier: str) -> Identity:
                     hd=claims.get("hd"), name=name.strip()[:120] if isinstance(name, str) else None)
 
 
+CONSUMER_DOMAINS = frozenset({"gmail.com", "googlemail.com"})
+
+
+def authoritative(identity: "Identity") -> bool:
+    """Whether Google vouches that this person controls the address's domain.
+
+    `email_verified` only says the address was confirmed once, when the Google account was created.
+    For a company domain that is not hosted on Google Workspace, anyone who once read mail at
+    that address (an alias, a shared inbox, a former employee) can hold a personal Google account
+    with it. Only the `hd` claim of a Workspace account, or a Gmail address, proves current
+    ownership: only those may be linked by e-mail, provisioned, or given a role by domain rule."""
+    domain = identity.email.rsplit("@", 1)[-1].lower()
+    if domain in CONSUMER_DOMAINS:
+        return True
+    return isinstance(identity.hd, str) and identity.hd.lower() == domain
+
+
 def decode_claims(id_token: str) -> dict:
     """Read the claim set of the ID token (the signature is trusted by transport, see above)."""
     try:

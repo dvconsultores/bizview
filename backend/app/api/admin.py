@@ -103,7 +103,7 @@ def list_users(q: str | None = Query(None, max_length=100),
 
 @router.post("/users", status_code=201)
 def create_user(body: CreateUserIn, request: Request, actor: AppUser = Depends(require_admin),
-                db: Session = DB):
+                _: Auth = Depends(recent_reauth), db: Session = DB):
     user = users.create(db, actor, email=body.email, full_name=body.full_name, role=body.role,
                         temporary_password=body.temporary_password, ip=client_ip(request))
     db.refresh(user)
@@ -138,14 +138,15 @@ def update_user(user_id: int, body: UpdateUserIn, request: Request,
 
 @router.post("/users/{user_id}/password", status_code=204)
 def reset_password(user_id: int, body: ResetPasswordIn, request: Request,
-                   actor: AppUser = Depends(require_admin), db: Session = DB):
+                   actor: AppUser = Depends(require_admin), _: Auth = Depends(recent_reauth),
+                   db: Session = DB):
     users.reset_password(db, actor, _target(db, user_id), body.temporary_password,
                          client_ip(request))
 
 
 @router.delete("/users/{user_id}/password", status_code=204)
 def remove_password(user_id: int, request: Request, actor: AppUser = Depends(require_admin),
-                    db: Session = DB):
+                    _: Auth = Depends(recent_reauth), db: Session = DB):
     users.remove_password(db, actor, _target(db, user_id), client_ip(request))
 
 
